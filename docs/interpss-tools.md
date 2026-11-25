@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.12**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.13**.
 
 ## Tool surface
 
@@ -800,6 +800,7 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.10 | **One type scale for the three run dialogs.** Run AC Loadflow now states its 16 px title; the Run CA and One-line diagram dialogs drop to the same scale — 13 px/600 section titles, 12 px field/radio labels, 11 px hints — instead of 15/14/12. Layout, colours and behaviour are unchanged. Client-only; 415 checks |
 | 0.8.11 | **Report button on the CA result card.** The CA card's explorer row now carries **Report** immediately after **Contingency**. It calls the same `runReport` endpoint as the ACLF card but with `reportType: 'nerc'`, writes/opens `NERC_TPL_001_5_Report.md` under the case's `result/`, and labels the control `NERC TPL-001-5`. The `ipss-case-ca` skill documents the button. Client-only; 416 checks |
 | 0.8.12 | **Report failure names the right report.** The shared result panel's error line now uses the card's report name (`NERC TPL-001-5 report failed: …` on the CA card, `AC Loadflow report failed: …` on the ACLF card) instead of always saying AC Loadflow. 416 checks |
+| 0.8.13 | **Clean CA completion row.** Removed the `· v0.8.12` build stamp and the duplicate **Show CA Log** button from the `✓ Contingency analysis complete` line. The result panel keeps its **Show CA Log** control (beside **Show ACLF Log**), so the CA stdout/stderr is still reachable when the result panel is present. 416 checks |
 
 ## Troubleshooting
 
