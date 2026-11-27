@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.13**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.16**.
 
 ## Tool surface
 
@@ -801,6 +801,9 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.11 | **Report button on the CA result card.** The CA card's explorer row now carries **Report** immediately after **Contingency**. It calls the same `runReport` endpoint as the ACLF card but with `reportType: 'nerc'`, writes/opens `NERC_TPL_001_5_Report.md` under the case's `result/`, and labels the control `NERC TPL-001-5`. The `ipss-case-ca` skill documents the button. Client-only; 416 checks |
 | 0.8.12 | **Report failure names the right report.** The shared result panel's error line now uses the card's report name (`NERC TPL-001-5 report failed: …` on the CA card, `AC Loadflow report failed: …` on the ACLF card) instead of always saying AC Loadflow. 416 checks |
 | 0.8.13 | **Clean CA completion row.** Removed the `· v0.8.12` build stamp and the duplicate **Show CA Log** button from the `✓ Contingency analysis complete` line. The result panel keeps its **Show CA Log** control (beside **Show ACLF Log**), so the CA stdout/stderr is still reachable when the result panel is present. 416 checks |
+| 0.8.14 | **Right-click actions in the InterPSS Workspace.** Right-clicking a row (or the empty tree) opens **Copy**, **New Folder** and **Paste Item**. Copy remembers one workspace-relative item; New Folder prompts for a name and creates it in the target folder; Paste Item copies the remembered item there (no overwrite). Two new Host RPCs, `createWorkspaceFolder` and `copyWorkspaceItem`, validate that every source/destination is a real path under `wspace`, reject symlinks and self-copies, and use `mkdir`/`cp`. 417 checks |
+| 0.8.15 | **Fix the workspace context-menu 404.** `createWorkspaceFolder` / `copyWorkspaceItem` were added to the service class but not to the `METHODS` list that builds the Typert descriptors, so the client got `HTTP 404` for `/api/interpss/copyWorkspaceItem` (and would for New Folder too). Both are now declared, which exposes the RPCs the menu calls. Host-only; 417 checks |
+| 0.8.16 | **Workspace menu order + Delete.** The right-click menu is now **New Folder**, **Paste Item**, separator, **Copy**, **Delete**. Delete asks for confirmation (naming the item and noting a folder's contents), then calls the new `deleteWorkspaceItem` RPC; like the other mutations it accepts only a real path under `wspace`, refuses the root, and removes files or folders recursively. 417 checks |
 
 ## Troubleshooting
 

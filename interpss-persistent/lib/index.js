@@ -12,7 +12,41 @@
 
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { writeFileSync, appendFileSync, existsSync, readdirSync } from 'node:fs'
+import { mkdir, cp, lstat, realpath, rm } from 'node:fs/promises'
+import { basename, resolve as resolvePath, sep } from 'node:path'
 import { tmpdir } from 'node:os'
+
+// --- Workspace explorer mutations (0.8.14) ---------------------------------
+// The InterPSS Workspace tab's New Folder / Paste Item act on <root>/wspace only:
+// a relative, slash-separated path with no '.'/'..' segments, and a real path
+// (symlinks resolved) that stays inside wspace. Validation lives here; the
+// browser only supplies the labels.
+function workspaceRelPath(value) {
+  if (typeof value !== 'string') return null
+  const rel = value.replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/+$/, '')
+  if (rel === '') return ''
+  if (rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) return null
+  const parts = rel.split('/')
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) return null
+  return rel
+}
+
+function workspaceFolderName(value) {
+  if (typeof value !== 'string') return null
+  const name = value.trim()
+  if (name === '' || name === '.' || name === '..') return null
+  if (/[/\\\0]/.test(name)) return null
+  return name
+}
+
+async function realWorkspacePath(root, rel) {
+  const wspace = resolvePath(root, 'wspace')
+  const realRoot = await realpath(wspace)
+  const target = rel === '' ? wspace : resolvePath(wspace, rel)
+  const real = await realpath(target)
+  if (real !== realRoot && !real.startsWith(realRoot + sep)) return null
+  return real
+}
 
 // Diagnostic sink (portable, in the OS temp dir) so the agent can read, after a
 // restart, whether this plugin's apply() ran and what it did — without access
@@ -61,7 +95,7 @@ async function writeConfigText(fs, target, text, directPath) {
 
 const NAMESPACE = 'interpss'
 const PACKAGE = '@deepseek-ai/dsh-interpss'
-const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions']
+const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem']
 
 function jsonParam(name, wire) {
   return { name, wire, source: 'json', codec: { mode: 'src-json' } }
@@ -1726,6 +1760,88 @@ class InterpssService extends TypertRemoteService {
       available: present.length === files.length,
       present: present,
       resultDir: resultDir,
+    }
+  }
+
+  async createWorkspaceFolder(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const dirRel = workspaceRelPath(input && input.dir)
+    const name = workspaceFolderName(input && input.name)
+    if (dirRel === null) return { ok: false, error: 'invalid folder path' }
+    if (name === null) return { ok: false, error: 'invalid folder name' }
+    try {
+      const realParent = await realWorkspacePath(root, dirRel)
+      if (realParent === null) return { ok: false, error: 'folder is outside the workspace' }
+      const info = await lstat(realParent)
+      if (!info.isDirectory()) return { ok: false, error: 'target is not a folder' }
+      await mkdir(resolvePath(realParent, name))
+      return { ok: true, path: dirRel === '' ? name : dirRel + '/' + name, name: name }
+    } catch (e) {
+      if (e && e.code === 'EEXIST') {
+        return { ok: false, error: 'a file or folder named ' + name + ' already exists' }
+      }
+      return { ok: false, error: 'could not create the folder: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
+  async copyWorkspaceItem(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const fromRel = workspaceRelPath(input && input.from)
+    const toDirRel = workspaceRelPath(input && input.toDir)
+    if (fromRel === null || fromRel === '' || toDirRel === null) {
+      return { ok: false, error: 'invalid copy path' }
+    }
+    try {
+      const realSource = await realWorkspacePath(root, fromRel)
+      if (realSource === null) return { ok: false, error: 'source is outside the workspace' }
+      const sourceInfo = await lstat(realSource)
+      if (sourceInfo.isSymbolicLink()) return { ok: false, error: 'cannot copy a symbolic link' }
+      const realDir = await realWorkspacePath(root, toDirRel)
+      if (realDir === null) return { ok: false, error: 'destination is outside the workspace' }
+      const dirInfo = await lstat(realDir)
+      if (!dirInfo.isDirectory()) return { ok: false, error: 'destination is not a folder' }
+      if (sourceInfo.isDirectory() && (realDir === realSource || realDir.startsWith(realSource + sep))) {
+        return { ok: false, error: 'cannot copy a folder into itself' }
+      }
+      const name = basename(realSource)
+      const destination = resolvePath(realDir, name)
+      try {
+        await lstat(destination)
+        return { ok: false, error: 'an item named ' + name + ' already exists here' }
+      } catch (e) {
+        if (!e || e.code !== 'ENOENT') throw e
+      }
+      await cp(realSource, destination, {
+        recursive: sourceInfo.isDirectory(),
+        errorOnExist: true,
+        force: false,
+        dereference: false,
+        preserveTimestamps: true,
+      })
+      return { ok: true, path: toDirRel === '' ? name : toDirRel + '/' + name, name: name }
+    } catch (e) {
+      return { ok: false, error: 'could not paste the item: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
+  async deleteWorkspaceItem(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const rel = workspaceRelPath(input && input.path)
+    if (rel === null || rel === '') return { ok: false, error: 'invalid delete path' }
+    try {
+      const rawTarget = resolvePath(resolvePath(root, 'wspace'), rel)
+      const linkInfo = await lstat(rawTarget)
+      if (linkInfo.isSymbolicLink()) return { ok: false, error: 'cannot delete a symbolic link' }
+      const realTarget = await realWorkspacePath(root, rel)
+      if (realTarget === null) return { ok: false, error: 'item is outside the workspace' }
+      const info = await lstat(realTarget)
+      await rm(realTarget, { recursive: info.isDirectory(), force: false })
+      return { ok: true, path: rel }
+    } catch (e) {
+      return { ok: false, error: 'could not delete the item: ' + (e && e.message ? e.message : String(e)) }
     }
   }
 

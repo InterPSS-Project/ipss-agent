@@ -631,6 +631,22 @@ check('the CA result panel offers the same Show log info control as ACLF',
   && slice.indexOf("'Hide ACLF Log' : 'Show ACLF Log'") >= 0
   && slice.indexOf('✓ Contingency analysis complete') >= 0
   && (slice.match(/Show CA Log/g) || []).length === 1);
+check('the workspace explorer offers Copy / New Folder / Paste Item',
+  rd(LIB_CLIENT).indexOf("menuItem('New Folder'") >= 0
+  && rd(LIB_CLIENT).indexOf("menuItem('Paste Item'") >= 0
+  && rd(LIB_CLIENT).indexOf("callRemote('createWorkspaceFolder'") >= 0
+  && rd(LIB_CLIENT).indexOf("callRemote('copyWorkspaceItem'") >= 0
+  && rd(LIB_CLIENT).indexOf('onContextMenu: (e) => openMenu(e, childRel, entry)') >= 0
+  && rd(LIB_HOST).indexOf('async createWorkspaceFolder(input)') >= 0
+  && rd(LIB_HOST).indexOf('async copyWorkspaceItem(input)') >= 0
+  && rd(LIB_HOST).indexOf('function workspaceRelPath(value)') >= 0
+  && rd(LIB_HOST).indexOf("'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem']") >= 0
+  && rd(LIB_HOST).indexOf('async deleteWorkspaceItem(input)') >= 0
+  && rd(LIB_CLIENT).indexOf("menuItem('Delete'") >= 0
+  && rd(LIB_CLIENT).indexOf("callRemote('deleteWorkspaceItem'") >= 0
+  && rd(LIB_CLIENT).indexOf("menuItem('New Folder'") < rd(LIB_CLIENT).indexOf("menuItem('Paste Item'")
+  && rd(LIB_CLIENT).indexOf("menuItem('Paste Item'") < rd(LIB_CLIENT).indexOf("menuItem('Copy'")
+  && rd(LIB_CLIENT).indexOf("menuItem('Copy'") < rd(LIB_CLIENT).indexOf("menuItem('Delete'"));
 check('the workspace tab declares its sidebar/remote services and client inject packages',
   rd(LIB_CLIENT).indexOf("inject: ['slots', 'sidebarRightTabs', 'remote', 'remote.workspaceFiles']") >= 0
   && [
