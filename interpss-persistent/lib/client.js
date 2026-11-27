@@ -5870,6 +5870,19 @@ module.exports = {
       return 'dsh-resource://file/session/' + workspaceEncodeSegment(sessionId) + '/'
         + path.split('/').map(workspaceEncodeSegment).join('/')
     }
+    const WORKSPACE_UPLOAD_LIMIT = 16 * 1024 * 1024
+    function fileToBase64(file) {
+      return file.arrayBuffer().then((buffer) => {
+        const bytes = new Uint8Array(buffer)
+        const chunk = 0x8000
+        let binary = ''
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk))
+        }
+        return btoa(binary)
+      })
+    }
+
     function WorkspaceFolderIcon(props) {
       const size = (props && props.size) || 20
       return React.createElement('svg', {
@@ -5928,6 +5941,9 @@ module.exports = {
       const [deleteItem, setDeleteItem] = React.useState(null)
       const [deleteError, setDeleteError] = React.useState(null)
       const [deleteSaving, setDeleteSaving] = React.useState(false)
+      const fileInputRef = React.useRef(null)
+      const [uploadDir, setUploadDir] = React.useState(null)
+      const [uploadError, setUploadError] = React.useState(null)
 
       const load = React.useCallback((rel) => {
         if (remote === undefined) return
@@ -6011,7 +6027,11 @@ module.exports = {
       const openMenu = (e, rel, entry) => {
         e.preventDefault()
         e.stopPropagation()
-        setMenu({ x: e.clientX, y: e.clientY, rel: rel, entry: entry, dir: folderFor(rel, entry), error: null })
+        setMenu({
+          x: e.clientX, y: e.clientY, rel: rel, entry: entry,
+          dir: folderFor(rel, entry), isDir: entry !== null && entry !== undefined && entry.type === 'directory',
+          error: null,
+        })
       }
       const copyItem = () => {
         if (menu === null || menu.rel === '' || menu.entry === null) return
@@ -6039,7 +6059,7 @@ module.exports = {
         )
       }
       const beginNewFolder = () => {
-        if (menu === null) return
+        if (menu === null || menu.isDir !== true) return
         setFolderError(null)
         setNewFolder({ dir: menu.dir, name: 'New Folder' })
         closeMenu()
@@ -6093,6 +6113,41 @@ module.exports = {
             }
           },
           (err) => { setDeleteSaving(false); setDeleteError(String(err && err.message ? err.message : err)) },
+        )
+      }
+
+      const beginAddFile = () => {
+        if (menu === null || menu.isDir !== true) return
+        setUploadDir(menu.dir)
+        setUploadError(null)
+        closeMenu()
+        if (fileInputRef.current !== null && fileInputRef.current !== undefined) {
+          fileInputRef.current.value = ''
+          fileInputRef.current.click()
+        }
+      }
+      const handleFilePicked = (e) => {
+        const file = e.target && e.target.files && e.target.files[0]
+        if (e.target) e.target.value = ''
+        if (!file) return
+        if (file.size > WORKSPACE_UPLOAD_LIMIT) {
+          setUploadError('File is larger than 16 MB')
+          return
+        }
+        const dir = uploadDir === null ? '' : uploadDir
+        setUploadError(null)
+        fileToBase64(file).then((data) =>
+          callRemote('uploadWorkspaceFile', { sessionId: sessionId, dir: dir, name: file.name, data: data }),
+        ).then(
+          (res) => {
+            if (res && res.ok) {
+              setExpanded((cur) => Object.assign({}, cur, { [dir]: true }))
+              load(dir)
+            } else {
+              setUploadError(res && res.error ? res.error : 'could not add the file')
+            }
+          },
+          (err) => setUploadError(String(err && err.message ? err.message : err)),
         )
       }
 
@@ -6274,13 +6329,16 @@ module.exports = {
           display: 'flex', flexDirection: 'column', gap: '2px',
         },
       },
-        menuItem('New Folder', true, beginNewFolder, 'Create a folder here'),
-        menuItem('Paste Item', clipboard !== null, pasteItem,
-          clipboard === null ? 'Copy an item first' : 'Paste ' + clipboard.name),
+        menuItem('New Folder', menu.isDir, beginNewFolder,
+          menu.isDir ? 'Create a folder here' : 'Select a folder first'),
+        menuItem('Add File', menu.isDir, beginAddFile,
+          menu.isDir ? 'Copy a file from your computer into this folder' : 'Select a folder first'),
         React.createElement('div', {
           style: { height: '1px', margin: '4px 6px', background: 'var(--dsw-alias-border-l1)' },
         }),
         menuItem('Copy', menu.rel !== '', copyItem, 'Copy this item'),
+        menuItem('Paste', clipboard !== null, pasteItem,
+          clipboard === null ? 'Copy an item first' : 'Paste ' + clipboard.name),
         menuItem('Delete', menu.rel !== '', beginDelete, 'Delete this item'),
         menu.error !== null && menu.error !== undefined ? React.createElement('div', {
           style: { padding: '4px 8px', fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)' },
@@ -6397,6 +6455,18 @@ module.exports = {
             style: Object.assign({}, workspaceButtonStyle, { padding: '3px 8px', fontSize: '11px' }),
           }, 'Refresh'),
         ),
+        React.createElement('input', {
+          type: 'file',
+          ref: fileInputRef,
+          style: { display: 'none' },
+          onChange: handleFilePicked,
+        }),
+        uploadError !== null ? React.createElement('div', {
+          style: {
+            padding: '6px 10px', fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)',
+            borderBottom: '1px solid var(--dsw-alias-border-l1)',
+          },
+        }, uploadError) : null,
         React.createElement('div', {
           style: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '4px 0' },
           onContextMenu: (e) => {

@@ -12,7 +12,7 @@
 
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { writeFileSync, appendFileSync, existsSync, readdirSync } from 'node:fs'
-import { mkdir, cp, lstat, realpath, rm } from 'node:fs/promises'
+import { mkdir, cp, lstat, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, resolve as resolvePath, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -95,7 +95,7 @@ async function writeConfigText(fs, target, text, directPath) {
 
 const NAMESPACE = 'interpss'
 const PACKAGE = '@deepseek-ai/dsh-interpss'
-const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem']
+const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile']
 
 function jsonParam(name, wire) {
   return { name, wire, source: 'json', codec: { mode: 'src-json' } }
@@ -1842,6 +1842,37 @@ class InterpssService extends TypertRemoteService {
       return { ok: true, path: rel }
     } catch (e) {
       return { ok: false, error: 'could not delete the item: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
+  async uploadWorkspaceFile(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const dirRel = workspaceRelPath(input && input.dir)
+    const name = workspaceFolderName(input && input.name)
+    if (dirRel === null || name === null) return { ok: false, error: 'invalid file path' }
+    const data = typeof input.data === 'string' ? input.data : ''
+    if (data === '') return { ok: false, error: 'empty file' }
+    if (data.length > 22 * 1024 * 1024) return { ok: false, error: 'file is larger than 16 MB' }
+    const buffer = Buffer.from(data, 'base64')
+    if (buffer.length === 0) return { ok: false, error: 'empty file' }
+    if (buffer.length > 16 * 1024 * 1024) return { ok: false, error: 'file is larger than 16 MB' }
+    try {
+      const realDir = await realWorkspacePath(root, dirRel)
+      if (realDir === null) return { ok: false, error: 'folder is outside the workspace' }
+      const info = await lstat(realDir)
+      if (!info.isDirectory()) return { ok: false, error: 'target is not a folder' }
+      const destination = resolvePath(realDir, name)
+      try {
+        await lstat(destination)
+        return { ok: false, error: 'an item named ' + name + ' already exists here' }
+      } catch (e) {
+        if (!e || e.code !== 'ENOENT') throw e
+      }
+      await writeFile(destination, buffer, { flag: 'wx' })
+      return { ok: true, path: dirRel === '' ? name : dirRel + '/' + name, name: name }
+    } catch (e) {
+      return { ok: false, error: 'could not add the file: ' + (e && e.message ? e.message : String(e)) }
     }
   }
 

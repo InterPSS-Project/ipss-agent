@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.16**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.19**.
 
 ## Tool surface
 
@@ -804,6 +804,9 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.14 | **Right-click actions in the InterPSS Workspace.** Right-clicking a row (or the empty tree) opens **Copy**, **New Folder** and **Paste Item**. Copy remembers one workspace-relative item; New Folder prompts for a name and creates it in the target folder; Paste Item copies the remembered item there (no overwrite). Two new Host RPCs, `createWorkspaceFolder` and `copyWorkspaceItem`, validate that every source/destination is a real path under `wspace`, reject symlinks and self-copies, and use `mkdir`/`cp`. 417 checks |
 | 0.8.15 | **Fix the workspace context-menu 404.** `createWorkspaceFolder` / `copyWorkspaceItem` were added to the service class but not to the `METHODS` list that builds the Typert descriptors, so the client got `HTTP 404` for `/api/interpss/copyWorkspaceItem` (and would for New Folder too). Both are now declared, which exposes the RPCs the menu calls. Host-only; 417 checks |
 | 0.8.16 | **Workspace menu order + Delete.** The right-click menu is now **New Folder**, **Paste Item**, separator, **Copy**, **Delete**. Delete asks for confirmation (naming the item and noting a folder's contents), then calls the new `deleteWorkspaceItem` RPC; like the other mutations it accepts only a real path under `wspace`, refuses the root, and removes files or folders recursively. 417 checks |
+| 0.8.17 | **Workspace menu matches the sketch.** **New Folder**, separator, **Copy**, **Paste** (renamed from Paste Item), **Delete**. Behaviour is unchanged; only the order and the label. 417 checks |
+| 0.8.18 | **Add File in the workspace menu.** **New Folder**, **Add File**, separator, **Copy**, **Paste**, **Delete**. Add File opens the browser file picker and copies the chosen file into the target folder via the new `uploadWorkspaceFile` RPC (base64 payload, 16 MB cap, no overwrite; the file lands in the right-clicked folder or a file row's parent). Errors show under the tab header. 417 checks |
+| 0.8.19 | **New Folder / Add File require a folder.** Right-clicking a file row keeps Copy, Paste (its parent), and Delete, but greys out **New Folder** and **Add File** with the tooltip “Select a folder first”; right-clicking a folder or the empty tree area keeps them enabled. 417 checks |
 
 ## Troubleshooting
 
