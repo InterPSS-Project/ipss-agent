@@ -61,9 +61,10 @@ Open the iPSS Agent folder as a workspace in DSH. You can then run the power sys
 
 
 
-## Tutorial Video
+## YouTube Videos
 
-- [1 Install InterPSS DSH Plugin and run /ipss-sim](https://youtu.be/welo0g3OT3s)
+- [iPSS Agent Introduction](https://youtu.be/s0ptZtyrMxI)
+- [1 Install InterPSS DSH Plugin and run /ipss-sim](https://youtu.be/iYrE3FnKvK0)
 - [2 Run InterPSS in GUI or Chat Model](https://youtu.be/PGy_3Cq-ptQ)
 - [3 Run Loadflow Adjustment](https://youtu.be/RfymNnoaJ0Y)
 - [4 Use or Create Oneline Diagram](https://youtu.be/dnOhrwHh_6c)
