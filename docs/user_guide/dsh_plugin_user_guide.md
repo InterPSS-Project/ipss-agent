@@ -194,7 +194,7 @@ When Include Adjustments is on, you can toggle:
 
 #### NR Config
 
-- **Optimize Algorithm**
+- **Non-Divergent Opt Algo**
 - **Variable Update Limit**, delta voltage angle/magnitude limits
 - **Stop No Solution Found**, **Min Scale Factor**
 

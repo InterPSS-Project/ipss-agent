@@ -3637,7 +3637,7 @@ module.exports = {
         if (optForm === null) return null
         if (optTab === 'nr') {
           return React.createElement('div', null,
-            optRow('Optimize Algorithm', optSel('optAlgo', OPT_ALGOS, undefined, '200px')),
+            optRow('Non-Divergent Opt Algo', optSel('optAlgo', OPT_ALGOS, undefined, '200px')),
             optCheck('variableUpdateLimit', 'Variable Update Limit'),
             optRow('Delta Voltage Ang Limit', optNum('deltaVAngLimit', '150px'), 44),
             optRow('Delta Voltage Mag Limit', optNum('deltaVMagLimit', '150px'), 44),
