@@ -583,6 +583,14 @@ check('the chat tools are present in the host', rd(LIB_HOST).indexOf('interpss_r
 // A plugin re-install loads a second copy of this module in the same Node process while the
 // first copy's JVM is still alive; the state must therefore live on globalThis (stable symbol),
 // and a later instance must adopt it instead of calling ensureJvm again.
+const bridgeBootAt = rd(LIB_HOST).indexOf('await jb.ensureJvm({ opts: bridgeOpts })')
+const bridgeClasspathAt = rd(LIB_HOST).indexOf("jb.appendClasspath([root + '/target/ipss-agent-cmd-1.0.0-uber.jar'])")
+check('the embedded JVM logs into the workspace wspace/logs',
+  rd(LIB_HOST).indexOf("'-Dipss.log.file=' + logDir + '/ipss.agent.log'") >= 0
+  && rd(LIB_HOST).indexOf("'/wspace/logs'") >= 0
+  && rd(LIB_HOST).indexOf('bridge.summarize(scope, sortRule, numRec, root)') >= 0
+  && rd(LIB_HOST).indexOf('bridge.networkInfo(root)') >= 0
+  && bridgeBootAt >= 0 && bridgeClasspathAt >= 0 && bridgeBootAt < bridgeClasspathAt);
 check('the bridge is shared across plugin module reloads (one JVM per process)',
   rd(LIB_HOST).indexOf("Symbol.for('@deepseek-ai/dsh-interpss/bridge')") >= 0
   && rd(LIB_HOST).indexOf('const adopted = globalThis[BRIDGE_STATE]') >= 0

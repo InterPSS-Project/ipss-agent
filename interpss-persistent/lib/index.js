@@ -11,7 +11,7 @@
 // "iPSS Agent".
 
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import { writeFileSync, appendFileSync, existsSync, readdirSync } from 'node:fs'
+import { writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { mkdir, cp, lstat, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, resolve as resolvePath, sep } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -1499,6 +1499,7 @@ async function ensureBridge(root) {
   if (adopted !== undefined && adopted !== null) {
     bridgePromise = adopted.promise
     jbApi = adopted.jb
+    diag(new Date().toISOString() + ' ensureBridge: adopted the live JVM (new -D options ignored until restart)')
     return bridgePromise
   }
   if (bridgePromise === null) {
@@ -1516,13 +1517,25 @@ async function ensureBridge(root) {
       const jb = (mod.default && typeof mod.default.appendClasspath === 'function') ? mod.default : mod
       state.jb = jb
       jbApi = jb
-      // Classpath must be set before the JVM starts.
+      // JVM options must be given when the VM is CREATED. java-bridge's
+      // appendClasspath() calls ensureJvm() itself (with no options), so calling
+      // appendClasspath first used to boot the VM with the defaults and silently
+      // drop -Xmx8g and -Dipss.log.file. Boot with the options first, then append.
+      // Heap: the largest case in this workspace (the Eastern Interconnect,
+      // 78k buses / 126k branches) needs more than the 4g this used to ask for.
+      // The embedded JVM's log4j2 RollingFile goes to the workspace's own
+      // wspace/logs/ (the bridge is one JVM per process, so the first workspace
+      // that boots it owns the file), instead of wherever dsh's cwd happens to be.
+      const bridgeOpts = ['-Xmx8g']
+      if (typeof root === 'string' && root !== '') {
+        const logDir = root.replace(/[/\\]+$/, '') + '/wspace/logs'
+        try { mkdirSync(logDir, { recursive: true }) } catch (e) {}
+        bridgeOpts.push('-Dipss.log.file=' + logDir + '/ipss.agent.log')
+      }
+      diag(new Date().toISOString() + ' ensureBridge: booting JVM root=' + root
+        + ' log=' + (bridgeOpts.length > 1 ? bridgeOpts[1] : '(log4j default)'))
+      await jb.ensureJvm({ opts: bridgeOpts })
       jb.appendClasspath([root + '/target/ipss-agent-cmd-1.0.0-uber.jar'])
-      // Heap for the shared model: the largest case in this workspace (the Eastern
-      // Interconnect, 78k buses / 126k branches) needs more than the 4g this used to
-      // ask for. The JVM reads it only when it starts, so a change lands on the next
-      // `dsh web` restart.
-      await jb.ensureJvm({ opts: ['-Xmx8g'] })
       const BridgeClass = await jb.importClass('org.interpss.agent.bridge.IpssAgentBridge')
       return BridgeClass.newInstanceAsync()
     })().catch((e) => {
@@ -2539,7 +2552,8 @@ class InterpssService extends TypertRemoteService {
       return { ok: false, error: 'in-process bridge unavailable' }
     }
     try {
-      const raw = await bridge.summarize(scope, sortRule, numRec)
+      const root = this.resolveWorkspaceRoot(input && input.sessionId)
+      const raw = await bridge.summarize(scope, sortRule, numRec, root)
       const parsed = JSON.parse(raw)
       if (parsed && parsed.ok) {
         return { ok: true, scope: parsed.scope || scope, text: parsed.text || '' }
@@ -2556,7 +2570,8 @@ class InterpssService extends TypertRemoteService {
       return { ok: false, error: 'in-process bridge unavailable' }
     }
     try {
-      const text = await bridge.networkInfo()
+      const root = this.resolveWorkspaceRoot(input && input.sessionId)
+      const text = await bridge.networkInfo(root)
       return { ok: true, networkInfo: typeof text === 'string' ? text : '' }
     } catch (e) {
       return { ok: false, error: 'bridge getNetworkInfo failed: ' + (e && e.message ? e.message : String(e)) }
@@ -4555,8 +4570,8 @@ export default {
         } catch (e) {}
         return raw
       },
-      async summarize(scope, sortRule, numRec) {
-        const bridge = await ensureBridge(rootFor(''))
+      async summarize(scope, sortRule, numRec, root) {
+        const bridge = await ensureBridge(root || rootFor(''))
         return bridge.summarize(scope, sortRule, numRec)
       },
       // Apply a Groovy scenario script to the held case. Mutations are in place, so
@@ -4573,8 +4588,8 @@ export default {
         const bridge = await ensureBridge(rootFor(absCase))
         return gvyThrough(() => bridge.runGvySource(format, absCase, source, reload === true), absCase)
       },
-      async networkInfo() {
-        const bridge = await ensureBridge(rootFor(''))
+      async networkInfo(root) {
+        const bridge = await ensureBridge(root || rootFor(''))
         return bridge.getNetworkInfo()
       },
       // Network info for one case, or for whatever the JVM already holds when
