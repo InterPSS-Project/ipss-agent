@@ -26,8 +26,7 @@ For natural-language runs against the **in-memory** case (Chat tools), see [Inte
   - Built CLI: `target/ipss-agent-cmd-1.0.0-uber.jar` (`./mvnw -q clean package`; see [Setup.md](../../Setup.md))
   - Case files under `wspace/data/**`
   - ACLF options file: `config/aclf_run.json`
-
-
+  - Plugin **0.8.24+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-0.8.24.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
 
 ### Activation gate
 
@@ -37,8 +36,6 @@ The InterPSS tab only enables its tools when the workspace `README.md` first `#`
 
 ---
 
-
-
 ## InterPSS DSH GUI Tab
 
 Open the iPSS Agent folder as a workspace in DSH. Create a new chat session under the workspace, select the Creater mode (recommended), prompt the following ipss-case-aclf command to run a sample AC Loadflow:
@@ -46,6 +43,8 @@ Open the iPSS Agent folder as a workspace in DSH. Create a new chat session unde
 ```text
 /ipss-case-aclf @<ieee14.ieee>
 ```
+
+
 
 ![InterPSS DSH Start](../image/ipss-dsh-chat-start.png)
 
@@ -65,6 +64,15 @@ or a live case change it expands the case's ancestors, scrolls the row into view
 previous expansion does not linger. Clicking another file still opens it; the highlight stays on the
 current Simu Case.
 
+With plugin **0.8.20+** (menu through **0.8.14–0.8.20**), right-click a row or the empty tree for
+**New Folder**, **Add File**, **Rename**, **Copy**, **Paste**, and **Delete**. **New Folder** and
+**Add File** need a folder target — on a file row they stay greyed with “Select a folder first”
+(**0.8.19+**). **Add File** opens the browser picker and copies into that folder (16 MB cap, no
+overwrite). **Rename** prompts for a new name (**0.8.20+**; a renamed Simu Case keeps its
+highlight). **Copy** remembers one workspace-relative item; **Paste** copies it into the target
+folder (no overwrite); **Delete** confirms, then removes the item (folders recursively). Every
+mutation stays under `wspace/`.
+
 You can then run the power system simulation workflow or chat following the procedures below.
 
 ### Open the InterPSS tab
@@ -75,18 +83,16 @@ You can then run the power system simulation workflow or chat following the proc
 
 ---
 
-
-
 ### Open the Diagram tab
 
 The tab bar reads **Chat · InterPSS · Diagram · Trajectory**. The **Diagram** tab draws the
 one-line diagram of whichever case the InterPSS tab has selected (from that case’s `diagram/`
-folder). Plugin **0.8.12** is the recommended install (Diagram line through 0.6.37; BPA Dat
+folder). Plugin **0.8.24** is the recommended install (Diagram line through 0.6.37; BPA Dat
 0.7.1+; CA solver knobs 0.7.2+ / `woodburyMonitorBatchSize` 0.8.8+; OptAdj chat tool 0.7.4+;
 OptAdj Diagram tooltip loadings 0.7.7+; click-to-select 0.7.13+; gen/load symbols 0.7.14+;
 free-end edge preview 0.7.15+; settings-family dialogs 0.7.16+; InterPSS Workspace 0.7.18+ /
-Simu Case follow 0.8.2+; ACLF/CA log toggles 0.7.22–0.7.28; CA **Report** 0.8.11+;
-CA build stamp `v0.8.12`).
+Simu Case follow 0.8.2+; ACLF/CA log toggles 0.7.22–0.7.28; CA **Report** 0.8.11+; Workspace
+context menu 0.8.14–0.8.20; bridge log under `wspace/logs/` 0.8.22+ / JVM opts fix 0.8.24).
 
 On the tab you can:
 
@@ -106,34 +112,28 @@ Full how-to (generate, edit, troubleshoot): [oneline_diagram_user_guide.md](onel
 
 ---
 
-
-
 ### Load a simulation case
 
 InterPSS DSH Plugin uses an In-Memory Computing (IMC) approach. When a simulation case is loaded, the loaded InterPSS simulation model will stay in memory, available for the simulation runs until another simulation case is loaded or the DSH runtime is shutdown. Therefore, ACLF and CA buttons stay disabled until a case is loaded into the simulation model. The same in-memory model is what DSH Chat tools use; a Chat load also updates this tab’s **Simu Case** picker and Loaded indicator (plugin 0.3.19+).
 
 1. Choose a case from **Simu Case**:
-  - **IEEE 118-bus** — `data/ieee/Ieee118Bus/ieee118.ieee`
-  - **IEEE 14-bus** — `data/ieee/Ieee14Bus/ieee14.ieee`
-  - **Texas 2K-bus** — PSS/E RAW under `data/psse/Texas2K/`
-  - **Select…** — custom case
+   - **IEEE 118-bus** — `data/ieee/Ieee118Bus/ieee118.ieee`
+   - **IEEE 14-bus** — `data/ieee/Ieee14Bus/ieee14.ieee`
+   - **Texas 2K-bus** — PSS/E RAW under `data/psse/Texas2K/`
+   - **Select…** — custom case
 2. For a custom case:
-  - Set format to **IEEE CDF**, **PSS/E RAW** or **BPA Dat** (0.7.1+; the path placeholder follows the choice).
-  - Enter a path relative to the workspace (for example `data/ieee/Ieee118Bus/ieee118.ieee`, or `data/bpa/ieee9/IEEE9.dat` for a BPA case), or click the search icon to open the case picker.
-  - The picker lists matching files under `wspace/data`, filtered by the selected format — each row is tagged `IEEE` / `PSSE` / `BPA`, so a BPA Dat selection lists the `.dat` cases (`data/bpa/…`).
+   - Set format to **IEEE CDF**, **PSS/E RAW** or **BPA Dat** (0.7.1+; the path placeholder follows the choice).
+   - Enter a path relative to the workspace (for example `data/ieee/Ieee118Bus/ieee118.ieee`, or `data/bpa/ieee9/IEEE9.dat` for a BPA case), or click the search icon to open the case picker.
+   - The picker lists matching files under `wspace/data`, filtered by the selected format — each row is tagged `IEEE` / `PSSE` / `BPA`, so a BPA Dat selection lists the `.dat` cases (`data/bpa/…`).
 3. Click **Load**.
-  - Success: `✓ Loaded: N buses, M branches`, plus a **Network info** panel.
-  - Failure: `⚠` with an error message.
-
-
+   - Success: `✓ Loaded: N buses, M branches`, plus a **Network info** panel.
+   - Failure: `⚠` with an error message.
 
 #### Prior results on case change
 
 When you select a case that already has a converged result (`*_network_info.txt` and result CSVs under the case’s `result/` folder), the tab can show that prior ACLF output without re-running. Use **ACLF** again when you want a fresh solve.
 
 ---
-
-
 
 ### Perform AC Load Flow Analysis
 
@@ -154,7 +154,6 @@ On failure, the tab shows `✗ Load flow failed` with error and log output.
 
 Results are written under `wspace/<case-parent>/result/`:
 
-
 | File                      | Contents                              |
 | ------------------------- | ------------------------------------- |
 | `<stem>_DF_bus.csv`       | Bus voltages and related quantities   |
@@ -163,12 +162,9 @@ Results are written under `wspace/<case-parent>/result/`:
 | `<stem>_DF_load.csv`      | Load results                          |
 | `<stem>_network_info.txt` | Network summary used for auto-display |
 
-
 `<stem>` is derived from the case file name (without extension).
 
 ---
-
-
 
 ### AC Loadflow Options
 
@@ -198,15 +194,11 @@ When Include Adjustments is on, you can toggle:
 - Voltage adjustment (remote Q, xfr tap, switched shunt, SVC, HVDC tap, discrete adjust)
 - Power adjustment (PS-xfr P control)
 
-
-
 #### NR Config
 
-- **Optimize Algorithm**
+- **Non-Divergent Opt Algo** (label since **0.8.21+**; was *Optimize Algorithm* — field and saved key unchanged)
 - **Variable Update Limit**, delta voltage angle/magnitude limits
 - **Stop No Solution Found**, **Min Scale Factor**
-
-
 
 #### Adj/Ctrl Setting
 
@@ -221,8 +213,6 @@ Use **Close** to dismiss without saving, or **Save** to persist options.
 
 ---
 
-
-
 ### Explore Results
 
 After a successful ACLF (or when prior results are shown), use **Explore result files**.
@@ -235,8 +225,6 @@ Tables support sticky headers and infinite scroll (`Showing N of M rows` until a
 2. Click a row to select a bus (shown as **Selected bus: …**).
 3. Right-click a bus row → **Connection info** to open the connection popup.
 4. In Gen or Load tables, double-click a bus ID cell to select that bus.
-
-
 
 #### Branch / Gen / Load Results
 
@@ -252,34 +240,28 @@ From the bus table context menu (**Connection info**), or by navigating from Gen
 
 1. A popup titled `<busId> — branch connections` opens.
 2. Switch views:
-  - **Diagram** — connected buses and branches; hover for tooltips; transformers styled distinctly; double-click a node to select or navigate to that bus
-  - **Branch** — connection table
-  - **Gen** / **Load** — equipment at the selected bus (or a short empty-state message)
+   - **Diagram** — connected buses and branches; hover for tooltips; transformers styled distinctly; double-click a node to select or navigate to that bus
+   - **Branch** — connection table
+   - **Gen** / **Load** — equipment at the selected bus (or a short empty-state message)
 3. A count label shows connections, generators, or loads for the active view.
 
 ---
-
-
 
 ### Perform Contingency Analysis
 
 1. **Load** the case.
 2. Click **CA**. This opens the **Run Contingency Analysis** dialog (it does not start the run immediately).
 
-
-
 #### Run Contingency Analysis dialog
 
 The dialog shows the **Over Loading Threshold(%)** field at the top, then the two sections. Each
 section can use a built-in default or a user-defined `.json` from the case folder:
-
 
 | Field / Section                 | Default                        | Custom                                                                                                                  |
 | ------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | **Over Loading Threshold(%)**   | `90`                           | Any percentage `0 < t <= 1000` — a branch whose post-contingency loading reaches it is reported as an overload (0.4.6+) |
 | **Define Contingency Branches** | Consider all N-1 contingencies | User-defined contingency — pick a `.json` with a `contingencies` array                                                  |
 | **Define Monitored Branches**   | Monitor all branches           | Monitor selected branches — pick a `.json` with a `monitored_branches` array                                            |
-
 
 For a custom pick:
 
@@ -298,7 +280,6 @@ uses a larger glyph) carries the DC contingency solver knobs — fields of the e
 defaults to the value the runner used before the panel existed, so leaving the panel closed changes
 nothing. Dialog padding/type scale match the other run dialogs (**0.8.10+**).
 
-
 | Field                           | Default                       | Meaning                                                                                                                                                                                                                                         |
 | ------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Include losses (INC_LOSS)       | `true`                        | Whether the DC model includes losses                                                                                                                                                                                                            |
@@ -315,7 +296,6 @@ nothing. Dialog padding/type scale match the other run dialogs (**0.8.10+**).
 | Rating provider                 | `default`                     | Which branch rating the overload check uses: `default` keeps the engine's own (`RATING_B`: rating MVA 2, falling back to rating MVA 1 × 1.15 for a line / × 1.35 for a transformer when MVA 2 is zero), `RATING_A` (rating MVA 1) or `RATING_B` |
 | Threads (0 = all cores)         | `0`                           | Worker count for the parallel scan                                                                                                                                                                                                              |
 
-
 An unusable value blocks **OK** with the field's own message (for example `Solution method must be SparseEqnSolve | WoodburyMatrixUpdate`); **OK** writes the active keys to `config/ca_run.json`.
 Legacy `dclfScreening` / `dcLoadingCutoff` / `dcFlowChangeCutoff` keys in an older file are still
 accepted but are **not applied** and no longer appear in the dialog (**0.8.8+**).
@@ -330,32 +310,28 @@ accepted but are **not applied** and no longer appear in the dialog (**0.8.8+**)
 > default leaves the engine's `RATING_B` in place — rating MVA 2, and rating MVA 1 × 1.15 (line) /
 > × 1.35 (transformer) when that is zero, i.e. 690 / 1080 MW here, which reports fewer overloads.
 
-
-
-
 | Button         | Effect                                                                                                                                                                             |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **OK**         | Saves `wspace/<case-parent>/config/ca_run.json` — the over loading threshold, both section choices (0.4.7+) and the advanced solver knobs (0.7.2+), closes the dialog, and runs CA |
 | **Cancel** / ✕ | Closes without writing or running                                                                                                                                                  |
 
-
 `config/ca_run.json` is the same file the Java CLI reads for CA, so GUI and batch runs stay aligned.
 
 On success:
 
-- `✓ Contingency analysis complete · v0.8.12` (build stamp since **0.7.24**; if the stamp is missing or still says an older `v0.8.x`, hard-reload / restart — the page is on an older bundle)
-- **Show CA Log** on the same completion row (**0.7.23+**; label since **0.7.28**) for the CA run's stdout/stderr
+- `✓ Contingency analysis complete` (**0.8.13+** dropped the `· v0.8.x` build stamp and the duplicate
+  log button from this line)
 - Contingency result file name (typically `<stem>_DF_contingency.csv`)
 - Explorer row: **Contingency** to open that CSV, and **Report** (**0.8.11+**) for the NERC TPL-001-5 Markdown under `result/` (`NERC_TPL_001_5_Report.md`). A failed report names this card (`NERC TPL-001-5 report failed: …` — **0.8.12+**)
 
-When both ACLF and CA results are present, the result panel also carries **Show ACLF Log** (left) and
-**Show CA Log** (right) — each opens its own log block (**0.7.26+**).
+When both ACLF and CA results are present, the result panel carries **Show ACLF Log** (left) and
+**Show CA Log** (right) — each opens its own log block (**0.7.26+**; labels since **0.7.28**). The
+embedded bridge’s RollingFile also lands at `wspace/logs/ipss.agent.log` (**0.8.22+**; heap/log
+JVM opts reliably applied from **0.8.24+** — restart the app after upgrading so a new JVM boots).
 
 CA requires a loaded case. You can run CA after Load even if you have not clicked **ACLF** in this session; contingency CSV exploration for the new CA run appears once CA succeeds.
 
 ---
-
-
 
 ### Generate Reports
 
@@ -363,15 +339,13 @@ CA requires a loaded case. You can run CA after Load even if you have not clicke
 2. Click **Report** when it is enabled:
    - On the **ACLF** card — AC Loadflow Markdown (`AC_Loadflow_Report.md`)
    - On the **CA** card (**0.8.11+**, after **Contingency**) — always NERC TPL-001-5
-     (`NERC_TPL_001_5_Report.md`), labelled **NERC TPL-001-5**
+   (`NERC_TPL_001_5_Report.md`), labelled **NERC TPL-001-5**
    - On the shared / top **Report** control — type is chosen automatically:
-
 
 | Condition                                 | Report                                                 |
 | ----------------------------------------- | ------------------------------------------------------ |
 | Contingency CSV present in the result dir | **NERC TPL-001-5 Report** → `NERC_TPL_001_5_Report.md` |
 | Otherwise                                 | **AC Loadflow Report** → `AC_Loadflow_Report.md`       |
-
 
 In the report dialog:
 
@@ -380,8 +354,6 @@ In the report dialog:
 - Close with ✕
 
 ---
-
-
 
 ## InterPSS DSH Chat
 
@@ -399,10 +371,7 @@ For the full tool contract (inputs, cards, version history), see [interpss-tools
 2. Optionally select a case in the **InterPSS** tab — Chat tools use that selection when you do not name a case.
 3. Prefer an explicit load first (or ask the agent to load), then ask for info, ACLF, summary, or a script.
 
-
-
 ### What you can ask
-
 
 | Goal                              | Example prompt                                                               | Skill / tool                                                        |
 | --------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -415,7 +384,6 @@ For the full tool contract (inputs, cards, version history), see [interpss-tools
 | DC contingency screening          | `Run a contingency analysis on the current case`                             | `$ipss-case-ca` / `interpss_run_ca`                                 |
 | Relieve overloads by redispatch   | `Relieve the N-1 overloads on the selected case by redispatching generation` | `$ipss-case-optadj` / `interpss_case_optadj`                        |
 | One-line diagram for the case     | `Draw the one-line diagram for the current case`                             | `$ipss-case-diagram` (script)                                       |
-
 
 Slash / skill forms: `$ipss-case-load`, `$ipss-case-info`, `$ipss-case-aclf`, `$ipss-case-aclf-adjust`, `$ipss-case-summary`, `$ipss-case-script`, `$ipss-case-ca`, `$ipss-case-optadj`, `$ipss-case-diagram`. Plain natural language works the same when the agent picks those tools.
 
@@ -469,7 +437,6 @@ When you do not name a case, tools resolve in this order:
 
 You can name a case as:
 
-
 | Form                       | Example                                             |
 | -------------------------- | --------------------------------------------------- |
 | Workspace-relative path    | `data/ieee/Ieee118Bus/ieee118.ieee`                 |
@@ -477,12 +444,9 @@ You can name a case as:
 | Path with `wspace/` prefix | `wspace/data/ieee/Ieee14Bus/ieee14.ieee`            |
 | Preset label               | `IEEE 118-bus`, `IEEE 14-bus`, `Texas 2K-bus`       |
 
-
 `interpss_case_load` is a **no-op** (`alreadyLoaded: true`) when the bridge already holds that exact case — it does not re-parse. To force a re-parse of the same case, use the tab’s **Load** button (or `reload: true` on a script run).
 
 ### Typical workflows
-
-
 
 #### Load → ACLF
 
@@ -511,8 +475,6 @@ Notes:
 - Branch ranking is by flow **magnitude**, not rating loading. For `Loading%`, ask about the branch result CSV (or use the tab explorer).
 - Successful summary calls show **no tool card** by design — the agent’s chat reply is the summary.
 
-
-
 #### What-if with a Groovy script
 
 Scripts live under the case folder’s `scripts/` directory (for example `data/ieee/Ieee14Bus/scripts/`). The script **edits** the held model in place and does not solve; run ACLF afterward when you need solved results.
@@ -533,17 +495,13 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 
 ### Chat vs InterPSS tab vs batch Chat
 
-
 |                           | InterPSS tab               | DSH Chat (this section)                                            | Batch Chat (`/ipss-sim`)             |
 | ------------------------- | -------------------------- | ------------------------------------------------------------------ | ------------------------------------ |
 | Model                     | In-memory bridge           | Same in-memory bridge                                              | Separate Java CLI process            |
 | Load                      | **Load** always re-parses  | Tools reuse the held case when possible; picker mirrors the bridge | Fresh process per run                |
 | ACLF / explorers / report | Buttons and dialogs        | Tools + ACLF card (ACLF report only)                               | CLI writes files under `result/`     |
-| Contingency (CA) / NERC   | **CA** dialog + **Report** | Not via Chat tools today — use the tab or `/ipss-sim`              | Full ACLF + CA + NERC workflow       |
+| Contingency (CA) / NERC   | **CA** dialog + **Report** | `interpss_run_ca` / `$ipss-case-ca`; NERC via tab **Report**       | Full ACLF + CA + NERC workflow       |
 | What-if scripts           | —                          | `interpss_run_gvy` / `$ipss-case-script`                           | Edit case files or use CLI workflows |
-
-
-
 
 ### Tips
 
@@ -551,12 +509,10 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 - ACLF options still come from the case-folder `config/aclf_run.json` when present, otherwise `config/aclf_run.json` (same as the tab gear dialog).
 - Large PSS/E cases (for example Texas 2K) can take minutes in Chat ACLF — wait for the tool card to settle.
 - If a tool says the bridge is unavailable, rebuild the uber JAR and restart `dsh web` (see [Setup.md](../../Setup.md) / `scripts/setup-java-bridge.sh`).
-- Very large cases need enough JVM heap; the plugin bridge uses `-Xmx8g` (0.3.20+).
-
-
+- Very large cases need enough JVM heap; the plugin bridge uses `-Xmx8g` (0.3.20+; reliably applied from **0.8.24+**).
+- After a GUI run, check `wspace/logs/ipss.agent.log` for the embedded bridge RollingFile (**0.8.22+**).
 
 ## Tips and troubleshooting
-
 
 | Symptom                                        | What to check                                                                                                            |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -569,9 +525,8 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 | Gear disabled                                  | Load a case first.                                                                                                       |
 | Adj/Ctrl Setting tab disabled                  | Enable **Include Adjustments/Controls** on the Main options tab.                                                         |
 | Chat load did not re-parse the same case       | Expected — use the tab **Load** button to force a re-parse.                                                              |
-
-
-
+| No `wspace/logs/ipss.agent.log` after a run    | Needs plugin **0.8.24+** and an app restart so the JVM boots with `-Dipss.log.file=…/wspace/logs/ipss.agent.log`.        |
+| Workspace **New Folder** / **Add File** greyed | Right-click a **folder** (or empty tree), not a file row (**0.8.19+**).                                                  |
 
 ### Related
 
@@ -579,8 +534,8 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 - OptAdj method and IEEE39 anchors — [gen_opt_adjustment.md](../gen_opt_adjustment.md)
 - Load-Q / OptAdj user workflows — [loadflow-adjustment-user-guide.md](loadflow-adjustment-user-guide.md)
 - InterPSS DSH Chat tools (developer reference) — [interpss-tools.md](../interpss-tools.md)
-- Release **0.8.12** (Workspace↔case sync, CA knobs/Report; trail since 0.8.0) — [Release-V0.8.12.md](../release_note/Release-V0.8.12.md)
+- Current package **0.8.24** (Workspace menu/Rename, `wspace/logs/`, JVM opts; trail since 0.8.12) — changelog in [interpss-tools.md](../interpss-tools.md); last release note [Release-V0.8.12.md](../release_note/Release-V0.8.12.md)
 - Batch Chat / `/ipss-sim` — [batch_chat_user_guide.md](batch_chat_user_guide.md)
 - Interactive HTML dashboards and NERC slide decks — see the README Reference table (nerc-report-html / nerc-report-slides skills)
-- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md)
+- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `0.8.24` tarball)
 

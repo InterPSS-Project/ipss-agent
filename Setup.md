@@ -409,9 +409,10 @@ bundled inside `lib/ipss_runnable.jar` (whose `RollingFile` points at
 `logs/ipss.plugin.core.log`).
 
 Default behaviour: root level `info`, a `Console` appender on `System.out`, and a
-`RollingFile` at **`logs/ipss.agent.log`** — a path relative to the JVM's working
-directory, so it lands in the `wspace/` folder when `IpssCmd` is run from there and in
-the `dsh web` process's cwd for the bridge. Give it an absolute path when that matters.
+`RollingFile` at **`logs/ipss.agent.log`**. For `IpssCmd` that path is relative to the JVM's
+working directory (run it from `wspace/`). The **embedded bridge** overrides it to the
+absolute **`<workspace>/wspace/logs/ipss.agent.log`** when the plugin creates the JVM, so
+the app's log lives beside the case data instead of in the `dsh` process's cwd.
 
 | System property | Default | Meaning |
 | --- | --- | --- |
@@ -451,9 +452,12 @@ must reach that JVM:
   will **not** work here — the `java` launcher consumes it, an embedded JVM never sees it.
 
 * **Hardcode** the `-D` flags into the `opts` array in `interpss-persistent/lib/index.js`,
-  then repack/reinstall the persistent plugin (`scripts/setup-java-bridge.sh`).
+  then repack/reinstall the persistent plugin (`scripts/setup-java-bridge.sh`). The plugin
+  already hardcodes `-Dipss.log.file=<workspace>/wspace/logs/ipss.agent.log`; a command-line
+  `-D` passed there wins over `JAVA_TOOL_OPTIONS`, and the first workspace that boots the
+  JVM owns the file.
 
 Either way the host must be **restarted**: the JVM reads options once, at creation, and one
 JVM is created per host process on the first bridge call. While a bridge call is running its
-stdout/stderr are intercepted (`captureStdio`) and attached to the tool reply, so with the
-defaults nothing is persisted — `-Dipss.log.file` is what produces a durable log.
+stdout/stderr are intercepted (`captureStdio`) and attached to the tool reply; the
+`wspace/logs/ipss.agent.log` RollingFile is the durable record.

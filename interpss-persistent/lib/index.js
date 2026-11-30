@@ -11,8 +11,42 @@
 // "iPSS Agent".
 
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import { writeFileSync, appendFileSync, existsSync, readdirSync } from 'node:fs'
+import { writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { mkdir, cp, lstat, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, resolve as resolvePath, sep } from 'node:path'
 import { tmpdir } from 'node:os'
+
+// --- Workspace explorer mutations (0.8.14) ---------------------------------
+// The InterPSS Workspace tab's New Folder / Paste Item act on <root>/wspace only:
+// a relative, slash-separated path with no '.'/'..' segments, and a real path
+// (symlinks resolved) that stays inside wspace. Validation lives here; the
+// browser only supplies the labels.
+function workspaceRelPath(value) {
+  if (typeof value !== 'string') return null
+  const rel = value.replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/+$/, '')
+  if (rel === '') return ''
+  if (rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) return null
+  const parts = rel.split('/')
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) return null
+  return rel
+}
+
+function workspaceFolderName(value) {
+  if (typeof value !== 'string') return null
+  const name = value.trim()
+  if (name === '' || name === '.' || name === '..') return null
+  if (/[/\\\0]/.test(name)) return null
+  return name
+}
+
+async function realWorkspacePath(root, rel) {
+  const wspace = resolvePath(root, 'wspace')
+  const realRoot = await realpath(wspace)
+  const target = rel === '' ? wspace : resolvePath(wspace, rel)
+  const real = await realpath(target)
+  if (real !== realRoot && !real.startsWith(realRoot + sep)) return null
+  return real
+}
 
 // Diagnostic sink (portable, in the OS temp dir) so the agent can read, after a
 // restart, whether this plugin's apply() ran and what it did — without access
@@ -61,7 +95,7 @@ async function writeConfigText(fs, target, text, directPath) {
 
 const NAMESPACE = 'interpss'
 const PACKAGE = '@deepseek-ai/dsh-interpss'
-const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions']
+const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem']
 
 function jsonParam(name, wire) {
   return { name, wire, source: 'json', codec: { mode: 'src-json' } }
@@ -1465,6 +1499,7 @@ async function ensureBridge(root) {
   if (adopted !== undefined && adopted !== null) {
     bridgePromise = adopted.promise
     jbApi = adopted.jb
+    diag(new Date().toISOString() + ' ensureBridge: adopted the live JVM (new -D options ignored until restart)')
     return bridgePromise
   }
   if (bridgePromise === null) {
@@ -1482,13 +1517,25 @@ async function ensureBridge(root) {
       const jb = (mod.default && typeof mod.default.appendClasspath === 'function') ? mod.default : mod
       state.jb = jb
       jbApi = jb
-      // Classpath must be set before the JVM starts.
+      // JVM options must be given when the VM is CREATED. java-bridge's
+      // appendClasspath() calls ensureJvm() itself (with no options), so calling
+      // appendClasspath first used to boot the VM with the defaults and silently
+      // drop -Xmx8g and -Dipss.log.file. Boot with the options first, then append.
+      // Heap: the largest case in this workspace (the Eastern Interconnect,
+      // 78k buses / 126k branches) needs more than the 4g this used to ask for.
+      // The embedded JVM's log4j2 RollingFile goes to the workspace's own
+      // wspace/logs/ (the bridge is one JVM per process, so the first workspace
+      // that boots it owns the file), instead of wherever dsh's cwd happens to be.
+      const bridgeOpts = ['-Xmx8g']
+      if (typeof root === 'string' && root !== '') {
+        const logDir = root.replace(/[/\\]+$/, '') + '/wspace/logs'
+        try { mkdirSync(logDir, { recursive: true }) } catch (e) {}
+        bridgeOpts.push('-Dipss.log.file=' + logDir + '/ipss.agent.log')
+      }
+      diag(new Date().toISOString() + ' ensureBridge: booting JVM root=' + root
+        + ' log=' + (bridgeOpts.length > 1 ? bridgeOpts[1] : '(log4j default)'))
+      await jb.ensureJvm({ opts: bridgeOpts })
       jb.appendClasspath([root + '/target/ipss-agent-cmd-1.0.0-uber.jar'])
-      // Heap for the shared model: the largest case in this workspace (the Eastern
-      // Interconnect, 78k buses / 126k branches) needs more than the 4g this used to
-      // ask for. The JVM reads it only when it starts, so a change lands on the next
-      // `dsh web` restart.
-      await jb.ensureJvm({ opts: ['-Xmx8g'] })
       const BridgeClass = await jb.importClass('org.interpss.agent.bridge.IpssAgentBridge')
       return BridgeClass.newInstanceAsync()
     })().catch((e) => {
@@ -1726,6 +1773,147 @@ class InterpssService extends TypertRemoteService {
       available: present.length === files.length,
       present: present,
       resultDir: resultDir,
+    }
+  }
+
+  async createWorkspaceFolder(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const dirRel = workspaceRelPath(input && input.dir)
+    const name = workspaceFolderName(input && input.name)
+    if (dirRel === null) return { ok: false, error: 'invalid folder path' }
+    if (name === null) return { ok: false, error: 'invalid folder name' }
+    try {
+      const realParent = await realWorkspacePath(root, dirRel)
+      if (realParent === null) return { ok: false, error: 'folder is outside the workspace' }
+      const info = await lstat(realParent)
+      if (!info.isDirectory()) return { ok: false, error: 'target is not a folder' }
+      await mkdir(resolvePath(realParent, name))
+      return { ok: true, path: dirRel === '' ? name : dirRel + '/' + name, name: name }
+    } catch (e) {
+      if (e && e.code === 'EEXIST') {
+        return { ok: false, error: 'a file or folder named ' + name + ' already exists' }
+      }
+      return { ok: false, error: 'could not create the folder: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
+  async copyWorkspaceItem(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const fromRel = workspaceRelPath(input && input.from)
+    const toDirRel = workspaceRelPath(input && input.toDir)
+    if (fromRel === null || fromRel === '' || toDirRel === null) {
+      return { ok: false, error: 'invalid copy path' }
+    }
+    try {
+      const realSource = await realWorkspacePath(root, fromRel)
+      if (realSource === null) return { ok: false, error: 'source is outside the workspace' }
+      const sourceInfo = await lstat(realSource)
+      if (sourceInfo.isSymbolicLink()) return { ok: false, error: 'cannot copy a symbolic link' }
+      const realDir = await realWorkspacePath(root, toDirRel)
+      if (realDir === null) return { ok: false, error: 'destination is outside the workspace' }
+      const dirInfo = await lstat(realDir)
+      if (!dirInfo.isDirectory()) return { ok: false, error: 'destination is not a folder' }
+      if (sourceInfo.isDirectory() && (realDir === realSource || realDir.startsWith(realSource + sep))) {
+        return { ok: false, error: 'cannot copy a folder into itself' }
+      }
+      const name = basename(realSource)
+      const destination = resolvePath(realDir, name)
+      try {
+        await lstat(destination)
+        return { ok: false, error: 'an item named ' + name + ' already exists here' }
+      } catch (e) {
+        if (!e || e.code !== 'ENOENT') throw e
+      }
+      await cp(realSource, destination, {
+        recursive: sourceInfo.isDirectory(),
+        errorOnExist: true,
+        force: false,
+        dereference: false,
+        preserveTimestamps: true,
+      })
+      return { ok: true, path: toDirRel === '' ? name : toDirRel + '/' + name, name: name }
+    } catch (e) {
+      return { ok: false, error: 'could not paste the item: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
+  async deleteWorkspaceItem(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const rel = workspaceRelPath(input && input.path)
+    if (rel === null || rel === '') return { ok: false, error: 'invalid delete path' }
+    try {
+      const rawTarget = resolvePath(resolvePath(root, 'wspace'), rel)
+      const linkInfo = await lstat(rawTarget)
+      if (linkInfo.isSymbolicLink()) return { ok: false, error: 'cannot delete a symbolic link' }
+      const realTarget = await realWorkspacePath(root, rel)
+      if (realTarget === null) return { ok: false, error: 'item is outside the workspace' }
+      const info = await lstat(realTarget)
+      await rm(realTarget, { recursive: info.isDirectory(), force: false })
+      return { ok: true, path: rel }
+    } catch (e) {
+      return { ok: false, error: 'could not delete the item: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
+  async uploadWorkspaceFile(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const dirRel = workspaceRelPath(input && input.dir)
+    const name = workspaceFolderName(input && input.name)
+    if (dirRel === null || name === null) return { ok: false, error: 'invalid file path' }
+    const data = typeof input.data === 'string' ? input.data : ''
+    if (data === '') return { ok: false, error: 'empty file' }
+    if (data.length > 22 * 1024 * 1024) return { ok: false, error: 'file is larger than 16 MB' }
+    const buffer = Buffer.from(data, 'base64')
+    if (buffer.length === 0) return { ok: false, error: 'empty file' }
+    if (buffer.length > 16 * 1024 * 1024) return { ok: false, error: 'file is larger than 16 MB' }
+    try {
+      const realDir = await realWorkspacePath(root, dirRel)
+      if (realDir === null) return { ok: false, error: 'folder is outside the workspace' }
+      const info = await lstat(realDir)
+      if (!info.isDirectory()) return { ok: false, error: 'target is not a folder' }
+      const destination = resolvePath(realDir, name)
+      try {
+        await lstat(destination)
+        return { ok: false, error: 'an item named ' + name + ' already exists here' }
+      } catch (e) {
+        if (!e || e.code !== 'ENOENT') throw e
+      }
+      await writeFile(destination, buffer, { flag: 'wx' })
+      return { ok: true, path: dirRel === '' ? name : dirRel + '/' + name, name: name }
+    } catch (e) {
+      return { ok: false, error: 'could not add the file: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
+  async renameWorkspaceItem(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const rel = workspaceRelPath(input && input.path)
+    const name = workspaceFolderName(input && input.name)
+    if (rel === null || rel === '' || name === null) return { ok: false, error: 'invalid rename path' }
+    try {
+      const rawSource = resolvePath(resolvePath(root, 'wspace'), rel)
+      const linkInfo = await lstat(rawSource)
+      if (linkInfo.isSymbolicLink()) return { ok: false, error: 'cannot rename a symbolic link' }
+      const realSource = await realWorkspacePath(root, rel)
+      if (realSource === null) return { ok: false, error: 'item is outside the workspace' }
+      const destination = resolvePath(dirname(realSource), name)
+      if (destination === realSource) return { ok: true, path: rel, name: name }
+      try {
+        await lstat(destination)
+        return { ok: false, error: 'an item named ' + name + ' already exists here' }
+      } catch (e) {
+        if (!e || e.code !== 'ENOENT') throw e
+      }
+      await rename(realSource, destination)
+      const parentRel = rel.indexOf('/') === -1 ? '' : rel.slice(0, rel.lastIndexOf('/'))
+      return { ok: true, path: parentRel === '' ? name : parentRel + '/' + name, name: name }
+    } catch (e) {
+      return { ok: false, error: 'could not rename the item: ' + (e && e.message ? e.message : String(e)) }
     }
   }
 
@@ -2364,7 +2552,8 @@ class InterpssService extends TypertRemoteService {
       return { ok: false, error: 'in-process bridge unavailable' }
     }
     try {
-      const raw = await bridge.summarize(scope, sortRule, numRec)
+      const root = this.resolveWorkspaceRoot(input && input.sessionId)
+      const raw = await bridge.summarize(scope, sortRule, numRec, root)
       const parsed = JSON.parse(raw)
       if (parsed && parsed.ok) {
         return { ok: true, scope: parsed.scope || scope, text: parsed.text || '' }
@@ -2381,7 +2570,8 @@ class InterpssService extends TypertRemoteService {
       return { ok: false, error: 'in-process bridge unavailable' }
     }
     try {
-      const text = await bridge.networkInfo()
+      const root = this.resolveWorkspaceRoot(input && input.sessionId)
+      const text = await bridge.networkInfo(root)
       return { ok: true, networkInfo: typeof text === 'string' ? text : '' }
     } catch (e) {
       return { ok: false, error: 'bridge getNetworkInfo failed: ' + (e && e.message ? e.message : String(e)) }
@@ -4380,8 +4570,8 @@ export default {
         } catch (e) {}
         return raw
       },
-      async summarize(scope, sortRule, numRec) {
-        const bridge = await ensureBridge(rootFor(''))
+      async summarize(scope, sortRule, numRec, root) {
+        const bridge = await ensureBridge(root || rootFor(''))
         return bridge.summarize(scope, sortRule, numRec)
       },
       // Apply a Groovy scenario script to the held case. Mutations are in place, so
@@ -4398,8 +4588,8 @@ export default {
         const bridge = await ensureBridge(rootFor(absCase))
         return gvyThrough(() => bridge.runGvySource(format, absCase, source, reload === true), absCase)
       },
-      async networkInfo() {
-        const bridge = await ensureBridge(rootFor(''))
+      async networkInfo(root) {
+        const bridge = await ensureBridge(root || rootFor(''))
         return bridge.getNetworkInfo()
       },
       // Network info for one case, or for whatever the JVM already holds when

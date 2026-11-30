@@ -3637,7 +3637,7 @@ module.exports = {
         if (optForm === null) return null
         if (optTab === 'nr') {
           return React.createElement('div', null,
-            optRow('Optimize Algorithm', optSel('optAlgo', OPT_ALGOS, undefined, '200px')),
+            optRow('Non-Divergent Opt Algo', optSel('optAlgo', OPT_ALGOS, undefined, '200px')),
             optCheck('variableUpdateLimit', 'Variable Update Limit'),
             optRow('Delta Voltage Ang Limit', optNum('deltaVAngLimit', '150px'), 44),
             optRow('Delta Voltage Mag Limit', optNum('deltaVMagLimit', '150px'), 44),
@@ -3957,15 +3957,7 @@ module.exports = {
 
       const caPanel = (caResult !== null || caError !== null) ? React.createElement('div', { style: { marginTop: '16px' } },
         caResult !== null ? React.createElement('div', null,
-          // The control is part of the completion row itself, so it cannot be separated
-          // from the line that tells the user the run finished.
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px' } },
-            React.createElement('span', { style: { color: 'var(--dsw-alias-state-success-primary)', fontWeight: 600 } }, '✓ Contingency analysis complete · v0.8.12'),
-            React.createElement('button', {
-              onClick: () => setCaShowRaw(!caShowRaw),
-              style: { ...btn, height: '28px', padding: '0 10px', fontSize: '12px' },
-            }, caShowRaw ? 'Hide CA Log' : 'Show CA Log'),
-          ),
+          React.createElement('div', { style: { color: 'var(--dsw-alias-state-success-primary)', fontWeight: 600, marginBottom: '8px' } }, '✓ Contingency analysis complete'),
           caShowRaw ? React.createElement('pre', {
             style: { ...mono, ...panel, maxHeight: '240px' },
           }, '--- stdout ---\n' + (caResult.stdout || '') + '\n\n--- stderr ---\n' + (caResult.stderr || '')) : null,
@@ -5878,6 +5870,19 @@ module.exports = {
       return 'dsh-resource://file/session/' + workspaceEncodeSegment(sessionId) + '/'
         + path.split('/').map(workspaceEncodeSegment).join('/')
     }
+    const WORKSPACE_UPLOAD_LIMIT = 16 * 1024 * 1024
+    function fileToBase64(file) {
+      return file.arrayBuffer().then((buffer) => {
+        const bytes = new Uint8Array(buffer)
+        const chunk = 0x8000
+        let binary = ''
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk))
+        }
+        return btoa(binary)
+      })
+    }
+
     function WorkspaceFolderIcon(props) {
       const size = (props && props.size) || 20
       return React.createElement('svg', {
@@ -5926,6 +5931,22 @@ module.exports = {
       const selectedRowRef = React.useRef(null)
       const scrolledRelRef = React.useRef(null)
       const revealSeq = React.useRef(0)
+      // Right-click actions (0.8.14): Copy remembers one path in this tab, New Folder asks
+      // for a name, Paste Item copies the remembered path into the target folder.
+      const [menu, setMenu] = React.useState(null)
+      const [clipboard, setClipboard] = React.useState(null)
+      const [newFolder, setNewFolder] = React.useState(null)
+      const [folderError, setFolderError] = React.useState(null)
+      const [folderSaving, setFolderSaving] = React.useState(false)
+      const [deleteItem, setDeleteItem] = React.useState(null)
+      const [deleteError, setDeleteError] = React.useState(null)
+      const [deleteSaving, setDeleteSaving] = React.useState(false)
+      const [renameItem, setRenameItem] = React.useState(null)
+      const [renameError, setRenameError] = React.useState(null)
+      const [renameSaving, setRenameSaving] = React.useState(false)
+      const fileInputRef = React.useRef(null)
+      const [uploadDir, setUploadDir] = React.useState(null)
+      const [uploadError, setUploadError] = React.useState(null)
 
       const load = React.useCallback((rel) => {
         if (remote === undefined) return
@@ -6000,6 +6021,184 @@ module.exports = {
         setExpanded({ '': true })
         setSelectedRel(null)
       }, [])
+
+      const closeMenu = () => setMenu(null)
+      const folderFor = (rel, entry) => {
+        if (entry !== null && entry !== undefined && entry.type === 'directory') return rel
+        return rel === '' ? '' : rel.slice(0, rel.lastIndexOf('/'))
+      }
+      const openMenu = (e, rel, entry) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setMenu({
+          x: e.clientX, y: e.clientY, rel: rel, entry: entry,
+          dir: folderFor(rel, entry), isDir: entry !== null && entry !== undefined && entry.type === 'directory',
+          error: null,
+        })
+      }
+      const copyItem = () => {
+        if (menu === null || menu.rel === '' || menu.entry === null) return
+        setClipboard({ rel: menu.rel, name: menu.entry.name, isDir: menu.entry.type === 'directory' })
+        closeMenu()
+      }
+      const pasteItem = () => {
+        if (menu === null || clipboard === null) return
+        const dir = menu.dir
+        callRemote('copyWorkspaceItem', { sessionId: sessionId, from: clipboard.rel, toDir: dir }).then(
+          (res) => {
+            if (res && res.ok) {
+              closeMenu()
+              setExpanded((cur) => Object.assign({}, cur, { [dir]: true }))
+              load(dir)
+            } else {
+              setMenu((cur) => cur === null ? cur : Object.assign({}, cur, {
+                error: res && res.error ? res.error : 'could not paste the item',
+              }))
+            }
+          },
+          (err) => setMenu((cur) => cur === null ? cur : Object.assign({}, cur, {
+            error: String(err && err.message ? err.message : err),
+          })),
+        )
+      }
+      const beginNewFolder = () => {
+        if (menu === null || menu.isDir !== true) return
+        setFolderError(null)
+        setNewFolder({ dir: menu.dir, name: 'New Folder' })
+        closeMenu()
+      }
+      const createFolder = () => {
+        if (newFolder === null || folderSaving) return
+        setFolderSaving(true)
+        setFolderError(null)
+        callRemote('createWorkspaceFolder', { sessionId: sessionId, dir: newFolder.dir, name: newFolder.name }).then(
+          (res) => {
+            setFolderSaving(false)
+            if (res && res.ok) {
+              const dir = newFolder.dir
+              setNewFolder(null)
+              setExpanded((cur) => Object.assign({}, cur, { [dir]: true }))
+              load(dir)
+            } else {
+              setFolderError(res && res.error ? res.error : 'could not create the folder')
+            }
+          },
+          (err) => { setFolderSaving(false); setFolderError(String(err && err.message ? err.message : err)) },
+        )
+      }
+
+      const parentOf = (rel) => (rel === '' ? '' : (rel.indexOf('/') === -1 ? '' : rel.slice(0, rel.lastIndexOf('/'))))
+      const beginDelete = () => {
+        if (menu === null || menu.rel === '') return
+        setDeleteError(null)
+        setDeleteItem({
+          rel: menu.rel,
+          name: menu.entry.name,
+          isDir: menu.entry.type === 'directory',
+          dir: parentOf(menu.rel),
+        })
+        closeMenu()
+      }
+      const deleteItemNow = () => {
+        if (deleteItem === null || deleteSaving) return
+        setDeleteSaving(true)
+        setDeleteError(null)
+        callRemote('deleteWorkspaceItem', { sessionId: sessionId, path: deleteItem.rel }).then(
+          (res) => {
+            setDeleteSaving(false)
+            if (res && res.ok) {
+              const dir = deleteItem.dir
+              if (selectedRel === deleteItem.rel) setSelectedRel(null)
+              setDeleteItem(null)
+              load(dir)
+            } else {
+              setDeleteError(res && res.error ? res.error : 'could not delete the item')
+            }
+          },
+          (err) => { setDeleteSaving(false); setDeleteError(String(err && err.message ? err.message : err)) },
+        )
+      }
+
+      const beginAddFile = () => {
+        if (menu === null || menu.isDir !== true) return
+        setUploadDir(menu.dir)
+        setUploadError(null)
+        closeMenu()
+        if (fileInputRef.current !== null && fileInputRef.current !== undefined) {
+          fileInputRef.current.value = ''
+          fileInputRef.current.click()
+        }
+      }
+      const handleFilePicked = (e) => {
+        const file = e.target && e.target.files && e.target.files[0]
+        if (e.target) e.target.value = ''
+        if (!file) return
+        if (file.size > WORKSPACE_UPLOAD_LIMIT) {
+          setUploadError('File is larger than 16 MB')
+          return
+        }
+        const dir = uploadDir === null ? '' : uploadDir
+        setUploadError(null)
+        fileToBase64(file).then((data) =>
+          callRemote('uploadWorkspaceFile', { sessionId: sessionId, dir: dir, name: file.name, data: data }),
+        ).then(
+          (res) => {
+            if (res && res.ok) {
+              setExpanded((cur) => Object.assign({}, cur, { [dir]: true }))
+              load(dir)
+            } else {
+              setUploadError(res && res.error ? res.error : 'could not add the file')
+            }
+          },
+          (err) => setUploadError(String(err && err.message ? err.message : err)),
+        )
+      }
+
+      const beginRename = () => {
+        if (menu === null || menu.rel === '') return
+        setRenameError(null)
+        setRenameItem({ rel: menu.rel, name: menu.entry.name, dir: parentOf(menu.rel) })
+        closeMenu()
+      }
+      const renameItemNow = () => {
+        if (renameItem === null || renameSaving) return
+        const name = renameItem.name.trim()
+        if (name === '') { setRenameError('Enter a name'); return }
+        setRenameSaving(true)
+        setRenameError(null)
+        callRemote('renameWorkspaceItem', { sessionId: sessionId, path: renameItem.rel, name: name }).then(
+          (res) => {
+            setRenameSaving(false)
+            if (res && res.ok) {
+              const dir = renameItem.dir
+              const newRel = dir === '' ? name : dir + '/' + name
+              if (selectedRel === renameItem.rel) setSelectedRel(newRel)
+              setRenameItem(null)
+              load(dir)
+            } else {
+              setRenameError(res && res.error ? res.error : 'could not rename the item')
+            }
+          },
+          (err) => { setRenameSaving(false); setRenameError(String(err && err.message ? err.message : err)) },
+        )
+      }
+
+      React.useEffect(() => {
+        if (menu === null) return undefined
+        const onKey = (e) => { if (e.key === 'Escape') closeMenu() }
+        const onDown = (e) => {
+          const node = e.target
+          if (node !== null && node !== undefined && typeof node.closest === 'function'
+              && node.closest('[data-interpss-workspace-menu]') !== null) return
+          closeMenu()
+        }
+        window.addEventListener('keydown', onKey)
+        window.addEventListener('mousedown', onDown)
+        return () => {
+          window.removeEventListener('keydown', onKey)
+          window.removeEventListener('mousedown', onDown)
+        }
+      }, [menu])
 
       React.useEffect(() => {
         if (!sessionId) return undefined
@@ -6100,6 +6299,7 @@ module.exports = {
           rows.push(React.createElement('div', {
             key: childRel,
             ref: isSelected ? (node) => { selectedRowRef.current = node } : undefined,
+            onContextMenu: (e) => openMenu(e, childRel, entry),
             style: {
               display: 'flex', alignItems: 'center', minHeight: '22px',
               paddingLeft: (8 + depth * 14) + 'px', paddingRight: '8px',
@@ -6134,6 +6334,193 @@ module.exports = {
       }
       renderLevel('', 0)
 
+      const menuItem = (label, enabled, run, title) => React.createElement('button', {
+        type: 'button',
+        onClick: run,
+        disabled: !enabled,
+        title: title,
+        style: {
+          textAlign: 'left', padding: '6px 10px', border: 'none', borderRadius: '5px',
+          background: 'transparent', color: 'var(--dsw-alias-label-primary)', font: 'inherit',
+          fontSize: '12px', cursor: enabled ? 'pointer' : 'not-allowed', opacity: enabled ? 1 : 0.45,
+        },
+      }, label)
+
+      const menuWidth = 190
+      const menuHeight = menu !== null && menu.error !== null ? 150 : 110
+      const menuEl = menu === null ? null : React.createElement('div', {
+        'data-interpss-workspace-menu': true,
+        onMouseDown: (e) => e.stopPropagation(),
+        style: {
+          position: 'fixed',
+          left: Math.max(8, Math.min(menu.x, (window.innerWidth || 1200) - menuWidth - 8)),
+          top: Math.max(8, Math.min(menu.y, (window.innerHeight || 800) - menuHeight - 8)),
+          zIndex: 10000, minWidth: menuWidth + 'px', padding: '4px',
+          background: 'var(--dsw-alias-bg-overlay)', border: '1px solid var(--dsw-alias-border-l1)',
+          borderRadius: '8px', boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+          display: 'flex', flexDirection: 'column', gap: '2px',
+        },
+      },
+        menuItem('New Folder', menu.isDir, beginNewFolder,
+          menu.isDir ? 'Create a folder here' : 'Select a folder first'),
+        menuItem('Add File', menu.isDir, beginAddFile,
+          menu.isDir ? 'Copy a file from your computer into this folder' : 'Select a folder first'),
+        menuItem('Rename', menu.rel !== '', beginRename,
+          menu.rel === '' ? 'Select an item first' : 'Rename this item'),
+        React.createElement('div', {
+          style: { height: '1px', margin: '4px 6px', background: 'var(--dsw-alias-border-l1)' },
+        }),
+        menuItem('Copy', menu.rel !== '', copyItem, 'Copy this item'),
+        menuItem('Paste', clipboard !== null, pasteItem,
+          clipboard === null ? 'Copy an item first' : 'Paste ' + clipboard.name),
+        menuItem('Delete', menu.rel !== '', beginDelete, 'Delete this item'),
+        menu.error !== null && menu.error !== undefined ? React.createElement('div', {
+          style: { padding: '4px 8px', fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)' },
+        }, menu.error) : null,
+      )
+
+      const newFolderEl = newFolder === null ? null : React.createElement('div', {
+        style: {
+          position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0, 0, 0, 0.35)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
+        },
+        onClick: () => { if (!folderSaving) setNewFolder(null) },
+      },
+        React.createElement('div', {
+          onClick: (e) => e.stopPropagation(),
+          style: {
+            width: '100%', maxWidth: '320px', background: 'var(--dsw-alias-bg-overlay)',
+            border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '10px', padding: '16px',
+            display: 'flex', flexDirection: 'column', gap: '10px', boxShadow: '0 8px 30px rgba(0, 0, 0, 0.35)',
+          },
+        },
+          React.createElement('div', { style: { fontWeight: 600, fontSize: '14px' } }, 'New Folder'),
+          React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
+            'In ' + (newFolder.dir === '' ? 'InterPSS Workspace' : 'InterPSS Workspace/' + newFolder.dir)),
+          React.createElement('input', {
+            autoFocus: true,
+            value: newFolder.name,
+            onChange: (e) => setNewFolder({ dir: newFolder.dir, name: e.target.value }),
+            onKeyDown: (e) => {
+              if (e.key === 'Enter') createFolder()
+              if (e.key === 'Escape' && !folderSaving) setNewFolder(null)
+            },
+            style: {
+              width: '100%', boxSizing: 'border-box', padding: '5px 8px', borderRadius: '6px',
+              border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-1)',
+              color: 'var(--dsw-alias-label-primary)', fontSize: '12px',
+            },
+          }),
+          folderError !== null ? React.createElement('div', {
+            style: { fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)' },
+          }, folderError) : null,
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
+            React.createElement('button', {
+              type: 'button', onClick: () => setNewFolder(null), disabled: folderSaving,
+              style: Object.assign({}, workspaceButtonStyle, { padding: '4px 10px', fontSize: '12px' }),
+            }, 'Cancel'),
+            React.createElement('button', {
+              type: 'button', onClick: createFolder, disabled: folderSaving,
+              style: Object.assign({}, workspaceButtonStyle, {
+                padding: '4px 10px', fontSize: '12px',
+                borderColor: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-brand-primary)',
+                opacity: folderSaving ? 0.6 : 1,
+              }),
+            }, folderSaving ? 'Creating…' : 'Create'),
+          ),
+        ),
+      )
+
+      const renameEl = renameItem === null ? null : React.createElement('div', {
+        style: {
+          position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0, 0, 0, 0.35)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
+        },
+        onClick: () => { if (!renameSaving) setRenameItem(null) },
+      },
+        React.createElement('div', {
+          onClick: (e) => e.stopPropagation(),
+          style: {
+            width: '100%', maxWidth: '340px', background: 'var(--dsw-alias-bg-overlay)',
+            border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '10px', padding: '16px',
+            display: 'flex', flexDirection: 'column', gap: '10px', boxShadow: '0 8px 30px rgba(0, 0, 0, 0.35)',
+          },
+        },
+          React.createElement('div', { style: { fontWeight: 600, fontSize: '14px' } }, 'Rename'),
+          React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
+            'Rename “' + renameItem.name + '”'),
+          React.createElement('input', {
+            autoFocus: true,
+            value: renameItem.name,
+            onChange: (e) => setRenameItem({ rel: renameItem.rel, name: e.target.value, dir: renameItem.dir }),
+            onKeyDown: (e) => {
+              if (e.key === 'Enter') renameItemNow()
+              if (e.key === 'Escape' && !renameSaving) setRenameItem(null)
+            },
+            style: {
+              width: '100%', boxSizing: 'border-box', padding: '5px 8px', borderRadius: '6px',
+              border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-1)',
+              color: 'var(--dsw-alias-label-primary)', fontSize: '12px',
+            },
+          }),
+          renameError !== null ? React.createElement('div', {
+            style: { fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)' },
+          }, renameError) : null,
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
+            React.createElement('button', {
+              type: 'button', onClick: () => setRenameItem(null), disabled: renameSaving,
+              style: Object.assign({}, workspaceButtonStyle, { padding: '4px 10px', fontSize: '12px' }),
+            }, 'Cancel'),
+            React.createElement('button', {
+              type: 'button', onClick: renameItemNow, disabled: renameSaving,
+              style: Object.assign({}, workspaceButtonStyle, {
+                padding: '4px 10px', fontSize: '12px',
+                borderColor: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-brand-primary)',
+                opacity: renameSaving ? 0.6 : 1,
+              }),
+            }, renameSaving ? 'Renaming…' : 'Rename'),
+          ),
+        ),
+      )
+
+      const deleteEl = deleteItem === null ? null : React.createElement('div', {
+        style: {
+          position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0, 0, 0, 0.35)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
+        },
+        onClick: () => { if (!deleteSaving) setDeleteItem(null) },
+      },
+        React.createElement('div', {
+          onClick: (e) => e.stopPropagation(),
+          style: {
+            width: '100%', maxWidth: '340px', background: 'var(--dsw-alias-bg-overlay)',
+            border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '10px', padding: '16px',
+            display: 'flex', flexDirection: 'column', gap: '10px', boxShadow: '0 8px 30px rgba(0, 0, 0, 0.35)',
+          },
+        },
+          React.createElement('div', { style: { fontWeight: 600, fontSize: '14px' } }, 'Delete'),
+          React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
+            'Delete “' + deleteItem.name + '”' + (deleteItem.isDir ? ' and its contents?' : '?') + ' This cannot be undone.'),
+          deleteError !== null ? React.createElement('div', {
+            style: { fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)' },
+          }, deleteError) : null,
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
+            React.createElement('button', {
+              type: 'button', onClick: () => setDeleteItem(null), disabled: deleteSaving,
+              style: Object.assign({}, workspaceButtonStyle, { padding: '4px 10px', fontSize: '12px' }),
+            }, 'Cancel'),
+            React.createElement('button', {
+              type: 'button', onClick: deleteItemNow, disabled: deleteSaving,
+              style: Object.assign({}, workspaceButtonStyle, {
+                padding: '4px 10px', fontSize: '12px',
+                borderColor: 'var(--dsw-alias-state-error-primary)', color: 'var(--dsw-alias-state-error-primary)',
+                opacity: deleteSaving ? 0.6 : 1,
+              }),
+            }, deleteSaving ? 'Deleting…' : 'Delete'),
+          ),
+        ),
+      )
+
       return React.createElement('div', {
         style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
       },
@@ -6154,9 +6541,28 @@ module.exports = {
             style: Object.assign({}, workspaceButtonStyle, { padding: '3px 8px', fontSize: '11px' }),
           }, 'Refresh'),
         ),
+        React.createElement('input', {
+          type: 'file',
+          ref: fileInputRef,
+          style: { display: 'none' },
+          onChange: handleFilePicked,
+        }),
+        uploadError !== null ? React.createElement('div', {
+          style: {
+            padding: '6px 10px', fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)',
+            borderBottom: '1px solid var(--dsw-alias-border-l1)',
+          },
+        }, uploadError) : null,
         React.createElement('div', {
           style: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '4px 0' },
+          onContextMenu: (e) => {
+            if (e.target === e.currentTarget) openMenu(e, '', { type: 'directory', name: '' })
+          },
         }, rows),
+        menuEl,
+        newFolderEl,
+        renameEl,
+        deleteEl,
       )
     }
 
@@ -6165,7 +6571,7 @@ module.exports = {
     if (sidebarRightTabs !== undefined && remote !== undefined) {
       slots.inject('sidebar.right.pane.tab', () => slots.register(
         { name: 'sidebar.right.pane.tab', key: INTERPSS_WORKSPACE_ID },
-        (props) => React.createElement(InterPssWorkspaceTab, Object.assign({}, props, { remote: remote })),
+        (props) => React.createElement(InterPssWorkspaceTab, Object.assign({}, props, { remote: remote, callRemote: callRemote })),
       ))
       slots.inject('sidebar.right.pane.tab.title', () => slots.register(
         { name: 'sidebar.right.pane.tab.title', key: INTERPSS_WORKSPACE_ID },
