@@ -12,8 +12,8 @@
 
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { writeFileSync, appendFileSync, existsSync, readdirSync } from 'node:fs'
-import { mkdir, cp, lstat, realpath, rm, writeFile } from 'node:fs/promises'
-import { basename, resolve as resolvePath, sep } from 'node:path'
+import { mkdir, cp, lstat, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, resolve as resolvePath, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 
 // --- Workspace explorer mutations (0.8.14) ---------------------------------
@@ -95,7 +95,7 @@ async function writeConfigText(fs, target, text, directPath) {
 
 const NAMESPACE = 'interpss'
 const PACKAGE = '@deepseek-ai/dsh-interpss'
-const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile']
+const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem']
 
 function jsonParam(name, wire) {
   return { name, wire, source: 'json', codec: { mode: 'src-json' } }
@@ -1873,6 +1873,34 @@ class InterpssService extends TypertRemoteService {
       return { ok: true, path: dirRel === '' ? name : dirRel + '/' + name, name: name }
     } catch (e) {
       return { ok: false, error: 'could not add the file: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
+  async renameWorkspaceItem(input) {
+    const root = this.resolveWorkspaceRoot(input && input.sessionId)
+    if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
+    const rel = workspaceRelPath(input && input.path)
+    const name = workspaceFolderName(input && input.name)
+    if (rel === null || rel === '' || name === null) return { ok: false, error: 'invalid rename path' }
+    try {
+      const rawSource = resolvePath(resolvePath(root, 'wspace'), rel)
+      const linkInfo = await lstat(rawSource)
+      if (linkInfo.isSymbolicLink()) return { ok: false, error: 'cannot rename a symbolic link' }
+      const realSource = await realWorkspacePath(root, rel)
+      if (realSource === null) return { ok: false, error: 'item is outside the workspace' }
+      const destination = resolvePath(dirname(realSource), name)
+      if (destination === realSource) return { ok: true, path: rel, name: name }
+      try {
+        await lstat(destination)
+        return { ok: false, error: 'an item named ' + name + ' already exists here' }
+      } catch (e) {
+        if (!e || e.code !== 'ENOENT') throw e
+      }
+      await rename(realSource, destination)
+      const parentRel = rel.indexOf('/') === -1 ? '' : rel.slice(0, rel.lastIndexOf('/'))
+      return { ok: true, path: parentRel === '' ? name : parentRel + '/' + name, name: name }
+    } catch (e) {
+      return { ok: false, error: 'could not rename the item: ' + (e && e.message ? e.message : String(e)) }
     }
   }
 

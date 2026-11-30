@@ -5941,6 +5941,9 @@ module.exports = {
       const [deleteItem, setDeleteItem] = React.useState(null)
       const [deleteError, setDeleteError] = React.useState(null)
       const [deleteSaving, setDeleteSaving] = React.useState(false)
+      const [renameItem, setRenameItem] = React.useState(null)
+      const [renameError, setRenameError] = React.useState(null)
+      const [renameSaving, setRenameSaving] = React.useState(false)
       const fileInputRef = React.useRef(null)
       const [uploadDir, setUploadDir] = React.useState(null)
       const [uploadError, setUploadError] = React.useState(null)
@@ -6151,6 +6154,35 @@ module.exports = {
         )
       }
 
+      const beginRename = () => {
+        if (menu === null || menu.rel === '') return
+        setRenameError(null)
+        setRenameItem({ rel: menu.rel, name: menu.entry.name, dir: parentOf(menu.rel) })
+        closeMenu()
+      }
+      const renameItemNow = () => {
+        if (renameItem === null || renameSaving) return
+        const name = renameItem.name.trim()
+        if (name === '') { setRenameError('Enter a name'); return }
+        setRenameSaving(true)
+        setRenameError(null)
+        callRemote('renameWorkspaceItem', { sessionId: sessionId, path: renameItem.rel, name: name }).then(
+          (res) => {
+            setRenameSaving(false)
+            if (res && res.ok) {
+              const dir = renameItem.dir
+              const newRel = dir === '' ? name : dir + '/' + name
+              if (selectedRel === renameItem.rel) setSelectedRel(newRel)
+              setRenameItem(null)
+              load(dir)
+            } else {
+              setRenameError(res && res.error ? res.error : 'could not rename the item')
+            }
+          },
+          (err) => { setRenameSaving(false); setRenameError(String(err && err.message ? err.message : err)) },
+        )
+      }
+
       React.useEffect(() => {
         if (menu === null) return undefined
         const onKey = (e) => { if (e.key === 'Escape') closeMenu() }
@@ -6333,6 +6365,8 @@ module.exports = {
           menu.isDir ? 'Create a folder here' : 'Select a folder first'),
         menuItem('Add File', menu.isDir, beginAddFile,
           menu.isDir ? 'Copy a file from your computer into this folder' : 'Select a folder first'),
+        menuItem('Rename', menu.rel !== '', beginRename,
+          menu.rel === '' ? 'Select an item first' : 'Rename this item'),
         React.createElement('div', {
           style: { height: '1px', margin: '4px 6px', background: 'var(--dsw-alias-border-l1)' },
         }),
@@ -6393,6 +6427,58 @@ module.exports = {
                 opacity: folderSaving ? 0.6 : 1,
               }),
             }, folderSaving ? 'Creating…' : 'Create'),
+          ),
+        ),
+      )
+
+      const renameEl = renameItem === null ? null : React.createElement('div', {
+        style: {
+          position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0, 0, 0, 0.35)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
+        },
+        onClick: () => { if (!renameSaving) setRenameItem(null) },
+      },
+        React.createElement('div', {
+          onClick: (e) => e.stopPropagation(),
+          style: {
+            width: '100%', maxWidth: '340px', background: 'var(--dsw-alias-bg-overlay)',
+            border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '10px', padding: '16px',
+            display: 'flex', flexDirection: 'column', gap: '10px', boxShadow: '0 8px 30px rgba(0, 0, 0, 0.35)',
+          },
+        },
+          React.createElement('div', { style: { fontWeight: 600, fontSize: '14px' } }, 'Rename'),
+          React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
+            'Rename “' + renameItem.name + '”'),
+          React.createElement('input', {
+            autoFocus: true,
+            value: renameItem.name,
+            onChange: (e) => setRenameItem({ rel: renameItem.rel, name: e.target.value, dir: renameItem.dir }),
+            onKeyDown: (e) => {
+              if (e.key === 'Enter') renameItemNow()
+              if (e.key === 'Escape' && !renameSaving) setRenameItem(null)
+            },
+            style: {
+              width: '100%', boxSizing: 'border-box', padding: '5px 8px', borderRadius: '6px',
+              border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-1)',
+              color: 'var(--dsw-alias-label-primary)', fontSize: '12px',
+            },
+          }),
+          renameError !== null ? React.createElement('div', {
+            style: { fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)' },
+          }, renameError) : null,
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
+            React.createElement('button', {
+              type: 'button', onClick: () => setRenameItem(null), disabled: renameSaving,
+              style: Object.assign({}, workspaceButtonStyle, { padding: '4px 10px', fontSize: '12px' }),
+            }, 'Cancel'),
+            React.createElement('button', {
+              type: 'button', onClick: renameItemNow, disabled: renameSaving,
+              style: Object.assign({}, workspaceButtonStyle, {
+                padding: '4px 10px', fontSize: '12px',
+                borderColor: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-brand-primary)',
+                opacity: renameSaving ? 0.6 : 1,
+              }),
+            }, renameSaving ? 'Renaming…' : 'Rename'),
           ),
         ),
       )
@@ -6475,6 +6561,7 @@ module.exports = {
         }, rows),
         menuEl,
         newFolderEl,
+        renameEl,
         deleteEl,
       )
     }

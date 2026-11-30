@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.19**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.20**.
 
 ## Tool surface
 
@@ -807,6 +807,7 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.17 | **Workspace menu matches the sketch.** **New Folder**, separator, **Copy**, **Paste** (renamed from Paste Item), **Delete**. Behaviour is unchanged; only the order and the label. 417 checks |
 | 0.8.18 | **Add File in the workspace menu.** **New Folder**, **Add File**, separator, **Copy**, **Paste**, **Delete**. Add File opens the browser file picker and copies the chosen file into the target folder via the new `uploadWorkspaceFile` RPC (base64 payload, 16 MB cap, no overwrite; the file lands in the right-clicked folder or a file row's parent). Errors show under the tab header. 417 checks |
 | 0.8.19 | **New Folder / Add File require a folder.** Right-clicking a file row keeps Copy, Paste (its parent), and Delete, but greys out **New Folder** and **Add File** with the tooltip “Select a folder first”; right-clicking a folder or the empty tree area keeps them enabled. 417 checks |
+| 0.8.20 | **Rename in the workspace menu.** **New Folder**, **Add File**, **Rename**, separator, **Copy**, **Paste**, **Delete**. Rename prompts for a new name, calls the new `renameWorkspaceItem` RPC (same real-path guard, refuses the root, symlinks and overwrite), and reloads the parent; a renamed Simu Case keeps its highlight at the new path. 417 checks |
 
 ## Troubleshooting
 

@@ -634,6 +634,8 @@ check('the CA result panel offers the same Show log info control as ACLF',
 check('the workspace explorer offers Copy / New Folder / Paste Item',
   rd(LIB_CLIENT).indexOf("menuItem('New Folder', menu.isDir") >= 0
   && rd(LIB_CLIENT).indexOf("menuItem('Add File', menu.isDir") >= 0
+  && rd(LIB_CLIENT).indexOf("menuItem('Rename'") >= 0
+  && rd(LIB_CLIENT).indexOf("callRemote('renameWorkspaceItem'") >= 0
   && rd(LIB_CLIENT).indexOf("callRemote('uploadWorkspaceFile'") >= 0
   && rd(LIB_CLIENT).indexOf("menuItem('Paste'") >= 0
   && rd(LIB_CLIENT).indexOf("callRemote('createWorkspaceFolder'") >= 0
@@ -642,13 +644,15 @@ check('the workspace explorer offers Copy / New Folder / Paste Item',
   && rd(LIB_HOST).indexOf('async createWorkspaceFolder(input)') >= 0
   && rd(LIB_HOST).indexOf('async copyWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('function workspaceRelPath(value)') >= 0
-  && rd(LIB_HOST).indexOf("'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile']") >= 0
+  && rd(LIB_HOST).indexOf("'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem']") >= 0
   && rd(LIB_HOST).indexOf('async deleteWorkspaceItem(input)') >= 0
+  && rd(LIB_HOST).indexOf('async renameWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('async uploadWorkspaceFile(input)') >= 0
   && rd(LIB_CLIENT).indexOf("menuItem('Delete'") >= 0
   && rd(LIB_CLIENT).indexOf("callRemote('deleteWorkspaceItem'") >= 0
   && rd(LIB_CLIENT).indexOf("menuItem('New Folder'") < rd(LIB_CLIENT).indexOf("menuItem('Add File'")
-  && rd(LIB_CLIENT).indexOf("menuItem('Add File'") < rd(LIB_CLIENT).indexOf("menuItem('Copy'")
+  && rd(LIB_CLIENT).indexOf("menuItem('Add File'") < rd(LIB_CLIENT).indexOf("menuItem('Rename'")
+  && rd(LIB_CLIENT).indexOf("menuItem('Rename'") < rd(LIB_CLIENT).indexOf("menuItem('Copy'")
   && rd(LIB_CLIENT).indexOf("menuItem('Copy'") < rd(LIB_CLIENT).indexOf("menuItem('Paste'")
   && rd(LIB_CLIENT).indexOf("menuItem('Paste'") < rd(LIB_CLIENT).indexOf("menuItem('Delete'"));
 check('the workspace tab declares its sidebar/remote services and client inject packages',
