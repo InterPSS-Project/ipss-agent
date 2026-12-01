@@ -608,7 +608,7 @@ check('the workspace tab lists wspace lazily and opens files through the resourc
   && rd(LIB_CLIENT).indexOf('tab.actions.openResource(') >= 0
   && rd(LIB_CLIENT).indexOf("slots.register(") >= 0
   && rd(LIB_CLIENT).indexOf("key: INTERPSS_WORKSPACE_ID") >= 0
-  && rd(LIB_CLIENT).indexOf("WORKSPACE_HIDDEN_DIRS = { script: true, scripts: true, template: true }") >= 0
+  && rd(LIB_CLIENT).indexOf("WORKSPACE_HIDDEN_DIRS = { script: true, template: true }") >= 0
   && rd(LIB_CLIENT).indexOf("name.charAt(0) === '.'") >= 0
   && rd(LIB_CLIENT).indexOf("'InterPSS Workspace/'") >= 0
   && rd(LIB_CLIENT).indexOf('React.createElement(WorkspaceFolderIcon, { size: 15 })') >= 0

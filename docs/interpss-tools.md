@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.24**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.25**.
 
 ## Tool surface
 
@@ -812,6 +812,7 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.22 | **Embedded bridge log goes to `wspace/logs/`.** The JVM is created with `-Dipss.log.file=<workspace>/wspace/logs/ipss.agent.log` (directory created first), so the app's log4j2 RollingFile sits beside the case data instead of in the dsh process cwd. CLI runs keep the relative default. Host-only; restart the app. 418 checks |
 | 0.8.23 | **First bridge call keeps the wspace log.** `summarizeResult` / `getNetworkInfo` now pass the session workspace root into the bridge provider (`summarize(scope, sortRule, numRec, root)`, `networkInfo(root)`) instead of booting with `rootFor('')`, so a network-info/summary call before any case load still creates the JVM with `-Dipss.log.file=<workspace>/wspace/logs/ipss.agent.log`. The diagnostic log now records JVM **boot** (root + log target) or **adoption** of a live JVM. 418 checks |
 | 0.8.24 | **JVM boot-order bug: `-Xmx8g` / `-Dipss.log.file` were dropped.** java-bridge's `appendClasspath()` calls `ensureJvm()` itself, so the plugin's old order (append classpath, then `ensureJvm({opts})`) created the VM with **default options**; every `-D` and the heap flag were silently ignored. The plugin now boots with `ensureJvm({opts: ['-Xmx8g', '-Dipss.log.file=…/wspace/logs/ipss.agent.log']})` **first**, then appends the uber JAR. Restart to create a new JVM. 418 checks |
+| 0.8.25 | **Show case `scripts/` folders.** The workspace tree now hides only `script` and `template` (the generator helpers); a case folder's own `scripts/` directory — e.g. `data/ieee/ieee39/scripts` — is listed when it exists. Dotfiles stay hidden. 418 checks |
 
 ## Troubleshooting
 

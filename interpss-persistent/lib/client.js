@@ -5894,9 +5894,10 @@ module.exports = {
       )
     }
     // The card is a workspace browser, not a repository browser: dot entries (`.DS_Store`,
-    // `.git`, …) never appear, and the generator's `script`/`scripts`/`template` helper
-    // folders are hidden at every depth.
-    const WORKSPACE_HIDDEN_DIRS = { script: true, scripts: true, template: true }
+    // `.git`, …) never appear, and the generator's top-level `script`/`template` helper
+    // folders are hidden. A case folder's own `scripts/` directory stays visible: those
+    // are the case's scenario scripts, not generator internals.
+    const WORKSPACE_HIDDEN_DIRS = { script: true, template: true }
     function workspaceVisible(entry) {
       const name = String(entry.name)
       if (name.charAt(0) === '.') return false

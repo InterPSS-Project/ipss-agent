@@ -55,7 +55,7 @@ The Start page (right sidebar) carries an **InterPSS Workspace** card directly u
 `result/` tables and `diagram/` files are one click away instead of walking the whole repository tree.
 Folders list lazily when expanded (folder glyph, no trailing slash — **0.7.21+**), **Refresh**
 re-reads the tree, and clicking a file opens it in the normal file viewer. Dotfiles and helper dirs
-named `script` / `scripts` / `template` are hidden (**0.7.20+**). Nothing outside `wspace/` is shown;
+named `script` / `template` are hidden (**0.7.20+**); a case folder's own `scripts/` is shown. Nothing outside `wspace/` is shown;
 **Workspace files** itself is unchanged.
 
 With plugin **0.8.2+**, the tab also **follows the InterPSS tab's Simu Case**: on open, **Refresh**,
