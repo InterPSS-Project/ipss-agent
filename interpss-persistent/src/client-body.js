@@ -359,17 +359,22 @@ return {
         lines.push('')
         lines.push('Bus GenCode: ' + (rec.genCode || ''))
         lines.push('Number of generators: ' + rec.genCount)
-        lines.push('Gen ID: ' + (rec.genIds || []).join(', '))
       }
       if (rec.loadCount > 0) {
         lines.push('')
         lines.push('Bus LoadCode: ' + (rec.loadCode || ''))
         lines.push('Number of loads: ' + rec.loadCount)
-        lines.push('Load ID: ' + (rec.loadIds || []).join(', '))
+      }
+      const complexPu = (p, q) => {
+        const pn = p === null || p === undefined ? 0 : Number(p)
+        const qn = q === null || q === undefined ? 0 : Number(q)
+        const ps = Number.isFinite(pn) ? pn.toFixed(2) : '0.00'
+        const qs = Number.isFinite(qn) ? Math.abs(qn).toFixed(2) : '0.00'
+        return ps + (Number.isFinite(qn) && qn < 0 ? ' - j' : ' + j') + qs
       }
       lines.push('')
-      lines.push('Total Gen P (pu): ' + fmt(rec.totalGenP, 2))
-      lines.push('Total Gen Q (pu): ' + fmt(rec.totalGenQ, 4))
+      lines.push('Gen (pu): ' + complexPu(rec.totalGenP, rec.totalGenQ))
+      lines.push('Load (pu): ' + complexPu(rec.totalLoadP, rec.totalLoadQ))
       return lines.join('\n')
     }
 

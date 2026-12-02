@@ -66,6 +66,16 @@ function diag(line) {
 // falls back to node:fs — the same unfenced mechanism this plugin already uses for its
 // diagnostic log and its JDK probe.
 async function writeConfigText(fs, target, text, directPath) {
+  // A copied/renamed case folder may not have its config/ directory yet. Create it from
+  // the caller's absolute path before either writer runs: the fs service's sandbox check
+  // and node:fs both need the parent to exist, and the old code reported the sandbox
+  // denial and then an ENOENT even though the case folder itself was writable.
+  const parentSource = typeof directPath === 'string' && directPath !== ''
+    ? directPath
+    : (typeof target === 'string' ? target : '')
+  if (parentSource !== '') {
+    try { mkdirSync(dirname(parentSource), { recursive: true }) } catch (e) {}
+  }
   try {
     await fs.writeText(target, text)
     return { ok: true, via: 'fs' }
@@ -2171,6 +2181,12 @@ class InterpssService extends TypertRemoteService {
             const p = parseFloat(g[9]); if (isFinite(p)) totalGenP += p
             const q = parseFloat(g[12]); if (isFinite(q)) totalGenQ += q
           }
+          let totalLoadP = 0
+          let totalLoadQ = 0
+          for (const l of ls) {
+            const p = parseFloat(l[7]); if (isFinite(p)) totalLoadP += p
+            const q = parseFloat(l[8]); if (isFinite(q)) totalLoadQ += q
+          }
           busRecords.push({
             id: id,
             name: b[2] || '',
@@ -2186,6 +2202,8 @@ class InterpssService extends TypertRemoteService {
             loadIds: ls.map((l) => l[3] || ''),
             totalGenP: totalGenP,
             totalGenQ: totalGenQ,
+            totalLoadP: totalLoadP,
+            totalLoadQ: totalLoadQ,
           })
         }
 

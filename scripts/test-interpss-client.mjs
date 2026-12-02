@@ -590,7 +590,8 @@ check('the embedded JVM logs into the workspace wspace/logs',
   && rd(LIB_HOST).indexOf("'/wspace/logs'") >= 0
   && rd(LIB_HOST).indexOf('bridge.summarize(scope, sortRule, numRec, root)') >= 0
   && rd(LIB_HOST).indexOf('bridge.networkInfo(root)') >= 0
-  && bridgeBootAt >= 0 && bridgeClasspathAt >= 0 && bridgeBootAt < bridgeClasspathAt);
+  && bridgeBootAt >= 0 && bridgeClasspathAt >= 0 && bridgeBootAt < bridgeClasspathAt
+  && rd(LIB_HOST).indexOf("mkdirSync(dirname(parentSource), { recursive: true })") >= 0);
 check('the bridge is shared across plugin module reloads (one JVM per process)',
   rd(LIB_HOST).indexOf("Symbol.for('@deepseek-ai/dsh-interpss/bridge')") >= 0
   && rd(LIB_HOST).indexOf('const adopted = globalThis[BRIDGE_STATE]') >= 0
@@ -842,14 +843,22 @@ if (scene) {
     name: 'Bus 2     HV', baseKV: '132000.0', status: 'true', voltMag: '1.0450', voltAng: '-0.09',
     genCount: 1, genCode: 'NonGen', genIds: ['Bus2-G1'],
     loadCount: 1, loadCode: 'ConstP', loadIds: ['Bus2-L1'],
-    totalGenP: 0.4, totalGenQ: 0.4355,
+    totalGenP: 0.4, totalGenQ: 0.4355, totalLoadP: 0.22, totalLoadQ: 0.127,
   });
   check('the bus tooltip carries the reference fields',
     ['Bus Name:', 'BaseVolt:', 'Status:', 'Voltage (pu):', 'Angle (degrees):',
-      'Bus GenCode:', 'Number of generators:', 'Gen ID: Bus2-G1',
-      'Bus LoadCode:', 'Number of loads:', 'Load ID: Bus2-L1',
-      'Total Gen P (pu):', 'Total Gen Q (pu):'].every((f) => busTip.indexOf(f) >= 0),
+      'Bus GenCode:', 'Number of generators:',
+      'Bus LoadCode:', 'Number of loads:',
+      'Gen (pu):', 'Load (pu):'].every((f) => busTip.indexOf(f) >= 0)
+    && busTip.indexOf('Gen ID:') < 0 && busTip.indexOf('Load ID:') < 0
+    && busTip.indexOf('Gen (pu): 0.40 + j0.44') >= 0
+    && busTip.indexOf('Load (pu): 0.22 + j0.13') >= 0
+    && busTip.indexOf('Total Gen P (pu):') < 0,
     busTip.split('\n').length + ' lines');
+  check('the bus tooltip formats negative Q and missing values safely',
+    api.busTooltip({ name: 'X', totalGenP: 0.4, totalGenQ: -0.4355 }).indexOf('Gen (pu): 0.40 - j0.44') >= 0
+    && api.busTooltip({ name: 'X' }).indexOf('Gen (pu): 0.00 + j0.00') >= 0
+    && api.busTooltip({ name: 'X' }).indexOf('Load (pu): 0.00 + j0.00') >= 0);
   const xfRow2 = table.get('bus4|bus7')[0];
   const branchTip = api.branchTooltip(xfRow2);
   check('the branch tooltip names the transformer and both ends',

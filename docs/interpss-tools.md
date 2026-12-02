@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.25**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.29**.
 
 ## Tool surface
 
@@ -813,6 +813,10 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.23 | **First bridge call keeps the wspace log.** `summarizeResult` / `getNetworkInfo` now pass the session workspace root into the bridge provider (`summarize(scope, sortRule, numRec, root)`, `networkInfo(root)`) instead of booting with `rootFor('')`, so a network-info/summary call before any case load still creates the JVM with `-Dipss.log.file=<workspace>/wspace/logs/ipss.agent.log`. The diagnostic log now records JVM **boot** (root + log target) or **adoption** of a live JVM. 418 checks |
 | 0.8.24 | **JVM boot-order bug: `-Xmx8g` / `-Dipss.log.file` were dropped.** java-bridge's `appendClasspath()` calls `ensureJvm()` itself, so the plugin's old order (append classpath, then `ensureJvm({opts})`) created the VM with **default options**; every `-D` and the heap flag were silently ignored. The plugin now boots with `ensureJvm({opts: ['-Xmx8g', '-Dipss.log.file=…/wspace/logs/ipss.agent.log']})` **first**, then appends the uber JAR. Restart to create a new JVM. 418 checks |
 | 0.8.25 | **Show case `scripts/` folders.** The workspace tree now hides only `script` and `template` (the generator helpers); a case folder's own `scripts/` directory — e.g. `data/ieee/ieee39/scripts` — is listed when it exists. Dotfiles stay hidden. 418 checks |
+| 0.8.26 | **Saving options into a case folder without `config/`.** A copied case such as `Ieee14Bus_issue` had no `config/` directory; `writeConfigText` called `fs.writeText` directly, which reported a sandbox denial, then the node:fs fallback failed with `ENOENT`. The helper now creates the target's parent directory first (`mkdirSync(dirname(...), {recursive:true})`), so saving `aclf_run.json` / `ca_run.json` / `net_diagram.json` works for any writable case folder. 418 checks |
+| 0.8.27 | **Diagram bus tooltip shows Gen/Load as complex pu.** The final tooltip lines are now `Gen (pu): 0.00 + j0.00` and `Load (pu): 0.00 + j0.00` (2 dp, ` - j` for negative Q) instead of separate Total Gen P/Q. `busConnections` sums `PLoadTotal`/`QLoadTotal` from the load table into `totalLoadP/totalLoadQ` on each bus record; missing values render zeros. 419 checks |
+| 0.8.28 | **Bus tooltip drops the load-detail block.** Removed `Bus LoadCode:`, `Number of loads:` and `Load ID:` from the hover text; the load is represented by the new `Load (pu): P + jQ` line. Generator details (code/count/IDs) stay. 419 checks |
+| 0.8.29 | **Bus tooltip detail balance.** Restored `Bus GenCode` / `Number of generators` and `Bus LoadCode` / `Number of loads`; only `Gen ID` and `Load ID` stay removed. The `Gen (pu)` / `Load (pu)` summary lines are unchanged. 419 checks |
 
 ## Troubleshooting
 
