@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.30**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.31**.
 
 ## Tool surface
 
@@ -850,6 +850,7 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.28 | **Bus tooltip drops the load-detail block.** Removed `Bus LoadCode:`, `Number of loads:` and `Load ID:` from the hover text; the load is represented by the new `Load (pu): P + jQ` line. Generator details (code/count/IDs) stay. 419 checks |
 | 0.8.29 | **Bus tooltip detail balance.** Restored `Bus GenCode` / `Number of generators` and `Bus LoadCode` / `Number of loads`; only `Gen ID` and `Load ID` stay removed. The `Gen (pu)` / `Load (pu)` summary lines are unchanged. 419 checks |
 | 0.8.30 | **`interpss_case_copy` (copy-and-switch).** `SimuModelRepository` gains a working-copy slot (`copyAclfNetBase` / `getAclfNetCopy`, cleared whenever the base is replaced). `IpssAgentBridge.copyCase()` deep-copies the held base via `jsonCopy`; summarize / network info / ACLF / CA / Groovy / OptAdj then prefer that copy until `loadCase` or `reload: true` clears it. The Host registers `interpss_case_copy` (with a short text card) and exposes `javaBridge.copyCase`. Call again to refresh the copy from the pristine base. |
+| 0.8.31 | **Network info shows the case name.** `IpssNetworkInfo.format` writes `Case name: <AclfNetwork.getName()>` between the section header and `Number of Active Buses`, so the network-info card and the `_network_info.txt` files name the model (e.g. `IEEECDF Loadflow Case`). Report parsing ignores the extra line. Java + uber JAR rebuilt. 419 checks |
 
 ## Troubleshooting
 

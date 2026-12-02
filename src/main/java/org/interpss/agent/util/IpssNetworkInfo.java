@@ -19,6 +19,7 @@ public final class IpssNetworkInfo {
     public static String format(AclfNetwork net) {
         StringBuilder sb = new StringBuilder();
         sb.append("\n=====Aclf Network Information:=====\n");
+        sb.append("Case name: ").append(net.getName() == null ? "" : net.getName()).append('\n');
         sb.append("Number of Active Buses: ").append(net.getNoActiveBus()).append('\n');
         sb.append("Number of Active Branches: ").append(net.getNoActiveBranch()).append('\n');
         sb.append(String.format("Total Generation (MW): %.2f%n", net.totalGeneration(UnitType.mVA).getReal()));

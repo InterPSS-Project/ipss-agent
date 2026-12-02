@@ -74,6 +74,7 @@ Converged: true
 Results: wspace/data/ieee/Ieee118Bus/result
 
 =====Aclf Network Information:=====
+Case name: IEEECDF Loadflow Case
 Number of Active Buses: 118
 Number of Active Branches: 186
 Total Generation (MW): 3800.44
@@ -111,6 +112,7 @@ The card is two stacked pieces: a monospace panel holding the tool result (the b
 | Results: wspace/data/ieee/Ieee118Bus/result
 |
 | =====Aclf Network Information:=====
+| Case name: IEEECDF Loadflow Case
 | Number of Active Buses: 118
 | Number of Active Branches: 186
 | Total Generation (MW): 3800.44

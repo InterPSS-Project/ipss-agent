@@ -56,6 +56,7 @@ The result names the case and where it came from, then the network-info text:
 InterPSS network info — data/ieee/Ieee118Bus/ieee118.ieee (source: selection)
 
 =====Aclf Network Information:=====
+Case name: IEEECDF Loadflow Case
 Number of Active Buses: 118
 Number of Active Branches: 186
 Total Generation (MW): 3805.56
@@ -73,6 +74,7 @@ Max Mismatch: dPmax :  0.07201 at Bus : Bus30,     dQmax : 1.29678 at Bus : Bus3
 
 | Line | Meaning |
 |---|---|
+| `Case name` | The `AclfNetwork`'s own name from the case file (e.g. `IEEECDF Loadflow Case`) |
 | `Number of Active Buses` / `Branches` | In-service (non-islanded) equipment in the loaded model |
 | `Total Generation (MW)` / `Total Load (MW)` | Case-wide totals from the loaded model |
 | `Loadflow converged: false` | Base case only — ACLF has not been run on this case in this JVM |
