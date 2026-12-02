@@ -5502,6 +5502,7 @@ module.exports = {
 
     const NetworkInfoCard = toolTextCard('InterPSS network info')
     const CaseLoadCard = toolTextCard('InterPSS case load')
+    const CaseCopyCard = toolTextCard('InterPSS case copy')
     const CaseSummaryCard = toolTextCard('InterPSS case summary')
     // The script result is short: the applied script, the model digest with its load/gen
     // deltas, the script's return value or its stdout, and the failure with its line.
@@ -5816,6 +5817,10 @@ module.exports = {
     slots.inject('tool.call.toolview', () => slots.register(
       { name: 'tool.call.toolview', key: 'interpss_case_load' },
       (props) => React.createElement(CaseLoadCard, { block: props && props.block }),
+    ))
+    slots.inject('tool.call.toolview', () => slots.register(
+      { name: 'tool.call.toolview', key: 'interpss_case_copy' },
+      (props) => React.createElement(CaseCopyCard, { block: props && props.block }),
     ))
     slots.inject('tool.call.toolview', () => slots.register(
       { name: 'tool.call.toolview', key: 'interpss_case_summary' },

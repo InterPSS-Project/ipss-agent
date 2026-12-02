@@ -27,9 +27,10 @@ import com.interpss.core.aclf.AclfNetwork;
 /**
  * In-process facade for the Node (Cordis Host) bridge. All public methods are
  * {@code synchronized} so concurrent Host RPCs serialize on the single
- * base-case repository. Return values are JSON strings (or plain text for
- * {@link #getNetworkInfo()}) so the JS bridge stays simple; the JS side never
- * touches EMF/{@link AclfNetwork} objects.
+ * repository. After {@link #copyCase()}, reads and mutations prefer the working
+ * copy until a load/reload clears it. Return values are JSON strings (or plain
+ * text for {@link #getNetworkInfo()}) so the JS bridge stays simple; the JS side
+ * never touches EMF/{@link AclfNetwork} objects.
  */
 public final class IpssAgentBridge {
 
@@ -57,19 +58,45 @@ public final class IpssAgentBridge {
     }
 
     /**
-     * Run ACLF on the cached base case (reusing it when the path matches), or
-     * load it first. Writes {@code *_network_info.txt} + {@code *_DF_*.csv}
-     * under {@code absoluteResultsDir} using {@code absoluteConfigPath}.
+     * Deep-copy the held base case into the working-copy slot. Later
+     * summarize / ACLF / CA / Groovy / OptAdj calls prefer that copy until a
+     * load or {@code reload: true} replaces the base (and clears the copy).
+     */
+    public synchronized String copyCase() {
+        AclfNetwork base = repo.getAclfNetBase();
+        if (base == null || loadedInput == null) {
+            JsonObject e = new JsonObject();
+            e.addProperty("ok", false);
+            e.addProperty("error", "no loaded network (run loadCase or runAclf first)");
+            return GSON.toJson(e);
+        }
+        if (!repo.copyAclfNetBase()) {
+            JsonObject e = new JsonObject();
+            e.addProperty("ok", false);
+            e.addProperty("error", "failed to copy the loaded base case");
+            return GSON.toJson(e);
+        }
+        AclfNetwork copy = repo.getAclfNetCopy();
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", true);
+        o.addProperty("case", loadedInput);
+        o.addProperty("copyName", copy.getName());
+        o.addProperty("busCount", copy.getNoActiveBus());
+        o.addProperty("branchCount", copy.getNoActiveBranch());
+        o.addProperty("usingCopy", true);
+        return GSON.toJson(o);
+    }
+
+    /**
+     * Run ACLF on the active cached net (working copy when present, else base),
+     * reusing it when the path matches, or load it first. Writes
+     * {@code *_network_info.txt} + {@code *_DF_*.csv} under
+     * {@code absoluteResultsDir} using {@code absoluteConfigPath}.
      */
     public synchronized String runAclf(String format, String absoluteCasePath,
             String absoluteConfigPath, String absoluteResultsDir, String stem) {
         try {
-            AclfNetwork net = repo.getAclfNetBase();
-            if (net == null || loadedInput == null || !loadedInput.equals(absoluteCasePath)) {
-                net = NetworkLoader.loadNetwork(format, absoluteCasePath);
-                repo.setAclfNetBase(net);
-                loadedInput = absoluteCasePath;
-            }
+            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
             Path resultsDir = Paths.get(absoluteResultsDir);
             Files.createDirectories(resultsDir);
             AclfRunner.runOnNet(net, absoluteConfigPath, resultsDir, stem);
@@ -188,12 +215,7 @@ public final class IpssAgentBridge {
             String absoluteContPath, String absoluteMonitorPath,
             String absoluteResultsDir, String stem, CaRunConfig config) {
         try {
-            AclfNetwork net = repo.getAclfNetBase();
-            if (net == null || loadedInput == null || !loadedInput.equals(absoluteCasePath)) {
-                net = NetworkLoader.loadNetwork(format, absoluteCasePath);
-                repo.setAclfNetBase(net);
-                loadedInput = absoluteCasePath;
-            }
+            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
             Path resultsDir = Paths.get(absoluteResultsDir);
             Files.createDirectories(resultsDir);
             ContingencyRunner.ContAnalysisSummary summary = ContingencyRunner.runOnNet(net, resultsDir, stem,
@@ -219,12 +241,13 @@ public final class IpssAgentBridge {
     }
 
     /**
-     * In-memory summary from the cached net. {@code scope} ∈ net|bus|gen|load|branch;
-     * {@code sortRule} is a human-readable ordering such as "Lowest Bus Voltage".
+     * In-memory summary from the active cached net (working copy when present).
+     * {@code scope} ∈ net|bus|gen|load|branch; {@code sortRule} is a human-readable
+     * ordering such as "Lowest Bus Voltage".
      */
     public synchronized String summarize(String scope, String sortRule, int numRec) {
         try {
-            AclfNetwork net = repo.getAclfNetBase();
+            AclfNetwork net = activeNet();
             if (net == null) {
                 JsonObject e = new JsonObject();
                 e.addProperty("ok", false);
@@ -242,16 +265,16 @@ public final class IpssAgentBridge {
         }
     }
 
-    /** {@link IpssNetworkInfo#format(AclfNetwork)} on the cached base case. */
+    /** {@link IpssNetworkInfo#format(AclfNetwork)} on the active cached net. */
     public synchronized String getNetworkInfo() {
-        AclfNetwork net = repo.getAclfNetBase();
+        AclfNetwork net = activeNet();
         if (net == null) {
             return "";
         }
         return IpssNetworkInfo.format(net);
     }
 
-    /** Drop the cached base case so it can be garbage collected. */
+    /** Drop the cached base case (and any working copy) so they can be garbage collected. */
     public synchronized void clear() {
         repo.setAclfNetBase(null);
         loadedInput = null;
@@ -331,16 +354,43 @@ public final class IpssAgentBridge {
 
     /**
      * The network a mutating call runs against — a Groovy evaluation or an OptAdj redispatch:
-     * the held case, or a fresh parse when the caller asks for one or the path changed.
+     * the active held case (working copy when present), or a fresh parse when the caller asks
+     * for one or the path changed (which clears any prior copy).
      */
     private AclfNetwork targetNet(String format, String absoluteCasePath, boolean reload) throws Exception {
-        AclfNetwork net = repo.getAclfNetBase();
-        if (reload || net == null || loadedInput == null || !loadedInput.equals(absoluteCasePath)) {
-            net = NetworkLoader.loadNetwork(format, absoluteCasePath);
+        if (reload || repo.getAclfNetBase() == null || loadedInput == null
+                || !loadedInput.equals(absoluteCasePath)) {
+            AclfNetwork net = NetworkLoader.loadNetwork(format, absoluteCasePath);
             repo.setAclfNetBase(net);
             loadedInput = absoluteCasePath;
+            return net;
         }
-        return net;
+        return activeNet();
+    }
+
+    /**
+     * Cached net for ACLF / CA when the path already matches: prefer the working copy.
+     * Otherwise load into the base slot (clearing any copy).
+     */
+    private AclfNetwork cachedOrLoad(String format, String absoluteCasePath) throws Exception {
+        if (repo.getAclfNetBase() == null || loadedInput == null || !loadedInput.equals(absoluteCasePath)) {
+            AclfNetwork net = NetworkLoader.loadNetwork(format, absoluteCasePath);
+            repo.setAclfNetBase(net);
+            loadedInput = absoluteCasePath;
+            return net;
+        }
+        return activeNet();
+    }
+
+    /** Working copy when present, otherwise the base case. */
+    private AclfNetwork activeNet() {
+        AclfNetwork copy = repo.getAclfNetCopy();
+        return copy != null ? copy : repo.getAclfNetBase();
+    }
+
+    /** Package-visible for tests: whether a working copy is active. */
+    boolean hasWorkingCopy() {
+        return repo.getAclfNetCopy() != null;
     }
 
     /** The script result as JSON, with only scalars — never a live model object. */

@@ -3034,6 +3034,134 @@ function caseLoadTool(ctx) {
   }
 }
 
+// --- Chat tool: interpss_case_copy ------------------------------------------
+// Deep-copies the held base case into the working-copy slot. Later tools prefer
+// that copy until a load / reload clears it.
+function caseCopyTool(ctx) {
+  return {
+    name: 'interpss_case_copy',
+    description:
+      LOAD_FIRST_HINT +
+      'Deep-copy the power-system case held in the InterPSS bridge (jsonCopy of the base case into a ' +
+      'working copy named <base>_copy). After a successful copy, later tools — summary, ACLF, CA, Groovy, ' +
+      'OptAdj — operate on that working copy until interpss_case_load or a reload replaces the base and ' +
+      'discards the copy. Call again to refresh the copy from the (still pristine) base. The case comes ' +
+      'from the `case` argument when given, otherwise from the InterPSS tab selection, otherwise from the ' +
+      'case the bridge already holds; the bridge must already hold a case.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        case: {
+          type: 'string',
+          description:
+            "Optional case selector: a workspace-relative path such as 'data/ieee/Ieee14Bus/ieee14.ieee' " +
+            "(also accepted as 'wspace/data/ieee/Ieee14Bus/ieee14.ieee'), " +
+            "an absolute path containing '/wspace/data/', or a preset label ('IEEE 118-bus', 'IEEE 14-bus', " +
+            "'Texas 2K-bus'). Omit it to use the case selected in the InterPSS tab, then the case already " +
+            'held by the bridge.',
+        },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean' },
+          case: { type: 'string' },
+          source: { type: 'string' },
+          copyName: { type: 'string' },
+          busCount: { type: 'number' },
+          branchCount: { type: 'number' },
+          usingCopy: { type: 'boolean' },
+          error: { type: 'string' },
+        },
+      },
+      render(args, value) {
+        if (value && value.ok === true) {
+          const counts = (typeof value.busCount === 'number' ? value.busCount : '?') + ' buses, ' +
+            (typeof value.branchCount === 'number' ? value.branchCount : '?') + ' branches'
+          const head = 'InterPSS case copy \u2014 ' + String(value.case || '') +
+            ' (source: ' + String(value.source || '') + ')'
+          const copy = typeof value.copyName === 'string' && value.copyName !== ''
+            ? value.copyName
+            : 'working copy'
+          return [{ type: 'text', text: head + '\n\u2713 Copied to ' + copy + ': ' + counts }]
+        }
+        return [{ type: 'text', text: 'InterPSS case copy failed: ' + String((value && value.error) || 'unknown error') }]
+      },
+      presentationMeta(args, value) {
+        if (value === null || value === undefined || value.ok !== true) return { ok: false }
+        return {
+          ok: true,
+          case: String(value.case || ''),
+          source: String(value.source || ''),
+          copyName: String(value.copyName || ''),
+          usingCopy: value.usingCopy === true,
+        }
+      },
+    },
+    presentCall(args) {
+      return { card: 'generic', title: 'InterPSS case copy', kind: 'read', rawInput: args }
+    },
+    async execute(args, exec) {
+      const fail = (error, source) => ({ ok: false, error: error, source: source === undefined ? 'bridge' : source })
+      const sessionId = exec && exec.agent && typeof exec.agent.id === 'string' ? exec.agent.id : ''
+      const root = resolveWorkspaceRoot(ctx, sessionId)
+      if (root === '') return fail('could not resolve the session workspace root', 'none')
+      if (!(await isIpssWorkspace(ctx, root))) {
+        return fail('InterPSS is not available in this workspace: the workspace README.md first heading must be "iPSS Agent"', 'none')
+      }
+      if (lastLoadedAbs === null) {
+        return fail('no simulation case is loaded in the InterPSS bridge: call interpss_case_load first', 'bridge')
+      }
+      const resolvedCase = resolveToolCase(sessionId, args && typeof args.case === 'string' ? args.case : '')
+      if (resolvedCase.error !== undefined) return fail(resolvedCase.error, 'argument')
+      if (resolvedCase.target === null) {
+        return fail('no simulation case is selected: pick one in the InterPSS tab, or pass `case` (a data/... path, an absolute path containing /wspace/data/, or a preset label)', 'none')
+      }
+      const target = resolvedCase.target
+      const source = resolvedCase.source
+      const bridge = ctx.get('javaBridge')
+      if (bridge === undefined || typeof bridge.copyCase !== 'function') {
+        return fail('the in-process InterPSS bridge is unavailable; install java-bridge and rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source)
+      }
+      try {
+        const absCase = root + '/wspace/' + target.input
+        if (lastLoadedAbs !== absCase && typeof bridge.caseInfo === 'function') {
+          const loaded = JSON.parse(await bridge.caseInfo(target.format, absCase))
+          if (!loaded || loaded.ok !== true) {
+            return fail(String((loaded && loaded.error) || 'bridge case load failed'), source)
+          }
+          adoptLoadedCase(sessionId, target)
+        }
+        const raw = await bridge.copyCase()
+        const parsed = JSON.parse(raw)
+        if (!parsed || parsed.ok !== true) {
+          const message = String((parsed && parsed.error) || 'bridge case copy failed')
+          if (message.indexOf('no loaded network') !== -1) {
+            return fail('no simulation case is loaded in the InterPSS bridge: call interpss_case_load first', source)
+          }
+          return fail(message, source)
+        }
+        const value = {
+          ok: true,
+          case: target.input,
+          source: source,
+          usingCopy: parsed.usingCopy === true,
+        }
+        if (typeof parsed.copyName === 'string') value.copyName = parsed.copyName
+        if (typeof parsed.busCount === 'number') value.busCount = parsed.busCount
+        if (typeof parsed.branchCount === 'number') value.branchCount = parsed.branchCount
+        return value
+      } catch (e) {
+        return fail('InterPSS case copy failed: ' + (e && e.message ? e.message : String(e)), source)
+      }
+    },
+  }
+}
+
 function networkInfoTool(ctx) {
   return {
     name: 'interpss_network_info',
@@ -4592,6 +4720,12 @@ export default {
         const bridge = await ensureBridge(root || rootFor(''))
         return bridge.summarize(scope, sortRule, numRec)
       },
+      // Deep-copy the held base case into the working-copy slot (jsonCopy). Later
+      // bridge reads/mutations prefer that copy until a load/reload clears it.
+      async copyCase(root) {
+        const bridge = await ensureBridge(root || rootFor(''))
+        return bridge.copyCase()
+      },
       // Apply a Groovy scenario script to the held case. Mutations are in place, so
       // `absCase` becomes the case the JVM holds — the same bookkeeping `runAclf`
       // does. stdout/stderr are attached like runAclf's, which is how a script's
@@ -4732,7 +4866,7 @@ export default {
     // call is gated on the iPSS Agent workspace activation check.
     const tools = ctx.get('tools')
     if (tools !== undefined) {
-      const chatToolDefs = [caseLoadTool(ctx), networkInfoTool(ctx), runAclfTool(ctx), caseSummaryTool(ctx), runGvyTool(ctx), runCaTool(ctx), caseOptAdjTool(ctx)]
+      const chatToolDefs = [caseLoadTool(ctx), caseCopyTool(ctx), networkInfoTool(ctx), runAclfTool(ctx), caseSummaryTool(ctx), runGvyTool(ctx), runCaTool(ctx), caseOptAdjTool(ctx)]
       for (const definition of chatToolDefs) {
         ctx.effect(() => tools.register(definition))
       }

@@ -6,13 +6,14 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.29**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.30**.
 
 ## Tool surface
 
 | Tool | Purpose | Side effects |
 | --- | --- | --- |
 | `interpss_case_load` | Load the selected case into the embedded bridge | Parses the case file when the bridge does not already hold it; no-op otherwise |
+| `interpss_case_copy` | Deep-copy the held base case into a working copy (`jsonCopy`) | Creates/replaces the in-memory working copy; later tools prefer that copy until load/reload |
 | `interpss_network_info` | Show the network information of a simulation case | Loads the case into the embedded JVM when it is not already held |
 | `interpss_run_aclf` | Run an AC load flow (ACLF) and report convergence | Writes `<stem>_DF_{bus,branch,gen,load}.csv` and `<stem>_network_info.txt` under `wspace/<case dir>/result/` |
 | `interpss_case_summary` | Summarize the bridge-held case: net totals, or a top-N ranking by scope | None — reads the in-memory model |
@@ -20,21 +21,23 @@ Reference implementation: `interpss-persistent/lib/index.js` (Host) and
 | `interpss_case_optadj` | Generator redispatch (OptAdj) for basecase or N-1 overloads: SSA scan → linear-program redispatch → re-check, and report before/after counts | **Mutates the held model's generator P** (like `interpss_run_gvy`); writes `<stem>_DF_optadj_gen.csv` and `<stem>_DF_optadj_branch.csv` under `wspace/<case dir>/result/` |
 | `interpss_run_gvy` | Apply Groovy to the bridge-held case — a `.gvy` file from the case folder's `scripts/` directory, the source itself (0.4.9+), or an array of those applied in order (0.4.11+) | Mutates the held model in place (no rollback); `reload: true` re-parses the case once, before the first script |
 
-All seven are registered once at the end of `apply()` and are **global to the host process**;
+All eight are registered once at the end of `apply()` and are **global to the host process**;
 every call is gated on the iPSS Agent workspace check, so a non-`iPSS Agent` workspace gets an
 explicit failure message rather than a missing tool.
 
 `interpss_case_load` is the explicit first step: its description, the other tools'
 descriptions, and every `ipss-case-*` skill (`info`, `aclf`, `summary`, `script`, `ca`, `optadj`) say to call
 it before the others when the selected case has not been loaded yet. Nothing enforces the order — each tool
-still loads on demand, so skipping the step is safe, just less explicit.
+still loads on demand, so skipping the step is safe, just less explicit. After a successful
+`interpss_case_copy`, summary / ACLF / CA / Groovy / OptAdj run against the working copy until
+`interpss_case_load` or `reload: true` replaces the base and discards that copy.
 
 ```js
 // lib/index.js — apply()
 const tools = ctx.get('tools')
 if (tools !== undefined) {
-  const chatToolDefs = [caseLoadTool(ctx), networkInfoTool(ctx), runAclfTool(ctx), caseSummaryTool(ctx),
-    runGvyTool(ctx), runCaTool(ctx)]
+  const chatToolDefs = [caseLoadTool(ctx), caseCopyTool(ctx), networkInfoTool(ctx), runAclfTool(ctx),
+    caseSummaryTool(ctx), runGvyTool(ctx), runCaTool(ctx), caseOptAdjTool(ctx)]
   for (const definition of chatToolDefs) {
     ctx.effect(() => tools.register(definition))
   }
@@ -115,6 +118,29 @@ gate, a missing bridge and an unrecognized selector. The one message specific to
 reached when nothing is selected and nothing is held:
 
 - `no simulation case is selected: pick one in the InterPSS tab, or pass `case` (a data/... path, an absolute path containing /wspace/data/, or a preset label)`
+
+## `interpss_case_copy`
+
+| | |
+| --- | --- |
+| Input | `{ case?: string }` |
+| Output | `{ ok, case, source, copyName?, busCount?, branchCount?, usingCopy, error? }` |
+| `presentationMeta` | `{ ok, case, source, copyName, usingCopy }` |
+| Card key | `interpss_case_copy` (0.8.30+) |
+
+Behaviour: the bridge must already hold a case (`interpss_case_load` first). The tool then
+calls `javaBridge.copyCase()`, which runs `SimuModelRepository.copyAclfNetBase()` — a
+`jsonCopy()` of the base network into the working-copy slot, named `<baseName>_copy`. After a
+successful copy, **copy-and-switch** applies: `interpss_case_summary`, `interpss_network_info`,
+`interpss_run_aclf`, `interpss_run_ca`, `interpss_run_gvy` and `interpss_case_optadj` prefer that
+working copy. The base case stays pristine, so calling `interpss_case_copy` again refreshes the
+copy from base (a cheap undo of what-if edits). `interpss_case_load` or any `reload: true` path
+replaces the base and clears the copy, returning tools to base-only.
+
+Failure payloads reuse the workspace / bridge / selector messages. The copy-specific ones:
+
+- `no simulation case is loaded in the InterPSS bridge: call interpss_case_load first`
+- `failed to copy the loaded base case` (bridge-side, when the base slot is unexpectedly empty)
 
 ## `interpss_network_info`
 
@@ -539,7 +565,7 @@ interpss_run_aclf()          # solves the edited case and rewrites the result CS
 
 ## Tool cards
 
-Six cards are registered in the session-scoped `tool.call.toolview` slot, keyed by the wire
+Cards are registered in the session-scoped `tool.call.toolview` slot, keyed by the wire
 tool name:
 
 ```js
@@ -554,6 +580,10 @@ slots.inject('tool.call.toolview', () => slots.register(
 slots.inject('tool.call.toolview', () => slots.register(
   { name: 'tool.call.toolview', key: 'interpss_case_load' },
   (props) => React.createElement(CaseLoadCard, { block: props && props.block }),
+))
+slots.inject('tool.call.toolview', () => slots.register(
+  { name: 'tool.call.toolview', key: 'interpss_case_copy' },
+  (props) => React.createElement(CaseCopyCard, { block: props && props.block }),
 ))
 slots.inject('tool.call.toolview', () => slots.register(
   { name: 'tool.call.toolview', key: 'interpss_case_summary' },
@@ -571,8 +601,9 @@ slots.inject('tool.call.toolview', () => slots.register(
 
 The short-result tools share one implementation: `toolTextCard(label)` returns a hook-free
 component that renders the settled text directly (or a title line while running), and
-`NetworkInfoCard` / `CaseLoadCard` / `CaseSummaryCard` / `RunGvyCard` / `RunCaCard` are that
-factory bound to their labels. Only the ACLF card needs hooks, because it fetches rows.
+`NetworkInfoCard` / `CaseLoadCard` / `CaseCopyCard` / `CaseSummaryCard` / `RunGvyCard` /
+`RunCaCard` are that factory bound to their labels. Only the ACLF card needs hooks, because it
+fetches rows.
 
 `CaseSummaryRow` wraps `CaseSummaryCard` with one gate: **every settled, successful** summary block
 returns `null`, so nothing is shown for any scope. Because a keyed `toolview` replaces the whole tool
@@ -619,6 +650,7 @@ Report button keeps that auto-selection.
 | Capability | InterPSS tab | Chat tool | Underlying RPC / service |
 | --- | --- | --- | --- |
 | Load the selected case | Load button (always re-parses) | `interpss_case_load` (reuses when held) | `interpss/loadCase`, `javaBridge.caseInfo` |
+| Copy base → working copy | — (the tab has no equivalent) | `interpss_case_copy` | `javaBridge.copyCase` |
 | Show the case the bridge holds | Simu Case picker (mirrors it, 0.3.19) | — | `interpss/getBridgeCase` |
 | Case totals / top-N ranking | — (the tab has no equivalent) | `interpss_case_summary` | `interpss/summarizeResult` |
 | Network info | Network info panel | `interpss_network_info` | `interpss/getNetworkInfo`, `javaBridge.caseInfo` |
@@ -817,12 +849,15 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.27 | **Diagram bus tooltip shows Gen/Load as complex pu.** The final tooltip lines are now `Gen (pu): 0.00 + j0.00` and `Load (pu): 0.00 + j0.00` (2 dp, ` - j` for negative Q) instead of separate Total Gen P/Q. `busConnections` sums `PLoadTotal`/`QLoadTotal` from the load table into `totalLoadP/totalLoadQ` on each bus record; missing values render zeros. 419 checks |
 | 0.8.28 | **Bus tooltip drops the load-detail block.** Removed `Bus LoadCode:`, `Number of loads:` and `Load ID:` from the hover text; the load is represented by the new `Load (pu): P + jQ` line. Generator details (code/count/IDs) stay. 419 checks |
 | 0.8.29 | **Bus tooltip detail balance.** Restored `Bus GenCode` / `Number of generators` and `Bus LoadCode` / `Number of loads`; only `Gen ID` and `Load ID` stay removed. The `Gen (pu)` / `Load (pu)` summary lines are unchanged. 419 checks |
+| 0.8.30 | **`interpss_case_copy` (copy-and-switch).** `SimuModelRepository` gains a working-copy slot (`copyAclfNetBase` / `getAclfNetCopy`, cleared whenever the base is replaced). `IpssAgentBridge.copyCase()` deep-copies the held base via `jsonCopy`; summarize / network info / ACLF / CA / Groovy / OptAdj then prefer that copy until `loadCase` or `reload: true` clears it. The Host registers `interpss_case_copy` (with a short text card) and exposes `javaBridge.copyCase`. Call again to refresh the copy from the pristine base. |
 
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| Tool missing from the registry | Check `$TMPDIR/dsh-interpss-diagnostic.log` for `chat tools registered: interpss_case_load, interpss_network_info, interpss_run_aclf, interpss_case_summary, interpss_run_gvy, interpss_run_ca, interpss_case_optadj` and `tools=true`; a row that applied without the `tools` service logs the `NOT registered` line instead. If the file is **stale** — no line from this boot at all — the row never applied: the usual cause is a packaged `lib/index.js` that does not parse, so run `node --check` on the installed copy (0.7.8 shipped exactly that, a duplicated declaration) |
+| Tool missing from the registry | Check `$TMPDIR/dsh-interpss-diagnostic.log` for `chat tools registered: interpss_case_load, interpss_case_copy, interpss_network_info, interpss_run_aclf, interpss_case_summary, interpss_run_gvy, interpss_run_ca, interpss_case_optadj` and `tools=true`; a row that applied without the `tools` service logs the `NOT registered` line instead. If the file is **stale** — no line from this boot at all — the row never applied: the usual cause is a packaged `lib/index.js` that does not parse, so run `node --check` on the installed copy (0.7.8 shipped exactly that, a duplicated declaration) |
+| Edits from Groovy/OptAdj vanished after a reload | Expected with 0.8.30+: a working copy is discarded when the base is re-parsed. Call `interpss_case_copy` again after load if you need a fresh what-if slot |
+| Want to undo what-if edits without re-parsing | Call `interpss_case_copy` again — it refreshes the working copy from the still-pristine base |
 | Summary absent from a card | The card needs 0.3.4+ (network info) or 0.3.2+ (ACLF). Older cards fall back to the generic row, collapsed by default |
 | `alreadyLoaded: true` when a reload was wanted | The tool reuses the held model by design; the tab's **Load** button is the way to force a re-parse |
 | The picker shows a different case than the tools use | Fixed in 0.3.19: the picker mirrors the bridge through `getBridgeCase`. On an older plugin, reload the page after a tool load — or pass `case` explicitly |

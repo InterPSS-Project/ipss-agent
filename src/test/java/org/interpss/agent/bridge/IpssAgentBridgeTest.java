@@ -381,6 +381,79 @@ class IpssAgentBridgeTest {
     }
 
     @Test
+    void copyCase_failsWhenNothingIsLoaded() {
+        JsonObject o = JsonParser.parseString(bridge.copyCase()).getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).isFalse();
+        assertThat(o.get("error").getAsString()).contains("no loaded network");
+        assertThat(bridge.hasWorkingCopy()).isFalse();
+    }
+
+    @Test
+    void copyCase_createsWorkingCopyAndMutationsLeaveBaseIntact() throws Exception {
+        Path caseDir = caseWithScripts("unused.gvy", "aclfnet.id = 'unused'\n");
+        String heldCase = caseDir.resolve("ieee14.ieee").toString();
+        bridge.loadCase("ieee", heldCase);
+
+        JsonObject copied = JsonParser.parseString(bridge.copyCase()).getAsJsonObject();
+        assertThat(copied.get("ok").getAsBoolean()).isTrue();
+        assertThat(copied.get("usingCopy").getAsBoolean()).isTrue();
+        assertThat(copied.get("copyName").getAsString()).endsWith("_copy");
+        assertThat(copied.get("busCount").getAsInt()).isEqualTo(14);
+        assertThat(bridge.hasWorkingCopy()).isTrue();
+
+        double loadBefore = JsonParser.parseString(
+                bridge.runGvySource("ieee", heldCase, "return aclfnet.getBus('Bus14')"
+                        + ".getContributeLoad('Bus14-L1').loadCP.real\n", false))
+                .getAsJsonObject().get("returnValue").getAsDouble();
+
+        JsonObject mutated = JsonParser.parseString(bridge.runGvySource("ieee", heldCase, """
+                bus = aclfnet.getBus('Bus14');
+                load = bus.getContributeLoad('Bus14-L1');
+                load.loadCP = new Complex(0.50, 0.30);
+                """, false)).getAsJsonObject();
+        assertThat(mutated.get("ok").getAsBoolean()).isTrue();
+        assertThat(mutated.get("loadMw").getAsDouble() - mutated.get("loadMwBefore").getAsDouble())
+                .isCloseTo(35.1, org.assertj.core.data.Offset.offset(0.05));
+        assertThat(bridge.hasWorkingCopy()).isTrue();
+
+        // Refreshing the copy from the base restores the pre-mutation load.
+        JsonObject refreshed = JsonParser.parseString(bridge.copyCase()).getAsJsonObject();
+        assertThat(refreshed.get("ok").getAsBoolean()).isTrue();
+        double loadAfterRefresh = JsonParser.parseString(
+                bridge.runGvySource("ieee", heldCase, "return aclfnet.getBus('Bus14')"
+                        + ".getContributeLoad('Bus14-L1').loadCP.real\n", false))
+                .getAsJsonObject().get("returnValue").getAsDouble();
+        assertThat(loadAfterRefresh).isCloseTo(loadBefore, org.assertj.core.data.Offset.offset(1e-9));
+    }
+
+    @Test
+    void copyCase_clearedByReloadOrLoad() throws Exception {
+        Path caseDir = caseWithScripts("bump.gvy", """
+                load = aclfnet.getBus('Bus14').getContributeLoad('Bus14-L1');
+                cp = load.loadCP;
+                load.loadCP = new Complex(cp.real + 0.1, cp.imaginary);
+                """);
+        String heldCase = caseDir.resolve("ieee14.ieee").toString();
+        String scriptPath = caseDir.resolve("scripts/bump.gvy").toString();
+
+        bridge.loadCase("ieee", heldCase);
+        assertThat(JsonParser.parseString(bridge.copyCase()).getAsJsonObject().get("ok").getAsBoolean()).isTrue();
+        assertThat(bridge.hasWorkingCopy()).isTrue();
+
+        JsonObject reloaded = JsonParser.parseString(
+                bridge.runGvy("ieee", heldCase, scriptPath, true)).getAsJsonObject();
+        assertThat(reloaded.get("ok").getAsBoolean()).isTrue();
+        assertThat(bridge.hasWorkingCopy()).isFalse();
+
+        assertThat(JsonParser.parseString(bridge.copyCase()).getAsJsonObject().get("ok").getAsBoolean()).isTrue();
+        assertThat(bridge.hasWorkingCopy()).isTrue();
+
+        bridge.loadCase("ieee", heldCase);
+        assertThat(bridge.hasWorkingCopy()).isFalse();
+    }
+
+    @Test
     @org.junit.jupiter.api.condition.EnabledIf("org.interpss.agent.ReportCliTest#ieee14ResultExists")
     void runReport_returnsMarkdownForIeee14() throws Exception {
         org.interpss.agent.util.ProjectPaths paths = org.interpss.agent.util.ProjectPaths.discover();
