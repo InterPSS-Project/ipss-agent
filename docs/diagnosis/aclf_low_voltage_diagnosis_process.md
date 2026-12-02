@@ -290,5 +290,6 @@ covered by `aclf_diverge_diagnosis_process.md`.
 
 - `aclf_diverge_diagnosis_process.md` — when the same case stops converging instead of running low
 - `load-q-adjustment.md` — measure `dV/dQ` and size a load-Q or support change properly
+- `working_copy_scenario_approach.md` — the generic copy + Groovy method behind this process
 - `.agents/skills/ipss-case-aclf/SKILL.md`, `ipss-case-summary/SKILL.md` — the run and ranking tools
 - `.agents/skills/ipss-case-aclf-adjust/SKILL.md` — the packaged measure → size → apply loop
