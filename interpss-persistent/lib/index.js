@@ -3284,11 +3284,15 @@ function runAclfTool(ctx) {
     description:
       LOAD_FIRST_HINT +
       'Run an InterPSS AC load flow (ACLF) on a power-system simulation case and report convergence plus ' +
-      'the resulting network information. Writes <case>_DF_bus.csv, <case>_DF_branch.csv, <case>_DF_gen.csv, ' +
+      'the resulting network information. By default the solve runs on the base case (`aclfNetBase`), even ' +
+      'when a working copy exists; the copy is left untouched. Writes <case>_DF_bus.csv, ' +
+      '<case>_DF_branch.csv, <case>_DF_gen.csv, ' +
       '<case>_DF_load.csv and <case>_network_info.txt under wspace/<case dir>/result/. The case comes from ' +
       'the `case` argument when given, otherwise from the case selected in the InterPSS tab, otherwise from ' +
       'the case the bridge already holds. Solver options come from the case folder config/aclf_run.json when ' +
-      'present, otherwise config/aclf_run.json. Large cases can take minutes.',
+      'present, otherwise config/aclf_run.json. Large cases can take minutes. Set `onCopy: true` to solve the ' +
+      'working copy (aclfNetCopy) instead: requires interpss_case_copy, writes <stem>_copy_DF_*.csv and ' +
+      '<stem>_copy_network_info.txt under <case dir>/result/tmp, and leaves result/ untouched.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -3302,6 +3306,13 @@ function runAclfTool(ctx) {
             "'Texas 2K-bus'). Omit it to run the case selected in the InterPSS tab, then the case already " +
             'held by the bridge.',
         },
+        onCopy: {
+          type: 'boolean',
+          description:
+            'Run the AC load flow on the working copy created by interpss_case_copy. The copy must exist ' +
+            'for this case. Writes <stem>_copy_DF_bus/branch/gen/load.csv and <stem>_copy_network_info.txt ' +
+            'under <case dir>/result/tmp; the normal result/ files are not touched. Default false.',
+        },
       },
     },
     output: {
@@ -3313,6 +3324,7 @@ function runAclfTool(ctx) {
           case: { type: 'string' },
           source: { type: 'string' },
           format: { type: 'string' },
+          onCopy: { type: 'boolean' },
           converged: { type: 'boolean' },
           busCount: { type: 'number' },
           branchCount: { type: 'number' },
@@ -3325,7 +3337,8 @@ function runAclfTool(ctx) {
       render(args, value) {
         if (value && value.ok === true) {
           const head = [
-            'InterPSS AC load flow \u2014 ' + String(value.case || '') + ' (source: ' + String(value.source || '') + ')',
+            'InterPSS AC load flow \u2014 ' + String(value.case || '') + ' (source: ' + String(value.source || '') + ')' +
+              (value.onCopy === true ? ' (working copy)' : ''),
             'Converged: ' + (value.converged === true ? 'true' : 'false'),
             'Results: wspace/' + String(value.resultDir || ''),
           ].join('\n')
@@ -3344,6 +3357,7 @@ function runAclfTool(ctx) {
           case: String(value.case || ''),
           source: String(value.source || ''),
           resultDir: String(value.resultDir || ''),
+          onCopy: value.onCopy === true,
           converged: value.converged === true,
           files: Array.isArray(value.files) ? value.files.map((name) => String(name)) : [],
         }
@@ -3375,8 +3389,50 @@ function runAclfTool(ctx) {
         const { parent, stem } = casePartsOf(target.input)
         const absCase = root + '/wspace/' + target.input
         const absCfg = await resolveAclfConfigPath(ctx, root, target.input)
+        if (args && args.onCopy === true) {
+          if (typeof bridge.runAclfOnCopy !== 'function') {
+            return fail('this bridge has no runAclfOnCopy entry point; rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source)
+          }
+          if (lastLoadedAbs !== absCase) {
+            const loaded = lastLoadedAbs === null ? 'no loaded case' : relativeCasePath(lastLoadedAbs)
+            return fail('the working copy is for ' + loaded + '; load this case and call interpss_case_copy first', source)
+          }
+          const copyStem = stem + '_copy'
+          const absCopyResults = root + '/wspace/' + parent + '/result/tmp'
+          const rawCopy = await bridge.runAclfOnCopy(target.format, absCase, absCfg, absCopyResults, copyStem)
+          const parsedCopy = JSON.parse(rawCopy)
+          if (!parsedCopy || parsedCopy.ok !== true) {
+            return fail(String((parsedCopy && parsedCopy.error) || 'bridge runAclfOnCopy failed'), source)
+          }
+          const copyInfo = typeof parsedCopy.networkInfo === 'string' ? parsedCopy.networkInfo : ''
+          const copyValue = {
+            ok: true,
+            case: target.input,
+            source: source,
+            format: target.format,
+            onCopy: true,
+            converged: parsedCopy.converged === true,
+            resultDir: parent + '/result/tmp',
+            files: [
+              copyStem + '_DF_bus.csv',
+              copyStem + '_DF_branch.csv',
+              copyStem + '_DF_gen.csv',
+              copyStem + '_DF_load.csv',
+              copyStem + '_network_info.txt',
+            ],
+            networkInfo: copyInfo,
+          }
+          const copyBus = /Number of Active Buses:\s*(\d+)/.exec(copyInfo)
+          const copyBranch = /Number of Active Branches:\s*(\d+)/.exec(copyInfo)
+          if (copyBus) copyValue.busCount = Number(copyBus[1])
+          if (copyBranch) copyValue.branchCount = Number(copyBranch[1])
+          return copyValue
+        }
+        if (typeof bridge.runAclfOnBase !== 'function') {
+          return fail('this bridge has no runAclfOnBase entry point; rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source)
+        }
         const absResults = root + '/wspace/' + parent + '/result'
-        const raw = await bridge.runAclf(target.format, absCase, absCfg, absResults, stem)
+        const raw = await bridge.runAclfOnBase(target.format, absCase, absCfg, absResults, stem)
         const parsed = JSON.parse(raw)
         if (!parsed || parsed.ok !== true) {
           return fail(String((parsed && parsed.error) || 'bridge runAclf failed'), source)
@@ -3776,6 +3832,13 @@ function runGvyTool(ctx) {
             'Re-parse the case from disk before applying the script, discarding any earlier script edits ' +
             'on the held model. Defaults to false, which reuses the held model and lets scripts accumulate.',
         },
+        onCopy: {
+          type: 'boolean',
+          description:
+            'Apply the script to the working copy created by interpss_case_copy instead of the base/active ' +
+            'model. The copy must exist for this case; cannot be combined with `reload` (a reload replaces ' +
+            'the base and clears the copy). Default false.',
+        },
       },
       required: ['script'],
     },
@@ -3815,6 +3878,7 @@ function runGvyTool(ctx) {
             },
           },
           reload: { type: 'boolean' },
+          onCopy: { type: 'boolean' },
           elapsedMs: { type: 'number' },
           returnValue: { type: 'string' },
           returnType: { type: 'string' },
@@ -3837,7 +3901,8 @@ function runGvyTool(ctx) {
         if (value && value.ok === true) {
           const lines = [
             'InterPSS run script \u2014 ' + String(value.script || '') + ' on ' + String(value.case || '') +
-              ' (source: ' + String(value.source || '') + ')',
+              ' (source: ' + String(value.source || '') + ')' +
+              (value.onCopy === true ? ' (working copy)' : ''),
             'Model: ' + String(value.buses === undefined ? '?' : value.buses) + ' buses \u00b7 ' +
               String(value.branches === undefined ? '?' : value.branches) + ' branches \u00b7 load ' +
               formatAmount(value.loadMwBefore, 'MW') + ' \u2192 ' + formatAmount(value.loadMw, 'MW') + ' MW (' +
@@ -3899,6 +3964,7 @@ function runGvyTool(ctx) {
           case: String(value.case || ''),
           source: String(value.source || ''),
           script: String(value.script || ''),
+          onCopy: value.onCopy === true,
         }
       },
     },
@@ -3933,6 +3999,13 @@ function runGvyTool(ctx) {
       if (bridge === undefined || typeof bridge.runGvy !== 'function') {
         return fail('the in-process InterPSS bridge is unavailable; install java-bridge and rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source)
       }
+      const onCopy = args && args.onCopy === true
+      if (onCopy && args && args.reload === true) {
+        return fail('onCopy cannot be combined with reload: reload replaces the base and clears the working copy; reload, call interpss_case_copy, then apply the script', 'argument')
+      }
+      if (onCopy && typeof bridge.runGvyOnCopy !== 'function') {
+        return fail('this bridge has no runGvyOnCopy entry point; rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source)
+      }
       if (steps.some((step) => step.kind === 'source') && typeof bridge.runGvySource !== 'function') {
         return fail(
           'this bridge cannot evaluate inline Groovy yet (it predates the adapter\'s source entry point); ' +
@@ -3944,9 +4017,20 @@ function runGvyTool(ctx) {
       // must see the edits the earlier ones made.
       const reload = args && args.reload === true
       const absCase = root + '/wspace/' + target.input
-      const runStep = (step, first) => (step.kind === 'file'
-        ? bridge.runGvy(target.format, absCase, step.abs, first && reload)
-        : bridge.runGvySource(target.format, absCase, step.source, first && reload))
+      if (onCopy && lastLoadedAbs !== absCase) {
+        const loaded = lastLoadedAbs === null ? 'no loaded case' : relativeCasePath(lastLoadedAbs)
+        return fail('the working copy is for ' + loaded + '; load this case and call interpss_case_copy first', source)
+      }
+      const runStep = (step, first) => {
+        if (step.kind === 'file') {
+          return onCopy
+            ? bridge.runGvyOnCopy(target.format, absCase, step.abs, first && reload)
+            : bridge.runGvy(target.format, absCase, step.abs, first && reload)
+        }
+        return onCopy
+          ? bridge.runGvySourceOnCopy(target.format, absCase, step.source, first && reload)
+          : bridge.runGvySource(target.format, absCase, step.source, first && reload)
+      }
 
       // One digest per step, plus the failure that stopped the run. A script can fail
       // *after* editing, so everything that already ran stays in the result.
@@ -4049,6 +4133,7 @@ function runGvyTool(ctx) {
         steps: done.map(stepValue),
         reload: reload,
       }
+      if (onCopy) value.onCopy = true
       // The batch digest spans the whole run: before the first script, after the last.
       for (const key of ['buses', 'branches']) {
         const n = finiteOrNull(last[key])
@@ -4716,6 +4801,53 @@ export default {
         } catch (e) {}
         return raw
       },
+      async runAclfOnBase(format, absCase, absCfg, absResults, stem) {
+        const bridge = await ensureBridge(rootFor(absCase))
+        const cap = captureStdio()
+        let raw
+        try {
+          raw = await bridge.runAclfOnBase(format, absCase, absCfg, absResults, stem)
+        } finally {
+          cap.stop()
+        }
+        try {
+          const parsed = JSON.parse(raw)
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.ok === true) {
+              lastLoadedAbs = absCase
+              const counts = parseNetworkCounts(parsed.networkInfo)
+              rememberLoadedCounts(counts.busCount, counts.branchCount)
+            }
+            parsed.stdout = cap.out()
+            parsed.stderr = cap.err()
+            raw = JSON.stringify(parsed)
+          }
+        } catch (e) {}
+        return raw
+      },
+      async runAclfOnCopy(format, absCase, absCfg, absResults, stem) {
+        const bridge = await ensureBridge(rootFor(absCase))
+        const cap = captureStdio()
+        let raw
+        try {
+          raw = await bridge.runAclfOnCopy(format, absCase, absCfg, absResults, stem)
+        } finally {
+          cap.stop()
+        }
+        try {
+          const parsed = JSON.parse(raw)
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.ok === true) {
+              const counts = parseNetworkCounts(parsed.networkInfo)
+              rememberLoadedCounts(counts.busCount, counts.branchCount)
+            }
+            parsed.stdout = cap.out()
+            parsed.stderr = cap.err()
+            raw = JSON.stringify(parsed)
+          }
+        } catch (e) {}
+        return raw
+      },
       async summarize(scope, sortRule, numRec, root) {
         const bridge = await ensureBridge(root || rootFor(''))
         return bridge.summarize(scope, sortRule, numRec)
@@ -4739,6 +4871,14 @@ export default {
       async runGvySource(format, absCase, source, reload) {
         const bridge = await ensureBridge(rootFor(absCase))
         return gvyThrough(() => bridge.runGvySource(format, absCase, source, reload === true), absCase)
+      },
+      async runGvyOnCopy(format, absCase, absScript, reload) {
+        const bridge = await ensureBridge(rootFor(absCase))
+        return gvyThrough(() => bridge.runGvyOnCopy(format, absCase, absScript, reload === true), absCase)
+      },
+      async runGvySourceOnCopy(format, absCase, source, reload) {
+        const bridge = await ensureBridge(rootFor(absCase))
+        return gvyThrough(() => bridge.runGvySourceOnCopy(format, absCase, source, reload === true), absCase)
       },
       async networkInfo(root) {
         const bridge = await ensureBridge(root || rootFor(''))

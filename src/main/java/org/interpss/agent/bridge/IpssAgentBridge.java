@@ -111,6 +111,43 @@ public final class IpssAgentBridge {
     }
 
     /**
+     * Run ACLF on the working copy created by {@link #copyCase()}. The caller
+     * chooses the results directory and stem (the chat tool passes
+     * {@code .../result/tmp} and a {@code <stem>_copy} stem), so a copy run never
+     * touches the base-case result files. The loaded base and {@link #loadedInput}
+     * are left unchanged; only the copy is solved.
+     */
+    public synchronized String runAclfOnCopy(String format, String absoluteCasePath,
+            String absoluteConfigPath, String absoluteResultsDir, String stem) {
+        AclfNetwork copy = repo.getAclfNetCopy();
+        if (copy == null) {
+            return errorJson("no working copy; run interpss_case_copy first");
+        }
+        if (loadedInput == null || !loadedInput.equals(absoluteCasePath)) {
+            return errorJson("the working copy belongs to " + loadedInput + ", not " + absoluteCasePath);
+        }
+        try {
+            Path resultsDir = Paths.get(absoluteResultsDir);
+            Files.createDirectories(resultsDir);
+            AclfRunner.runOnNet(copy, absoluteConfigPath, resultsDir, stem);
+            JsonObject o = new JsonObject();
+            o.addProperty("ok", true);
+            o.addProperty("converged", copy.isLfConverged());
+            o.addProperty("networkInfo", IpssNetworkInfo.format(copy));
+            return GSON.toJson(o);
+        } catch (Exception e) {
+            return error(e);
+        }
+    }
+
+    private String errorJson(String message) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", false);
+        o.addProperty("error", message);
+        return GSON.toJson(o);
+    }
+
+    /**
      * Run DC contingency analysis on the cached base case (reusing it when the
      * path matches), or load it first. Writes {@code stem_DF_contingency.csv}
      * under {@code absoluteResultsDir}. Contingency and monitor JSON paths are
@@ -350,6 +387,90 @@ public final class IpssAgentBridge {
         } catch (Exception e) {
             return error(e);
         }
+    }
+
+    /**
+     * Run ACLF on the base case explicitly, even when a working copy exists. The
+     * working copy is left untouched, so a later onCopy run still has its model.
+     */
+    public synchronized String runAclfOnBase(String format, String absoluteCasePath,
+            String absoluteConfigPath, String absoluteResultsDir, String stem) {
+        AclfNetwork base = repo.getAclfNetBase();
+        if (base == null) {
+            return errorJson("no base case; run interpss_case_load first");
+        }
+        if (loadedInput == null || !loadedInput.equals(absoluteCasePath)) {
+            return errorJson("the base case belongs to " + loadedInput + ", not " + absoluteCasePath);
+        }
+        try {
+            Path resultsDir = Paths.get(absoluteResultsDir);
+            Files.createDirectories(resultsDir);
+            AclfRunner.runOnNet(base, absoluteConfigPath, resultsDir, stem);
+            JsonObject o = new JsonObject();
+            o.addProperty("ok", true);
+            o.addProperty("converged", base.isLfConverged());
+            o.addProperty("networkInfo", IpssNetworkInfo.format(base));
+            return GSON.toJson(o);
+        } catch (Exception e) {
+            return error(e);
+        }
+    }
+
+    /**
+     * Apply a Groovy script file to the working copy created by {@link #copyCase()}.
+     * A reload would replace the base and clear that copy, so it is refused here; the
+     * caller must reload, copy again, then re-run.
+     */
+    public synchronized String runGvyOnCopy(String format, String absoluteCasePath,
+            String absoluteScriptPath, boolean reload) {
+        if (reload) {
+            return errorJson("reload replaces the base and clears the working copy; reload, call interpss_case_copy, then run the script");
+        }
+        AclfNetwork copy = copyForCase(absoluteCasePath);
+        if (copy == null) return copyUnavailable(absoluteCasePath);
+        try {
+            Path script = requireScriptInCaseScriptsDir(absoluteCasePath, absoluteScriptPath);
+            return gvyJson(absoluteCasePath, GvyScriptRunner.runOnNet(copy, script));
+        } catch (GvyScriptRunner.ScriptError e) {
+            return gvyError(e);
+        } catch (Exception e) {
+            return error(e);
+        }
+    }
+
+    /**
+     * Inline-source form of {@link #runGvyOnCopy(String, String, String, boolean)}.
+     */
+    public synchronized String runGvySourceOnCopy(String format, String absoluteCasePath,
+            String source, boolean reload) {
+        if (reload) {
+            return errorJson("reload replaces the base and clears the working copy; reload, call interpss_case_copy, then run the script");
+        }
+        if (source == null || source.isBlank()) {
+            return gvyFail("the script source is empty");
+        }
+        AclfNetwork copy = copyForCase(absoluteCasePath);
+        if (copy == null) return copyUnavailable(absoluteCasePath);
+        try {
+            return gvyJson(absoluteCasePath, GvyScriptRunner.runSourceOnNet(copy, source, inlineLabel(source)));
+        } catch (GvyScriptRunner.ScriptError e) {
+            return gvyError(e);
+        } catch (Exception e) {
+            return error(e);
+        }
+    }
+
+    /** The working copy when it belongs to {@code absoluteCasePath}; null otherwise. */
+    private AclfNetwork copyForCase(String absoluteCasePath) {
+        if (loadedInput == null || !loadedInput.equals(absoluteCasePath)) return null;
+        return repo.getAclfNetCopy();
+    }
+
+    private String copyUnavailable(String absoluteCasePath) {
+        if (repo.getAclfNetCopy() == null) {
+            return errorJson("no working copy; run interpss_case_copy first");
+        }
+        return errorJson("the working copy belongs to " + loadedInput + ", not " + absoluteCasePath);
     }
 
     /**

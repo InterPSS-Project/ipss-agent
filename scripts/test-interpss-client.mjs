@@ -592,6 +592,34 @@ check('the embedded JVM logs into the workspace wspace/logs',
   && rd(LIB_HOST).indexOf('bridge.networkInfo(root)') >= 0
   && bridgeBootAt >= 0 && bridgeClasspathAt >= 0 && bridgeBootAt < bridgeClasspathAt
   && rd(LIB_HOST).indexOf("mkdirSync(dirname(parentSource), { recursive: true })") >= 0);
+check('the ACLF tool can solve the working copy into result/tmp',
+  rd(LIB_HOST).indexOf("onCopy: {") >= 0
+  && rd(LIB_HOST).indexOf("bridge.runAclfOnCopy(target.format, absCase, absCfg, absCopyResults, copyStem)") >= 0
+  && rd(LIB_HOST).indexOf("parent + '/result/tmp'") >= 0
+  && rd(LIB_HOST).indexOf("stem + '_copy'") >= 0
+  && rd(LIB_HOST).indexOf('async runAclfOnCopy(format, absCase, absCfg, absResults, stem)') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'))
+       .indexOf('public synchronized String runAclfOnCopy') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'))
+       .indexOf('no working copy; run interpss_case_copy first') >= 0
+  && rd(LIB_CLIENT).indexOf('onCopy: meta.onCopy === true') >= 0
+  && rd(LIB_CLIENT).indexOf('(meta === null || meta.onCopy !== true)') >= 0);
+check('the gvy tool can edit the working copy',
+  rd(LIB_HOST).indexOf("bridge.runGvyOnCopy(target.format, absCase, step.abs, first && reload)") >= 0
+  && rd(LIB_HOST).indexOf("bridge.runGvySourceOnCopy(target.format, absCase, step.source, first && reload)") >= 0
+  && rd(LIB_HOST).indexOf('onCopy cannot be combined with reload') >= 0
+  && rd(LIB_HOST).indexOf('async runGvyOnCopy(format, absCase, absScript, reload)') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'))
+       .indexOf('public synchronized String runGvySourceOnCopy') >= 0);
+check('the default ACLF run solves the base case and keeps the copy',
+  rd(LIB_HOST).indexOf("bridge.runAclfOnBase(target.format, absCase, absCfg, absResults, stem)") >= 0
+  && rd(LIB_HOST).indexOf('async runAclfOnBase(format, absCase, absCfg, absResults, stem)') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'))
+       .indexOf('public synchronized String runAclfOnBase') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'))
+       .indexOf('repo.clearAclfNetCopy()') < 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'model', 'SimuModelRepository.java'))
+       .indexOf('public void clearAclfNetCopy()') < 0);
 check('the bridge is shared across plugin module reloads (one JVM per process)',
   rd(LIB_HOST).indexOf("Symbol.for('@deepseek-ai/dsh-interpss/bridge')") >= 0
   && rd(LIB_HOST).indexOf('const adopted = globalThis[BRIDGE_STATE]') >= 0

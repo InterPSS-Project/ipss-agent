@@ -257,3 +257,9 @@ the chat tools keep reporting the model the bridge holds, not the edited one.
 - `$ipss-case-aclf-adjust` — the packaged load-Q / voltage-band workflow built on this tool: measure `dV/dQ`, script the edit, confirm with ACLF
 - [docs/groovy-script-adapter-architecture.md](../../../docs/groovy-script-adapter-architecture.md) — the adapter, binding and evaluation semantics
 - [docs/interpss-tools.md](../../../docs/interpss-tools.md) — the `interpss_run_gvy` tool contract
+
+
+## Applying to the working copy
+
+Pass `onCopy: true` to edit the working copy created by
+`interpss_case_copy`; the copy must exist and `reload` cannot be combined with it.

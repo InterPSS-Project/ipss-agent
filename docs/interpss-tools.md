@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.31**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.36**.
 
 ## Tool surface
 
@@ -168,21 +168,30 @@ Failure payloads use the same shape with `ok: false` and an `error` string, for 
 
 | | |
 | --- | --- |
-| Input | `{ case?: string }` |
-| Output | `{ ok, case, source, format, converged, busCount?, branchCount?, resultDir, files[], networkInfo, error? }` |
-| `presentationMeta` | `{ ok, case, source, resultDir, converged, files[] }` |
+| Input | `{ case?: string, onCopy?: boolean }` |
+| Output | `{ ok, case, source, format, onCopy?, converged, busCount?, branchCount?, resultDir, files[], networkInfo, error? }` |
+| `presentationMeta` | `{ ok, case, source, resultDir, onCopy, converged, files[] }` |
 | Card key | `interpss_run_aclf` (0.3.2+) |
 
 Behaviour:
 
-- Reuses the model already loaded in the bridge (no re-parse), otherwise loads the case first;
-  the solve itself always runs.
+- **Default (and `onCopy: false`) solves the base case (`aclfNetBase`), even when a working copy
+  exists.** The copy is left untouched, so an `onCopy` run still has its model — but note that later
+  reads (network info, summary) still prefer the copy, which was not the model just solved. Reuses
+  the loaded base (no re-parse), otherwise loads the case first; the solve itself always runs.
 - Solver options come from the case-folder `config/aclf_run.json` when present, otherwise
   `config/aclf_run.json` — the same two-tier rule as `ProjectPaths`, shared with the tab's
   `runAclf` RPC through `resolveAclfConfigPath()`.
 - Writes `<stem>_DF_bus.csv`, `<stem>_DF_branch.csv`, `<stem>_DF_gen.csv`,
   `<stem>_DF_load.csv` and `<stem>_network_info.txt` under `wspace/<case dir>/result/`.
   `*_DF_contingency.csv` is untouched — that comes from a contingency run.
+- **`onCopy: true`** solves the working copy (`aclfNetCopy`, created by
+  `interpss_case_copy`) instead of the base case. It writes
+  `<stem>_copy_DF_{bus,branch,gen,load}.csv` and `<stem>_copy_network_info.txt` under
+  `wspace/<case dir>/result/tmp/`, leaving the base `result/` files untouched. The tool does
+  not create a copy: without one for this case it returns a "call `interpss_case_copy` first"
+  error. The card explorer reads the `result/tmp` files; its **Report** button is hidden for a
+  copy run (the report generator reads the base `result/` files).
 - A solve that does **not** converge is still a successful call: `ok: true, converged: false`.
   The mismatch and its bus are in the network-info text; do not report the case as solved and
   do not retry the identical call unchanged.
@@ -436,9 +445,9 @@ that. `sortRule` is only read by the `bus` scope, and only as a substring test o
 
 | | |
 | --- | --- |
-| Input | `{ script: string \| string[], case?: string, reload?: boolean }` — `script` is required: a `.gvy` selector, inline Groovy source (0.4.9+), or an array of those (0.4.11+, ≤ 20) |
-| Output | `{ ok, case, source, format, script, reload?, elapsedMs?, returnValue?, returnType?, stdout?, line?, buses?, branches?, loadMw?, generationMw?, loadMwBefore?, generationMwBefore?, lfConverged?, scripts?, scriptCount?, applied?, failedScript?, steps?, error? }` — the `scripts`/`scriptCount`/`applied`/`failedScript`/`steps` group belongs to the array form (0.4.11+) |
-| `presentationMeta` | `{ ok, case, source, script }` |
+| Input | `{ script: string \| string[], case?: string, reload?: boolean, onCopy?: boolean }` — `script` is required: a `.gvy` selector, inline Groovy source (0.4.9+), or an array of those (0.4.11+, ≤ 20) |
+| Output | `{ ok, case, source, format, script, reload?, onCopy?, elapsedMs?, returnValue?, returnType?, stdout?, line?, buses?, branches?, loadMw?, generationMw?, loadMwBefore?, generationMwBefore?, lfConverged?, scripts?, scriptCount?, applied?, failedScript?, steps?, error? }` — the `scripts`/`scriptCount`/`applied`/`failedScript`/`steps` group belongs to the array form (0.4.11+) |
+| `presentationMeta` | `{ ok, case, source, script, onCopy }` |
 | Card key | `interpss_run_gvy` (0.3.17+) |
 
 Applies a Groovy script to the **live** `AclfNetwork` held in the bridge, using
@@ -449,6 +458,12 @@ pre-imported, and property assignment maps to JavaBean setters (`bus.loadP = 0.1
 `branch.status = false`, `load.loadCP = new Complex(p, q)`). The `Dsh` infix (0.4.10+) marks the
 agent's processors apart from the older `org.interpss.script.gvy.*` classes that still ship inside
 `ipss-runnable`.
+
+**`onCopy: true`** applies the script to the working copy (`aclfNetCopy`, created by
+`interpss_case_copy`) instead of the base/active model. The copy must exist for this case; the
+call fails with “call `interpss_case_copy` first” otherwise. `onCopy` cannot be combined with
+`reload: true` — a reload replaces the base and clears the copy, so reload, copy again, then
+apply. Edits stay on the copy; the base model and its result files are untouched.
 
 **Where the script comes from.** `script` carries the adapter's **two entry points** — a file
 selector, or the source itself:
@@ -851,6 +866,11 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.29 | **Bus tooltip detail balance.** Restored `Bus GenCode` / `Number of generators` and `Bus LoadCode` / `Number of loads`; only `Gen ID` and `Load ID` stay removed. The `Gen (pu)` / `Load (pu)` summary lines are unchanged. 419 checks |
 | 0.8.30 | **`interpss_case_copy` (copy-and-switch).** `SimuModelRepository` gains a working-copy slot (`copyAclfNetBase` / `getAclfNetCopy`, cleared whenever the base is replaced). `IpssAgentBridge.copyCase()` deep-copies the held base via `jsonCopy`; summarize / network info / ACLF / CA / Groovy / OptAdj then prefer that copy until `loadCase` or `reload: true` clears it. The Host registers `interpss_case_copy` (with a short text card) and exposes `javaBridge.copyCase`. Call again to refresh the copy from the pristine base. |
 | 0.8.31 | **Network info shows the case name.** `IpssNetworkInfo.format` writes `Case name: <AclfNetwork.getName()>` between the section header and `Number of Active Buses`, so the network-info card and the `_network_info.txt` files name the model (e.g. `IEEECDF Loadflow Case`). Report parsing ignores the extra line. Java + uber JAR rebuilt. 419 checks |
+| 0.8.32 | **`interpss_run_aclf({ onCopy: true })`.** Solves the working copy (`aclfNetCopy`) with the new bridge entry point `runAclfOnCopy`, writing `<case dir>/result/tmp/<stem>_copy_DF_{bus,branch,gen,load}.csv` and `<stem>_copy_network_info.txt`; the base `result/` files are untouched. Requires `interpss_case_copy` (no auto-copy), errors when the copy belongs to another case, and the ACLF card's **Report** button is hidden for copy results. Java + uber JAR rebuilt; 420 checks |
+| 0.8.33 | **`interpss_run_gvy({ onCopy: true })`.** Applies file or inline Groovy to the working copy via the new bridge entry points `runGvyOnCopy` / `runGvySourceOnCopy`; requires an existing `interpss_case_copy` and refuses `reload` (a reload would clear the copy). Edits stay on the copy; the base model/results are untouched. Java + uber JAR rebuilt; 421 checks |
+| 0.8.34 | **Default ACLF runs the base case.** `interpss_run_aclf({ onCopy: false })` (the default) now solves `aclfNetBase` through the new bridge entry point `runAclfOnBase`; a working copy is cleared after the solve so later reads see the solved base. `onCopy: true` keeps the copy path. Java + uber JAR rebuilt; 422 checks |
+| 0.8.35 | **Base ACLF keeps the working copy.** `runAclfOnBase` no longer clears `aclfNetCopy`; a base run and a later `onCopy` run can coexist. Later reads still prefer the copy. Java + uber JAR rebuilt; 422 checks |
+| 0.8.36 | **ACLF tool description correction.** The `interpss_run_aclf` description now states that the default solve is the base case and that a working copy is left untouched (the 0.8.34 text change had not applied). No behaviour change. |
 
 ## Troubleshooting
 

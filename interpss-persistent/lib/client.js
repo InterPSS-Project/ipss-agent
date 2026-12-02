@@ -5286,6 +5286,7 @@ module.exports = {
         case: typeof meta.case === 'string' ? meta.case : '',
         resultDir: meta.resultDir,
         files: files,
+        onCopy: meta.onCopy === true,
         converged: meta.converged === true,
       }
     }
@@ -5539,7 +5540,7 @@ module.exports = {
       const kinds = Array.isArray(props.kinds) && props.kinds.length > 0 ? props.kinds : EXPLORER_KINDS
       const rowLabel = typeof props.rowLabel === 'string' && props.rowLabel !== '' ? props.rowLabel : 'Explore results'
       const cardLabel = typeof props.label === 'string' && props.label !== '' ? props.label : 'InterPSS AC load flow'
-      const showReport = props.showReport !== false
+      const showReport = props.showReport !== false && (meta === null || meta.onCopy !== true)
       // The ACLF card asks for the load-flow report even when a contingency CSV is
       // present; the CA card asks for the NERC TPL-001-5 report, whose sections need
       // the contingency CSV this run just wrote.

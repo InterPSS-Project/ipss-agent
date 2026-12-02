@@ -75,6 +75,97 @@ class IpssAgentBridgeTest {
         assertThat(o.get("converged").getAsBoolean()).isTrue();
     }
 
+    @Test
+    void runAclfOnBase_solvesTheBaseAndKeepsTheWorkingCopy() {
+        bridge.loadCase("ieee", casePath);
+        bridge.copyCase();
+        assertThat(bridge.hasWorkingCopy()).isTrue();
+
+        JsonObject o = JsonParser.parseString(bridge.runAclfOnBase(
+                "ieee", casePath, configPath, resultsDir.toString(), stem)).getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).isTrue();
+        assertThat(o.get("converged").getAsBoolean()).isTrue();
+        assertThat(o.get("networkInfo").getAsString()).contains("Case name: IEEECDF Loadflow Case");
+        assertThat(o.get("networkInfo").getAsString()).doesNotContain("_copy");
+        assertThat(bridge.hasWorkingCopy()).isTrue();
+        assertThat(resultsDir.resolve(stem + "_DF_bus.csv")).exists();
+    }
+
+    @Test
+    void runAclfOnBase_failsWithoutALoadedBase() {
+        JsonObject o = JsonParser.parseString(new IpssAgentBridge().runAclfOnBase(
+                "ieee", casePath, configPath, resultsDir.toString(), stem)).getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).isFalse();
+        assertThat(o.get("error").getAsString()).contains("no base case");
+    }
+
+    @Test
+    void runAclfOnCopy_writesCopyResultsToTmpAndLeavesBaseResultsAlone() throws Exception {
+        Path baseResults = tempDir.resolve("base-results");
+        Path copyResults = tempDir.resolve("tmp");
+        String copyStem = stem + "_copy";
+        bridge.loadCase("ieee", casePath);
+        assertThat(bridge.runAclf("ieee", casePath, configPath, baseResults.toString(), stem)).contains("\"ok\":true");
+        byte[] baseBusBefore = Files.readAllBytes(baseResults.resolve(stem + "_DF_bus.csv"));
+        bridge.copyCase();
+
+        JsonObject o = JsonParser.parseString(
+                bridge.runAclfOnCopy("ieee", casePath, configPath, copyResults.toString(), copyStem))
+                .getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).isTrue();
+        assertThat(o.get("converged").getAsBoolean()).isTrue();
+        assertThat(o.get("networkInfo").getAsString()).contains("Case name:").contains("_copy");
+        for (String suffix : new String[] {
+                "_DF_bus.csv", "_DF_branch.csv", "_DF_gen.csv", "_DF_load.csv", "_network_info.txt" }) {
+            assertThat(copyResults.resolve(copyStem + suffix)).exists();
+        }
+        assertThat(Files.readAllBytes(baseResults.resolve(stem + "_DF_bus.csv")))
+                .isEqualTo(baseBusBefore);
+        assertThat(baseResults.resolve(copyStem + "_DF_bus.csv")).doesNotExist();
+    }
+
+    @Test
+    void runAclfOnCopy_failsWithoutACopyOrForAnotherCase() throws Exception {
+        bridge.loadCase("ieee", casePath);
+
+        JsonObject noCopy = JsonParser.parseString(bridge.runAclfOnCopy(
+                "ieee", casePath, configPath, tempDir.resolve("tmp").toString(), stem + "_copy"))
+                .getAsJsonObject();
+        assertThat(noCopy.get("ok").getAsBoolean()).isFalse();
+        assertThat(noCopy.get("error").getAsString()).contains("no working copy");
+
+        bridge.copyCase();
+        JsonObject otherCase = JsonParser.parseString(bridge.runAclfOnCopy(
+                "ieee", tempDir.resolve("other.ieee").toString(), configPath,
+                tempDir.resolve("tmp").toString(), stem + "_copy")).getAsJsonObject();
+        assertThat(otherCase.get("ok").getAsBoolean()).isFalse();
+        assertThat(otherCase.get("error").getAsString()).contains("belongs to");
+    }
+
+    @Test
+    void runGvyOnCopy_requiresTheCopyAndRefusesReload() throws Exception {
+        bridge.loadCase("ieee", casePath);
+
+        JsonObject noCopy = JsonParser.parseString(bridge.runGvySourceOnCopy(
+                "ieee", casePath, "return aclfnet.getNoActiveBus()\n", false)).getAsJsonObject();
+        assertThat(noCopy.get("ok").getAsBoolean()).isFalse();
+        assertThat(noCopy.get("error").getAsString()).contains("no working copy");
+
+        bridge.copyCase();
+        JsonObject ran = JsonParser.parseString(bridge.runGvySourceOnCopy(
+                "ieee", casePath, "return aclfnet.getNoActiveBus()\n", false)).getAsJsonObject();
+        assertThat(ran.get("ok").getAsBoolean()).isTrue();
+        assertThat(ran.get("returnValue").getAsString()).isEqualTo("14");
+
+        JsonObject reload = JsonParser.parseString(bridge.runGvySourceOnCopy(
+                "ieee", casePath, "return 1\n", true)).getAsJsonObject();
+        assertThat(reload.get("ok").getAsBoolean()).isFalse();
+        assertThat(reload.get("error").getAsString()).contains("reload replaces the base");
+    }
+
     /**
      * A case folder with a {@code scripts/} directory, as the Host resolves scripts —
      * the bridge refuses any script outside it.

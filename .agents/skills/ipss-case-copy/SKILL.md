@@ -66,6 +66,15 @@ Anything else fails with `unrecognized case selector …` before the bridge is t
   discarding any edits made to the previous copy. This is the refresh path.
 - Loading does not solve; `Loadflow converged: false` right after a copy is the normal
   base-case state.
+- A default `interpss_run_aclf()` solves the base case but **leaves this copy untouched**; use
+  `onCopy: true` to solve the copy.
+- To solve the copy without touching the base result files, use
+  `interpss_run_aclf({ onCopy: true })`: it writes
+  `<case dir>/result/tmp/<stem>_copy_DF_*.csv` and `<stem>_copy_network_info.txt`, while the
+  base `result/` set stays as it was.
+- To edit the copy with Groovy, use `interpss_run_gvy({ script: '…', onCopy: true })`; the
+  script's changes stay on the copy and the base model is untouched. `reload` cannot be
+  combined with `onCopy` (a reload replaces the base and discards the copy).
 
 ## Reading the result
 

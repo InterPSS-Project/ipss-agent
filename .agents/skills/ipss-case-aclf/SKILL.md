@@ -48,6 +48,31 @@ Do not ask the user which case to run: with no argument the tool resolves the ca
 
 Pass `case` only to solve a different case than the selected one.
 
+### Base case is the default
+
+`interpss_run_aclf()` (and any call without `onCopy`) solves the **base case** (`aclfNetBase`),
+even when a working copy exists. The working copy is left untouched, so `onCopy` still has its
+model; note that later reads (network info, summary) still prefer the copy, not the base that was
+just solved.
+
+### Running on the working copy
+
+Pass `onCopy: true` to solve the **working copy** created by `interpss_case_copy` instead of
+the base/active model:
+
+```
+interpss_run_aclf({ onCopy: true })
+```
+
+- The copy must already exist for the loaded case; `interpss_run_aclf` does not create one —
+  call `interpss_case_copy` first. Without a copy the call fails with a clear error.
+- Results go to a separate folder with the `_copy` prefix:
+  `wspace/<case dir>/result/tmp/<stem>_copy_DF_{bus,branch,gen,load}.csv` and
+  `<stem>_copy_network_info.txt`; the base `result/` files are untouched.
+- The card explorer pages the `result/tmp` files; the card's **Report** button is hidden for
+  a copy run (reports are generated from the base `result/` set).
+- The loaded base and its result files stay exactly as they were; only the copy is solved.
+
 ### What the run does
 
 - Reuses the model already loaded in the embedded bridge (no re-parse); otherwise loads the case first.
