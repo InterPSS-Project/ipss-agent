@@ -67,10 +67,12 @@ interpss_run_aclf({ onCopy: true })
 - The copy must already exist for the loaded case; `interpss_run_aclf` does not create one —
   call `interpss_case_copy` first. Without a copy the call fails with a clear error.
 - Results go to a separate folder with the `_copy` prefix:
-  `wspace/<case dir>/result/tmp/<stem>_copy_DF_{bus,branch,gen,load}.csv` and
+  `wspace/<case dir>/result/copied/<stem>_copy_DF_{bus,branch,gen,load}.csv` and
   `<stem>_copy_network_info.txt`; the base `result/` files are untouched.
-- The card explorer pages the `result/tmp` files; the card's **Report** button is hidden for
+- The card explorer pages the `result/copied` files; the card's **Report** button is hidden for
   a copy run (reports are generated from the base `result/` set).
+- The **Diagram tab's `Basecase` / `Copy` dropdown** (beside the zoom control) switches the
+  drawing's result annotations between `result/` and `result/copied/<stem>_copy_*`.
 - The loaded base and its result files stay exactly as they were; only the copy is solved.
 
 ### What the run does

@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.36**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.41**.
 
 ## Tool surface
 
@@ -188,9 +188,9 @@ Behaviour:
 - **`onCopy: true`** solves the working copy (`aclfNetCopy`, created by
   `interpss_case_copy`) instead of the base case. It writes
   `<stem>_copy_DF_{bus,branch,gen,load}.csv` and `<stem>_copy_network_info.txt` under
-  `wspace/<case dir>/result/tmp/`, leaving the base `result/` files untouched. The tool does
+  `wspace/<case dir>/result/copied/`, leaving the base `result/` files untouched. The tool does
   not create a copy: without one for this case it returns a "call `interpss_case_copy` first"
-  error. The card explorer reads the `result/tmp` files; its **Report** button is hidden for a
+  error. The card explorer reads the `result/copied` files; its **Report** button is hidden for a
   copy run (the report generator reads the base `result/` files).
 - A solve that does **not** converge is still a successful call: `ok: true, converged: false`.
   The mismatch and its bus are in the network-info text; do not report the case as solved and
@@ -866,11 +866,16 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.29 | **Bus tooltip detail balance.** Restored `Bus GenCode` / `Number of generators` and `Bus LoadCode` / `Number of loads`; only `Gen ID` and `Load ID` stay removed. The `Gen (pu)` / `Load (pu)` summary lines are unchanged. 419 checks |
 | 0.8.30 | **`interpss_case_copy` (copy-and-switch).** `SimuModelRepository` gains a working-copy slot (`copyAclfNetBase` / `getAclfNetCopy`, cleared whenever the base is replaced). `IpssAgentBridge.copyCase()` deep-copies the held base via `jsonCopy`; summarize / network info / ACLF / CA / Groovy / OptAdj then prefer that copy until `loadCase` or `reload: true` clears it. The Host registers `interpss_case_copy` (with a short text card) and exposes `javaBridge.copyCase`. Call again to refresh the copy from the pristine base. |
 | 0.8.31 | **Network info shows the case name.** `IpssNetworkInfo.format` writes `Case name: <AclfNetwork.getName()>` between the section header and `Number of Active Buses`, so the network-info card and the `_network_info.txt` files name the model (e.g. `IEEECDF Loadflow Case`). Report parsing ignores the extra line. Java + uber JAR rebuilt. 419 checks |
-| 0.8.32 | **`interpss_run_aclf({ onCopy: true })`.** Solves the working copy (`aclfNetCopy`) with the new bridge entry point `runAclfOnCopy`, writing `<case dir>/result/tmp/<stem>_copy_DF_{bus,branch,gen,load}.csv` and `<stem>_copy_network_info.txt`; the base `result/` files are untouched. Requires `interpss_case_copy` (no auto-copy), errors when the copy belongs to another case, and the ACLF card's **Report** button is hidden for copy results. Java + uber JAR rebuilt; 420 checks |
+| 0.8.32 | **`interpss_run_aclf({ onCopy: true })`.** Solves the working copy (`aclfNetCopy`) with the new bridge entry point `runAclfOnCopy`, writing `<case dir>/result/copied/<stem>_copy_DF_{bus,branch,gen,load}.csv` and `<stem>_copy_network_info.txt`; the base `result/` files are untouched. Requires `interpss_case_copy` (no auto-copy), errors when the copy belongs to another case, and the ACLF card's **Report** button is hidden for copy results. Java + uber JAR rebuilt; 420 checks |
 | 0.8.33 | **`interpss_run_gvy({ onCopy: true })`.** Applies file or inline Groovy to the working copy via the new bridge entry points `runGvyOnCopy` / `runGvySourceOnCopy`; requires an existing `interpss_case_copy` and refuses `reload` (a reload would clear the copy). Edits stay on the copy; the base model/results are untouched. Java + uber JAR rebuilt; 421 checks |
 | 0.8.34 | **Default ACLF runs the base case.** `interpss_run_aclf({ onCopy: false })` (the default) now solves `aclfNetBase` through the new bridge entry point `runAclfOnBase`; a working copy is cleared after the solve so later reads see the solved base. `onCopy: true` keeps the copy path. Java + uber JAR rebuilt; 422 checks |
 | 0.8.35 | **Base ACLF keeps the working copy.** `runAclfOnBase` no longer clears `aclfNetCopy`; a base run and a later `onCopy` run can coexist. Later reads still prefer the copy. Java + uber JAR rebuilt; 422 checks |
 | 0.8.36 | **ACLF tool description correction.** The `interpss_run_aclf` description now states that the default solve is the base case and that a working copy is left untouched (the 0.8.34 text change had not applied). No behaviour change. |
+| 0.8.37 | **Diagram tab result-source dropdown.** A `Basecase` / `Copy` select beside the zoom control chooses which result set the drawing annotates: `result/` or the working copy's `result/copied/<stem>_copy_*`. `checkResult` gained an `onCopy` mode, and the `readCsv` / `busConnections` path allow-lists accept `result/copied/`. Switching clears the old flags/tooltips before the new listing lands; absent copy results simply leave the drawing unannotated. 423 checks |
+| 0.8.38 | **Diagram `Copy` is disabled without `result/copied`.** `checkResult` reports `copyDirExists` (a stat of `<case>/result/copied`), the dropdown disables the Copy option while it is absent, and a selected Copy falls back to Basecase if the folder disappears. 424 checks |
+| 0.8.39 | **Diagram source label.** The result-source entry reads **CopiedCase** instead of Copy; behaviour is unchanged. 424 checks |
+| 0.8.40 | **Copy results move to `result/copied`.** `interpss_run_aclf({ onCopy: true })` and the Diagram tab now use `<case>/result/copied/<stem>_copy_*` instead of `result/tmp`; the path allow-lists and `copyDirExists` follow. Existing `result/tmp` folders must be renamed (the workspace Ieee14Bus folder was). Java + uber JAR rebuilt; 424 checks |
+| 0.8.41 | **Fix: `checkResult` still read `result/tmp`.** The copy branch of the result-dir expression kept the old name, so the Diagram tab's CopiedCase source found no tables and tooltips said “no result data”. It now uses `result/copied`. 425 checks |
 
 ## Troubleshooting
 

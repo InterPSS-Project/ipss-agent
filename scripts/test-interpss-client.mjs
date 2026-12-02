@@ -592,10 +592,10 @@ check('the embedded JVM logs into the workspace wspace/logs',
   && rd(LIB_HOST).indexOf('bridge.networkInfo(root)') >= 0
   && bridgeBootAt >= 0 && bridgeClasspathAt >= 0 && bridgeBootAt < bridgeClasspathAt
   && rd(LIB_HOST).indexOf("mkdirSync(dirname(parentSource), { recursive: true })") >= 0);
-check('the ACLF tool can solve the working copy into result/tmp',
+check('the ACLF tool can solve the working copy into result/copied',
   rd(LIB_HOST).indexOf("onCopy: {") >= 0
   && rd(LIB_HOST).indexOf("bridge.runAclfOnCopy(target.format, absCase, absCfg, absCopyResults, copyStem)") >= 0
-  && rd(LIB_HOST).indexOf("parent + '/result/tmp'") >= 0
+  && rd(LIB_HOST).indexOf("parent + '/result/copied'") >= 0
   && rd(LIB_HOST).indexOf("stem + '_copy'") >= 0
   && rd(LIB_HOST).indexOf('async runAclfOnCopy(format, absCase, absCfg, absResults, stem)') >= 0
   && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'))
@@ -620,6 +620,21 @@ check('the default ACLF run solves the base case and keeps the copy',
        .indexOf('repo.clearAclfNetCopy()') < 0
   && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'model', 'SimuModelRepository.java'))
        .indexOf('public void clearAclfNetCopy()') < 0);
+check('the Diagram tab can read the working copy result set',
+  rd(LIB_HOST).indexOf("const resultRel = parent + '/result' + (onCopy ? '/copied' : '')") >= 0
+  && rd(LIB_HOST).indexOf("resultStem + '_DF_bus.csv'") >= 0
+  && rd(LIB_HOST).indexOf('(?:copied\\/)?') >= 0
+  && rd(LIB_CLIENT).indexOf("onCopy: resultSource === 'copy'") >= 0
+  && rd(LIB_CLIENT).indexOf("'Basecase'") >= 0
+  && rd(LIB_CLIENT).indexOf("'CopiedCase'") >= 0);
+check('the Diagram copy result dir uses result/copied',
+  rd(LIB_HOST).indexOf("(onCopy ? '/copied' : '')") >= 0);
+check('the Diagram Copy source is disabled without result/copied',
+  rd(LIB_HOST).indexOf('copyDirExists = (await fs.stat(dirTarget)) !== undefined') >= 0
+  && rd(LIB_HOST).indexOf('copyDirExists: copyDirExists') >= 0
+  && rd(LIB_CLIENT).indexOf('disabled: !copyDirAvailable') >= 0
+  && rd(LIB_CLIENT).indexOf('setCopyDirAvailable(res.copyDirExists === true)') >= 0
+  && rd(LIB_CLIENT).indexOf("if (res.copyDirExists !== true && resultSource === 'copy') setResultSource('base')") >= 0);
 check('the bridge is shared across plugin module reloads (one JVM per process)',
   rd(LIB_HOST).indexOf("Symbol.for('@deepseek-ai/dsh-interpss/bridge')") >= 0
   && rd(LIB_HOST).indexOf('const adopted = globalThis[BRIDGE_STATE]') >= 0

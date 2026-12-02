@@ -113,7 +113,7 @@ public final class IpssAgentBridge {
     /**
      * Run ACLF on the working copy created by {@link #copyCase()}. The caller
      * chooses the results directory and stem (the chat tool passes
-     * {@code .../result/tmp} and a {@code <stem>_copy} stem), so a copy run never
+     * {@code .../result/copied} and a {@code <stem>_copy} stem), so a copy run never
      * touches the base-case result files. The loaded base and {@link #loadedInput}
      * are left unchanged; only the copy is solved.
      */

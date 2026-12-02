@@ -1711,7 +1711,17 @@ class InterpssService extends TypertRemoteService {
     const slash = casePath.lastIndexOf('/')
     const parent = slash >= 0 ? casePath.slice(0, slash) : ''
     const stem = caseStem(casePath.slice(slash + 1))
-    const infoRel = parent + '/result/' + stem + '_network_info.txt'
+    const onCopy = input && input.onCopy === true
+    const resultRel = parent + '/result' + (onCopy ? '/copied' : '')
+    const resultStem = onCopy ? stem + '_copy' : stem
+    const infoRel = resultRel + '/' + resultStem + '_network_info.txt'
+    let copyDirExists = false
+    try {
+      const dirTarget = await fs.resolve(wspace + '/' + parent + '/result/copied')
+      copyDirExists = (await fs.stat(dirTarget)) !== undefined
+    } catch (e) {
+      copyDirExists = false
+    }
     try {
       const target = await fs.resolve(wspace + '/' + infoRel)
       const text = await fs.readText(target)
@@ -1721,8 +1731,15 @@ class InterpssService extends TypertRemoteService {
         exists: true,
         converged: converged,
         networkInfo: text,
-        resultDir: parent + '/result',
-        files: [
+        resultDir: resultRel,
+        copyDirExists: copyDirExists,
+        files: onCopy ? [
+          resultStem + '_DF_bus.csv',
+          resultStem + '_DF_branch.csv',
+          resultStem + '_DF_gen.csv',
+          resultStem + '_DF_load.csv',
+          resultStem + '_network_info.txt',
+        ] : [
           stem + '_DF_bus.csv',
           stem + '_DF_branch.csv',
           stem + '_DF_gen.csv',
@@ -1746,7 +1763,7 @@ class InterpssService extends TypertRemoteService {
         ],
       }
     } catch (e) {
-      return { ok: true, exists: false, converged: false, networkInfo: null }
+      return { ok: true, exists: false, converged: false, networkInfo: null, copyDirExists: copyDirExists }
     }
   }
 
@@ -2054,7 +2071,7 @@ class InterpssService extends TypertRemoteService {
     // the OptAdj pair was missing here in 0.7.6, so the Diagram tab's reads came back
     // `Invalid result path`, the loading map stayed null and both OptAdj tooltip lines were silently
     // empty (0.7.7). Guard §11 runs this very pattern against the names the client looks up.
-    if (!/^data\/[A-Za-z0-9_.\/-]+\/result\/[A-Za-z0-9_.-]+_DF_(bus|branch|gen|load|contingency|optadj_branch|optadj_N1_branch|optadj_gen|optadj_N1_gen)\.csv$/.test(path)) {
+    if (!/^data\/[A-Za-z0-9_.\/-]+\/result\/(?:copied\/)?[A-Za-z0-9_.-]+_DF_(bus|branch|gen|load|contingency|optadj_branch|optadj_N1_branch|optadj_gen|optadj_N1_gen)\.csv$/.test(path)) {
       return { ok: false, error: 'Invalid result path: ' + path }
     }
     const start = (input && typeof input.start === 'number' && input.start > 0) ? Math.floor(input.start) : 0
@@ -2101,7 +2118,7 @@ class InterpssService extends TypertRemoteService {
         const busId = input && typeof input.busId === 'string' ? input.busId : ''
         const path = input && typeof input.path === 'string' ? input.path : ''
         if (busId === '') return { ok: false, error: 'missing bus id' }
-        if (!/^data\/[A-Za-z0-9_.\/-]+\/result\/[A-Za-z0-9_.-]+_DF_branch\.csv$/.test(path)) {
+        if (!/^data\/[A-Za-z0-9_.\/-]+\/result\/(?:copied\/)?[A-Za-z0-9_.-]+_DF_branch\.csv$/.test(path)) {
           return { ok: false, error: 'Invalid branch path: ' + path }
         }
         const root = this.resolveWorkspaceRoot(input && input.sessionId)
@@ -3292,7 +3309,7 @@ function runAclfTool(ctx) {
       'the case the bridge already holds. Solver options come from the case folder config/aclf_run.json when ' +
       'present, otherwise config/aclf_run.json. Large cases can take minutes. Set `onCopy: true` to solve the ' +
       'working copy (aclfNetCopy) instead: requires interpss_case_copy, writes <stem>_copy_DF_*.csv and ' +
-      '<stem>_copy_network_info.txt under <case dir>/result/tmp, and leaves result/ untouched.',
+      '<stem>_copy_network_info.txt under <case dir>/result/copied, and leaves result/ untouched.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -3311,7 +3328,7 @@ function runAclfTool(ctx) {
           description:
             'Run the AC load flow on the working copy created by interpss_case_copy. The copy must exist ' +
             'for this case. Writes <stem>_copy_DF_bus/branch/gen/load.csv and <stem>_copy_network_info.txt ' +
-            'under <case dir>/result/tmp; the normal result/ files are not touched. Default false.',
+            'under <case dir>/result/copied; the normal result/ files are not touched. Default false.',
         },
       },
     },
@@ -3398,7 +3415,7 @@ function runAclfTool(ctx) {
             return fail('the working copy is for ' + loaded + '; load this case and call interpss_case_copy first', source)
           }
           const copyStem = stem + '_copy'
-          const absCopyResults = root + '/wspace/' + parent + '/result/tmp'
+          const absCopyResults = root + '/wspace/' + parent + '/result/copied'
           const rawCopy = await bridge.runAclfOnCopy(target.format, absCase, absCfg, absCopyResults, copyStem)
           const parsedCopy = JSON.parse(rawCopy)
           if (!parsedCopy || parsedCopy.ok !== true) {
@@ -3412,7 +3429,7 @@ function runAclfTool(ctx) {
             format: target.format,
             onCopy: true,
             converged: parsedCopy.converged === true,
-            resultDir: parent + '/result/tmp',
+            resultDir: parent + '/result/copied',
             files: [
               copyStem + '_DF_bus.csv',
               copyStem + '_DF_branch.csv',

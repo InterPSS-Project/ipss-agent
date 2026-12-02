@@ -144,6 +144,7 @@ module.exports = {
     let reportSeq = 0
     let diagramSeq = 0
     let diagramLoadSeq = 0
+    let resultSeq = 0
     // The diagram the Diagram tab last opened. Kept beside `lastSelection` because it has
     // to outlive the view: switching to another conversation view unmounts this one, and
     // coming back should land on the same diagram rather than the folder's first.
@@ -4013,6 +4014,12 @@ module.exports = {
       const [loading, setLoading] = React.useState(false)
       const [error, setError] = React.useState(null)
       const [resultDir, setResultDir] = React.useState(null)
+      // Which result set the drawing annotates: the case's own `result/` (base case) or the
+      // working copy's `result/copied/<stem>_copy_*` tables. Independent of what is open.
+      const [resultSource, setResultSource] = React.useState('base')
+      // Whether `<case>/result/copied` exists at all: without it the Copy entry is disabled
+      // rather than silently selecting an empty result set.
+      const [copyDirAvailable, setCopyDirAvailable] = React.useState(false)
       const [branchFile, setBranchFile] = React.useState(null)
       const [busFile, setBusFile] = React.useState(null)
       // Which buses the renderer paints red: a lowercase `busN` -> true lookup built from the bus
@@ -4112,6 +4119,7 @@ module.exports = {
         setFiles(null)
         setFilesError(null)
         setResultDir(null)
+        setResultSource('base')
         setBranchFile(null)
         setBusFile(null)
         setConFile(null)
@@ -4154,29 +4162,52 @@ module.exports = {
             setFilesError(String(err && err.message ? err.message : err))
           },
         )
-        callRemote('checkResult', { input: caseInput, sessionId }).then(
+        return undefined
+      }, [caseInput])
+
+      // The result tables the drawing paints, from the case's own `result/` or the working
+      // copy's `result/copied/` set. Switching the source clears the old tables first, so no
+      // flag or tooltip describes the other model while the new listing is in flight.
+      React.useEffect(() => {
+        const seq = ++resultSeq
+        setResultDir(null)
+        setBranchFile(null)
+        setBusFile(null)
+        setConFile(null)
+        setOptAdjFile(null)
+        setOptAdjN1File(null)
+        setBusAlerts(null)
+        setBranchLoads(null)
+        setConLoads(null)
+        setOptAdjLoads(null)
+        setOptAdjN1Loads(null)
+        setTip(null)
+        setCopyDirAvailable(false)
+        if (typeof caseInput !== 'string' || caseInput === '') return undefined
+        callRemote('checkResult', { input: caseInput, sessionId, onCopy: resultSource === 'copy' }).then(
           (res) => {
-            if (seq !== diagramSeq) return
-            if (res === null || res === undefined || res.ok !== true || res.exists !== true) return
+            if (seq !== resultSeq) return
+            if (res === null || res === undefined || res.ok !== true) return
+            setCopyDirAvailable(res.copyDirExists === true)
+            if (res.copyDirExists !== true && resultSource === 'copy') setResultSource('base')
+            if (res.exists !== true) return
             setResultDir(typeof res.resultDir === 'string' ? res.resultDir : null)
-            const branch = (res.files || []).find((f) => String(f).indexOf('_DF_branch.csv') !== -1)
+            const files = res.files || []
+            const branch = files.find((f) => String(f).indexOf('_DF_branch.csv') !== -1)
             setBranchFile(branch === undefined ? null : branch)
-            const bus = (res.files || []).find((f) => String(f).indexOf('_DF_bus.csv') !== -1)
+            const bus = files.find((f) => String(f).indexOf('_DF_bus.csv') !== -1)
             setBusFile(bus === undefined ? null : bus)
-            const con = (res.files || []).find((f) => String(f).indexOf('_DF_contingency.csv') !== -1)
+            const con = files.find((f) => String(f).indexOf('_DF_contingency.csv') !== -1)
             setConFile(con === undefined ? null : con)
-            // The two OptAdj tables keep their own modes apart in their names (0.7.5), so each is
-            // found by its own full suffix -- neither is a substring of the other, nor of
-            // `_DF_branch.csv`.
-            const opt = (res.files || []).find((f) => String(f).indexOf('_DF_optadj_branch.csv') !== -1)
+            const opt = files.find((f) => String(f).indexOf('_DF_optadj_branch.csv') !== -1)
             setOptAdjFile(opt === undefined ? null : opt)
-            const optN1 = (res.files || []).find((f) => String(f).indexOf('_DF_optadj_N1_branch.csv') !== -1)
+            const optN1 = files.find((f) => String(f).indexOf('_DF_optadj_N1_branch.csv') !== -1)
             setOptAdjN1File(optN1 === undefined ? null : optN1)
           },
           () => {},
         )
         return undefined
-      }, [caseInput])
+      }, [caseInput, resultSource])
 
       // The tooltips quote `<case>/result/<stem>_DF_branch.csv`; index it by bus pair once
       // per result. Read in pages, and the LINES are split here because `readCsv` hands back
@@ -5130,6 +5161,19 @@ module.exports = {
             })()
             : null,
           path !== '' && scene !== null ? React.createElement('button', { onClick: () => stepZoom(1.25), title: 'Zoom in', style: { ...btn, padding: '4px 10px' } }, '+') : null,
+          path !== '' && scene !== null
+            ? React.createElement('select', {
+              value: resultSource,
+              onChange: (e) => setResultSource(e.target.value),
+              title: 'Result source: base case or working copy',
+              'aria-label': 'Result source',
+              style: { ...selectStyle, height: '28px', minWidth: '96px', maxWidth: '120px', padding: '0 4px', textAlign: 'center', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
+            }, [
+              React.createElement('option', { key: 'base', value: 'base' }, 'Basecase'),
+              React.createElement('option', { key: 'copy', value: 'copy', disabled: !copyDirAvailable }, 'CopiedCase'),
+            ])
+            : null,
+
           // Search and filter (0.6.23): two icon buttons after the zoom controls. Each opens a
           // dialog whose OK applies and whose Cancel throws the draft away. The filter button stays
           // lit while a filter is applied, and the status text clears both (a span, not a button --

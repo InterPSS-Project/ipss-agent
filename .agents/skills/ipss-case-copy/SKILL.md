@@ -70,7 +70,7 @@ Anything else fails with `unrecognized case selector …` before the bridge is t
   `onCopy: true` to solve the copy.
 - To solve the copy without touching the base result files, use
   `interpss_run_aclf({ onCopy: true })`: it writes
-  `<case dir>/result/tmp/<stem>_copy_DF_*.csv` and `<stem>_copy_network_info.txt`, while the
+  `<case dir>/result/copied/<stem>_copy_DF_*.csv` and `<stem>_copy_network_info.txt`, while the
   base `result/` set stays as it was.
 - To edit the copy with Groovy, use `interpss_run_gvy({ script: '…', onCopy: true })`; the
   script's changes stay on the copy and the base model is untouched. `reload` cannot be
