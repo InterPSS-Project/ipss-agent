@@ -12,6 +12,66 @@ The packaged workflow for agents is the **`$ipss-case-aclf-adjust`** skill
 (`.agents/skills/ipss-case-aclf-adjust/SKILL.md`), which walks the same measure → size → apply →
 confirm sequence with the tool calls; this note is the engineering behind it.
 
+**The what-if runs on the bridge's working copy, not the base case.** After loading the case,
+`interpss_case_copy()` deep-copies `aclfNetBase` into `aclfNetCopy`; every measurement, edit and
+confirming solve then targets that copy (`onCopy: true`), so the stored case and its `result/` set
+stay untouched. The copy's ACLF results land in `result/copied/<stem>_copy_*`.
+
+| Step | Call |
+| --- | --- |
+| Start the scratch model | `interpss_case_load(...)` then `interpss_case_copy()` |
+| Measure / edit the copy | `interpss_run_gvy({ script: '…', onCopy: true })` |
+| Confirm on the copy | `interpss_run_aclf({ onCopy: true })` → `result/copied` |
+| Reset between independent probes | `interpss_case_copy()` again (refreshes from the pristine base) |
+
+`reload: true` cannot be combined with `onCopy` — a reload replaces the base and discards the copy.
+Use `interpss_case_copy()` (refresh) as the reset, and never write the scenario into the case file
+until the Q values are final.
+
+**Scripts are fixtures, not installation files.** A case folder's `scripts/` directory can be empty
+or get rebuilt; create only the setter you need and do **not** restore historical variants. When no
+file is wanted, pass the same few lines as inline source — still with `onCopy: true`:
+
+```groovy
+bus = aclfnet.getBus('Bus14');
+bus.getContributeLoad('Bus14-L1').loadCP = new Complex(0.149, 0.441)
+```
+
+The setter always edits `aclfNetCopy`; never apply it to the base model.
+
+### Without scripts: sensitivity-only sizing
+
+If `scripts/` is empty, do not create fixtures. Measure B″ inline on the solved copy, apply the
+first-cut Q on a fresh copy, then refine with AC secants:
+
+```text
+interpss_case_load({ case: '…' }); interpss_case_copy(); interpss_run_aclf({ onCopy: true })
+interpss_run_gvy({ onCopy: true, script: "b=aclfnet.getBus('Bus14'); l=b.getContributeLoad('Bus14-L1'); v0=b.voltageMag; q0=l.loadCP.imaginary; d=senAlgo.calBusSensitivity(SenAnalysisType.QVOLTAGE,'Bus14','Bus14'); return (q0-(0.905-v0)/d)*100" })
+```
+
+Apply the returned Q with the same inline pattern on a fresh copy (`interpss_case_copy()`), solve
+with `{ onCopy: true }`, and read `result/copied/<stem>_copy_DF_bus.csv`. One AC secant is usually
+enough:
+
+```text
+dQ = (V_target − V1) / ((V1 − V0) / (Q1 − Q0))       [MVAr, same units]
+Q2 = Q1 + dQ
+```
+
+On this case the B″ first cut was **42.413 MVAr** (V0 = 0.871340, dV/dQ = 0.44368). Solving it
+gave **V = 0.913456** — outside the band, because B″ understates the AC stiffness. Two AC secants
+landed on **Q = 44.1043 MVAr, V = 0.904989 pu**:
+
+| Q (MVAr) | V(Bus14) pu | How |
+| --- | --- | --- |
+| 50.000 | 0.871340 | base |
+| 42.413 | 0.913456 | B″ first cut — above 0.91, so not usable alone |
+| 43.937 | 0.905838 | AC secant #1 |
+| **44.104** | **0.904989** | AC secant #2 — applied |
+
+A B″ midpoint is therefore a starting point, not a result: always confirm it with at least one AC
+solve and take a secant step when it lands outside the band.
+
 
 |                | **Single load**                                                        | **Multiple loads**                                                                      |
 | -------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -68,27 +128,34 @@ and pick a starting step; size the final Q from AC finite differences or secants
 
 ### Workflow (any case)
 
-1. **Solve** the base case (or find a solvable anchor if the stored case does not converge).
-2. **Measure** `dV/dQ` — B″ for a first cut; AC finite difference for the operating point.
+1. **Load and copy** the case (`interpss_case_copy()`), then **solve the copy** (or find a
+  solvable anchor if the stored case does not converge). The base stays untouched.
+2. **Measure** `dV/dQ` on the copy — B″ for a first cut; AC finite difference for the operating
+  point.
 3. **Size** the load-Q change for a voltage **band** (not a single point), using the midpoint for
   one bus, or a band-inset corner when maximising load under a multi-bus constraint.
-4. **Apply** the edit through the contribute load (`bus.getContributeLoad(loadId).loadCP`), not
-  the aggregate `bus.loadP` / `bus.loadQ`, on contribute gen/load models.
-5. **Confirm** with a fresh ACLF (`reload: true` before each solve so control adjustments do not
-  drift the held model away from a fresh-parse solution).
+4. **Apply** the edit to the copy through the contribute load
+  (`bus.getContributeLoad(loadId).loadCP`, `onCopy: true`), not the aggregate `bus.loadP` /
+  `bus.loadQ`, on contribute gen/load models.
+5. **Confirm** with a fresh ACLF on the copy (`{ onCopy: true }`); between independent probes,
+  refresh the copy (`interpss_case_copy()`) so control adjustments do not drift it away from a
+  fresh-parse solution.
 6. **Re-measure** before the next step when the operating point has moved or generators have
   hit Q limits — do not extrapolate a single linear value across a large voltage swing.
 
-
-
 ### Caveats (general)
 
-- Always reparse (`reload: true`) per solve when comparing voltages across Q values.
+- Refresh the working copy (`interpss_case_copy()`) per independent solve when comparing voltages
+  across Q values; `reload: true` cannot be combined with `onCopy` and would discard the copy.
 - Treat B″ as a first cut; final size from AC secants or a re-measured Jacobian.
 - A voltage target is a band, not a point — asking for exactly the edge often lands just outside.
-- ACLF overwrites `result/*_DF_*.csv` and `_network_info.txt` in the case folder each run.
-- Script edits live in the bridge-held model unless written back to the case file.
+- Copy ACLF writes `result/copied/<stem>_copy_*`; the base `result/*_DF_*.csv` and
+  `_network_info.txt` are untouched.
+- Script edits live on `aclfNetCopy`; refreshing the copy or loading another case discards them.
 - Keep scenario scripts in version control (or a shared `wspace/script/` fixture directory).
+- To inspect the copy's solved voltages/flows in the Diagram tab, pick **CopiedCase**; the base
+  **Basecase** view still reads the untouched `result/` set. Reports generated by the ACLF card are
+  hidden for copy runs for the same reason.
 
 ---
 
@@ -114,11 +181,11 @@ Raise V(Bus14) into **[0.89, 0.90]** pu by reducing Bus14 load Q only.
 | File                                                              | Role                                                              |
 | ----------------------------------------------------------------- | ----------------------------------------------------------------- |
 | `…/Ieee14Bus_LargeLoadQ/scripts/ieee14_dvdq_Bus14.gvy`             | Read-only. `dV(Bus14)/dQ(Bus14)` and the B″-implied load-Q window |
-| `…/Ieee14Bus_LargeLoadQ/scripts/ieee14_dvdq_Bus14_0p90to0p91.gvy`  | Read-only. Same for the shipped **[0.90, 0.91]** band (Example A′) |
-| `…/Ieee14Bus_LargeLoadQ/scripts/ieee14_adjBus14Q_0p90to0p91.gvy`   | Mutating. Sets Bus14 load to 14.9 MW + j44.1 MVAr (shipped)       |
+| `…/Ieee14Bus_LargeLoadQ/scripts/ieee14_dvdq_Bus14_0p90to0p91.gvy`  | Read-only. Same for the **[0.90, 0.91]** band (Example A′); create on demand |
+| `…/Ieee14Bus_LargeLoadQ/scripts/ieee14_adjBus14Q_0p90to0p91.gvy`   | Mutating. Sets Bus14 load to 14.9 MW + j44.1 MVAr; create on demand |
 
-The historical `[0.89, 0.90]` setter (`ieee14_adjBus14Q_0p89to0p90.gvy`) is **not in the checkout**;
-use the `*0p90to0p91*` scripts (Example A′) for the current fixtures.
+The historical `[0.89, 0.90]` setter (`ieee14_adjBus14Q_0p89to0p90.gvy`) is intentionally not
+restored; create only the `*0p90to0p91*` setter (or pass it inline) for the current band.
 
 
 Bare script names resolve to the case folder's `scripts/` directory under `interpss_run_gvy`.
@@ -143,7 +210,8 @@ bus recovers toward 0.90. The B″ window is therefore too optimistic (AC window
 
 ### Size from AC secants
 
-Each row uses a fresh reparse (`reload: true`) then ACLF; steps after the probe use
+Each row starts from a fresh working copy (`interpss_case_copy()`), applies the probe with
+`onCopy: true`, and confirms with `{ onCopy: true }`; steps after the probe use
 `(V2−V1)/(Q2−Q1)` rather than B″.
 
 
@@ -178,10 +246,20 @@ Converged; lowest voltages: Bus14 **0.895243**, Bus13 0.979, Bus10 0.988. No bus
 
 ```text
 interpss_case_load({ case: 'wspace/data/ieee/Ieee14Bus_LargeLoadQ/ieee14.ieee' })
-interpss_run_aclf({ case: '…' })
-interpss_run_gvy({ case: '…', script: 'ieee14_dvdq_Bus14_0p90to0p91.gvy' })
-interpss_run_gvy({ case: '…', script: 'ieee14_adjBus14Q_0p90to0p91.gvy', reload: true })
-interpss_run_aclf({ case: '…' })
+interpss_case_copy()
+interpss_run_aclf({ onCopy: true })                                   # solve the copy
+interpss_run_gvy({ script: 'ieee14_dvdq_Bus14_0p90to0p91.gvy', onCopy: true })  # create if absent
+interpss_case_copy()                                                  # fresh copy for the setter
+interpss_run_gvy({ script: 'ieee14_adjBus14Q_0p90to0p91.gvy', onCopy: true })   # create if absent
+interpss_run_aclf({ onCopy: true })                                   # confirm on the copy
+```
+
+If `scripts/` is empty, create only the setter (or pass its lines as the inline `script`); do not
+restore the other historical scripts. With no setter file:
+
+```text
+interpss_run_gvy({ onCopy: true,
+  script: "b = aclfnet.getBus('Bus14'); b.getContributeLoad('Bus14-L1').loadCP = new Complex(0.149, 0.441)" })
 ```
 
 There is no CLI path for these scripts: `IpssCmd` has no `gvy` subcommand, and a CLI `aclf`
@@ -262,6 +340,10 @@ Example A — yet still 1.5 MVAr optimistic at the 0.90 edge.
 The AC window is **43.11 … 45.08 MVAr** (0.507 pu/pu near 0.90), so 44.1 MVAr keeps ~0.005 pu of
 margin on each edge. No other bus moves below 0.90 (next lowest Bus13 = 0.9854 pu).
 
+Re-measured with the sensitivity-only procedure (no scripts): the B″ midpoint **42.413 MVAr** solved
+to **0.913456 pu** — above the band — and AC secants gave 43.937 → 0.905838, then **44.104 →
+0.904989**. B″ alone is not a safe target even here; see “Without scripts” above.
+
 ```groovy
 busId  = "Bus14";
 loadId = "Bus14-L1";
@@ -292,13 +374,13 @@ terms, so each bus's Q moves the other's voltage almost as much as its own.
 | File                                                              | Role                                                                                                                                        |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `…/Ieee14Bus_LargeLoadQ2/scripts/ieee14_qv_adjust.gvy`             | The adjuster. Walks Q13/Q14 from a solvable anchor to the largest load Q that keeps both buses inside the band                                |
-| `…/Ieee14Bus_LargeLoadQ2/scripts/ieee14_qv_adjust_0p90to0p91.gvy`  | The same adjuster for the [0.90, 0.91] band, targeting the midpoint (Example B′)                                                             |
-| `…/Ieee14Bus_LargeLoadQ2/scripts/ieee14_adjBus1314Q_0p90to0p91.gvy` | Mutating. Sets Bus13 to 13.5 MW + j47.33 MVAr and Bus14 to 14.9 MW + j17.51 MVAr — the pair Example B′ found, applied in one shot            |
+| `…/Ieee14Bus_LargeLoadQ2/scripts/ieee14_qv_adjust_0p90to0p91.gvy`  | The same adjuster for the [0.90, 0.91] band, targeting the midpoint (Example B′); create on demand                                          |
+| `…/Ieee14Bus_LargeLoadQ2/scripts/ieee14_adjBus1314Q_0p90to0p91.gvy` | Mutating. Sets Bus13 to 13.5 MW + j47.33 MVAr and Bus14 to 14.9 MW + j17.51 MVAr — the pair Example B′ found; create on demand            |
 
 The `[0.89, 0.90]` companions this table used to name (`ieee14_dvdq_matrix.gvy`,
-`ieee14_adjBus1314Q_0p89to0p90.gvy`) are **not in the checkout** — they were never committed, and
-case-folder `scripts/` folders do get rebuilt (the skill's durability caveat). The adjuster above is
-the derivation; re-running it reproduces the 45.5053 / 21.3202 MVAr pair.
+`ieee14_adjBus1314Q_0p89to0p90.gvy`) are intentionally not restored; case-folder `scripts/`
+directories are fixtures and do get rebuilt. Create only the setter for the band you need. The
+adjuster is the derivation; re-running it reproduces the 45.5053 / 21.3202 MVAr pair.
 
 Bare script names resolve to the case folder's `scripts/` directory under `interpss_run_gvy`. The
 adjuster is the **derivation** of the two Q values; the setter is the **fixture** that applies them.
@@ -381,26 +463,37 @@ alone, which is why the reference matrix and the AC Jacobian diverge so far.
 
 ```text
 interpss_case_load({ case: 'wspace/data/ieee/Ieee14Bus_LargeLoadQ2/ieee14.ieee' })
-interpss_run_gvy({ script: 'ieee14_qv_adjust_0p90to0p91.gvy', reload: true })   # derives Q13/Q14 (8 passes)
-interpss_run_gvy({ script: 'ieee14_adjBus1314Q_0p90to0p91.gvy', reload: true }) # applies the values
-interpss_run_aclf()                                                            # confirm V13 / V14
+interpss_case_copy()
+interpss_run_gvy({ script: 'ieee14_qv_adjust_0p90to0p91.gvy', onCopy: true })   # adjusts + solves the copy; create if absent
+interpss_case_copy()                                                           # fresh copy for the setter
+interpss_run_gvy({ script: 'ieee14_adjBus1314Q_0p90to0p91.gvy', onCopy: true }) # create if absent
+interpss_run_aclf({ onCopy: true })                                            # confirm V13 / V14
+```
+
+With no setter file, pass the two edits inline:
+
+```text
+interpss_run_gvy({ onCopy: true,
+  script: "aclfnet.getBus('Bus13').getContributeLoad('Bus13-L1').loadCP = new Complex(0.135, 0.4733); aclfnet.getBus('Bus14').getContributeLoad('Bus14-L1').loadCP = new Complex(0.149, 0.1751)" })
 ```
 
 No ACLF is needed before the first step: the stored case does not converge, and the adjuster anchors
-itself. Once the two Q values are known, the setter reproduces the state on its own — run it with
-`reload: true` so it starts from the stored case. Prefer the shipped **[0.90, 0.91]** pair
-(Example B′); `ieee14_qv_adjust.gvy` is the older band adjuster kept for reference.
+itself. Once the two Q values are known, the setter reproduces the state on its own — refresh the
+working copy (`interpss_case_copy()`) and run it with `onCopy: true` so it starts from the stored
+case. Prefer the shipped **[0.90, 0.91]** pair (Example B′); `ieee14_qv_adjust.gvy` is the older band
+adjuster kept for reference.
 
 **Lessons from this example:** solve the pair together; re-measure every pass; start from a
 solvable anchor; mind the injection vs load convention (`J = −M`).
 
-### Caveat — apply the values on a fresh parse
+### Caveat — apply the values on a fresh working copy
 
-A diverged ACLF leaves the held model degraded: the generators stay switched to `GenPQ` at constant
-Q, and a script that only edits loads cannot put them back to PV. The same Q values applied on such a
-model do **not** reproduce these voltages — that state is roughly 4× stiffer (anchor `J` self term
-−0.340 against −0.086 pu/pu) and reached the band with only Q13 = 33.9 / Q14 = 16.6 MVAr. Apply the
-setter on a fresh parse (`reload: true`), which is also what makes the result reproducible.
+A diverged ACLF leaves the model it ran on degraded: the generators stay switched to `GenPQ` at
+constant Q, and a script that only edits loads cannot put them back to PV. The same Q values applied
+on such a model do **not** reproduce these voltages — that state is roughly 4× stiffer (anchor `J`
+self term −0.340 against −0.086 pu/pu) and reached the band with only Q13 = 33.9 / Q14 = 16.6 MVAr.
+Apply the setter on a fresh working copy (`interpss_case_copy()`), which is also what makes the
+result reproducible; the pristine base is never left degraded.
 
 ---
 
@@ -411,9 +504,9 @@ setter on a fresh parse (`reload: true`), which is also what makes the result re
 - `docs/user_guide/loadflow-adjustment-user-guide.md` — practical how-to for DSH Chat
 - `docs/groovy-script-adapter-architecture.md` — `aclfnet` / `senAlgo` binding and sensitivity semantics
 - `docs/interpss-tools.md` — `interpss_run_gvy` / `interpss_run_aclf` contracts
-- Example A′ (shipped): `Ieee14Bus_LargeLoadQ/scripts/ieee14_dvdq_Bus14_0p90to0p91.gvy`,
+- Example A′ (scripts created on demand): `Ieee14Bus_LargeLoadQ/scripts/ieee14_dvdq_Bus14_0p90to0p91.gvy`,
   `ieee14_adjBus14Q_0p90to0p91.gvy`
-- Example B′ (shipped): `Ieee14Bus_LargeLoadQ2/scripts/ieee14_qv_adjust_0p90to0p91.gvy`,
+- Example B′ (scripts created on demand): `Ieee14Bus_LargeLoadQ2/scripts/ieee14_qv_adjust_0p90to0p91.gvy`,
   `ieee14_adjBus1314Q_0p90to0p91.gvy`
 - Skills: `ipss-case-aclf-adjust` (the packaged workflow), `ipss-case-script`, `ipss-case-aclf`
 - Release: [Release-V0.7.0.md](release_note/Release-V0.7.0.md) (Diagram line); load-Q fixtures
