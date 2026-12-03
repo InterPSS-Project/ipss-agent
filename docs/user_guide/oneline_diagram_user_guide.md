@@ -304,6 +304,6 @@ Then open the **Diagram** tab (or click the draw.io button to edit in the deskto
 - [Release-V0.8.24.md](../release_note/Release-V0.8.24.md) — Workspace menu, `wspace/logs/`, JVM opts (trail since 0.8.12); earlier in [Release-V0.8.12.md](../release_note/Release-V0.8.12.md) / [Release-V0.8.0.md](../release_note/Release-V0.8.0.md)
 - [gen_opt_adjustment.md](../gen_opt_adjustment.md) — OptAdj method; branch CSVs the Diagram tab quotes
 - [batch_chat_user_guide.md](batch_chat_user_guide.md) — batch `/ipss-sim` style runs
-- Skills: `$ipss-case-diagram` (generate), `$ipss-drawio-adjust` (hand layout), `$ipss-case-aclf` (result CSVs), `$ipss-case-optadj`, `$ipss-case-load`
+- Skills: `$ipss-case-diagram` (generate), `$ipss-drawio-adjust` (hand layout), `$ipss-case-aclf` (result CSVs), `$ipss-adj-optGenP`, `$ipss-case-load`
 - Template: `wspace/template/oneline-diagram.drawio`
 - Generator: `src/main/py/diagram/gen_oneline_diagram.py`

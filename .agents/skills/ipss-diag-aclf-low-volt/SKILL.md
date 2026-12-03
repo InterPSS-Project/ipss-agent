@@ -179,7 +179,7 @@ Worked-model of the table, from the IEEE 14-bus case: *converged, 259 MW served,
 buses below 0.94 → two edited reactive loads (+60 MVAr) → 84 MVAr of extra generation, 20 lost as
 I²X → source Bus 14, conduits 6 and 9, victims 10/11/12 → not a transfer problem, not a network
 defect, not near collapse → restore 5.8/5.0 MVAr, or ~20 MVAr at Bus 14 sized by
-`$ipss-case-aclf-adjust`.*
+`$ipss-adj-aclf-loadQ`.*
 
 ## Pitfalls
 
@@ -198,7 +198,7 @@ defect, not near collapse → restore 5.8/5.0 MVAr, or ~20 MVAr at Bus 14 sized 
 ## Related
 
 - `$ipss-case-aclf` — the solve this diagnosis starts from; `$ipss-case-summary` — the ranked read
-- `$ipss-case-aclf-adjust` — measure `dV/dQ`, size the fix, apply and confirm
+- `$ipss-adj-aclf-loadQ` — measure `dV/dQ`, size the fix, apply and confirm
 - `$ipss-diag-aclf-nonverge` — when the same case stops converging instead of running low
 - `docs/diagnosis/aclf_low_voltage_diagnosis_process.md` — the full process with the worked case
 - `docs/diagnosis/working_copy_scenario_approach.md` — the copy/Groovy method for scenario trials

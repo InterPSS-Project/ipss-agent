@@ -134,10 +134,11 @@ with no matching `dsh.profile.bundles` entry is not composed into the app.
 
 ## Slash commands (skills)
 
-The plugin registers **no** slash command. Every `/ipss-case-*` entry in the composer's `/` menu is a
+The plugin registers **no** slash command. Every `/ipss-*` entry in the composer's `/` menu is a
 **skill** this repository ships under `.agents/skills/`: `/ipss-case-load`, `/ipss-case-aclf`,
-`/ipss-case-aclf-adjust`, `/ipss-case-info`, `/ipss-case-ca`, `/ipss-case-script`,
-`/ipss-case-summary`, `/ipss-sim`, `/nerc-report-html`, `/nerc-report-slides`. DSH discovers them;
+`/ipss-adj-aclf-loadQ`, `/ipss-adj-optGenP`, `/ipss-case-info`, `/ipss-case-ca`, `/ipss-case-script`,
+`/ipss-case-summary`, `/ipss-diag-aclf-low-volt`, `/ipss-diag-aclf-nonverge`, `/ipss-sim`,
+`/nerc-report-html`, `/nerc-report-slides`. DSH discovers them;
 `@deepseek-ai/dsh-interpss` has no part in it, so a working InterPSS tab does not imply working
 commands (or the other way round).
 

@@ -8,8 +8,8 @@ solves.
 This note states the method in general form, then illustrates it with the IEEE 14-bus system:
 **Bus14** alone (single load), and **Bus13 + Bus14** together (coupled loads).
 
-The packaged workflow for agents is the **`$ipss-case-aclf-adjust`** skill
-(`.agents/skills/ipss-case-aclf-adjust/SKILL.md`), which walks the same measure → size → apply →
+The packaged workflow for agents is the **`$ipss-adj-aclf-loadQ`** skill
+(`.agents/skills/ipss-adj-aclf-loadQ/SKILL.md`), which walks the same measure → size → apply →
 confirm sequence with the tool calls; this note is the engineering behind it.
 
 **The what-if runs on the bridge's working copy, not the base case.** After loading the case,
@@ -508,7 +508,7 @@ result reproducible; the pristine base is never left degraded.
   `ieee14_adjBus14Q_0p90to0p91.gvy`
 - Example B′ (scripts created on demand): `Ieee14Bus_LargeLoadQ2/scripts/ieee14_qv_adjust_0p90to0p91.gvy`,
   `ieee14_adjBus1314Q_0p90to0p91.gvy`
-- Skills: `ipss-case-aclf-adjust` (the packaged workflow), `ipss-case-script`, `ipss-case-aclf`
+- Skills: `ipss-adj-aclf-loadQ` (the packaged workflow), `ipss-case-script`, `ipss-case-aclf`
 - Release: [Release-V0.7.0.md](release_note/Release-V0.7.0.md) (Diagram line); load-Q fixtures
   refreshed with the 0.6.33 → 0.7.0 workspace updates
 

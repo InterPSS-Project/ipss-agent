@@ -3,9 +3,9 @@
 Two practical adjustment workflows for InterPSS DSH Chat:
 
 1. **Load-Q (voltage)** — raise or lower bus voltages by changing reactive load, using a
-  `dV/dQ` sensitivity approach to size the step and AC load flow to confirm it  (`$ipss-case-aclf-adjust`).
+  `dV/dQ` sensitivity approach to size the step and AC load flow to confirm it  (`$ipss-adj-aclf-loadQ`).
 2. **Gen OptAdj (thermal)** — relieve basecase or N-1 branch overloads by redispatching
-  generator active power via a DC-sensitivity scan and Linear Programming  (`$ipss-case-optadj` / `interpss_case_optadj`).
+  generator active power via a DC-sensitivity scan and Linear Programming  (`$ipss-adj-optGenP` / `interpss_case_optadj`).
 
 Engineering detail: [load-q-adjustment.md](../load-q-adjustment.md) (voltage) and
 [gen_opt_adjustment.md](../gen_opt_adjustment.md) (generator redispatch). Plugin overview:
@@ -92,7 +92,7 @@ Natural-language prompts the agent can map to tools:
 | Load the large-load-Q IEEE14 case | `$ipss-case-load` / `interpss_case_load`         |
 | Run ACLF                          | `$ipss-case-aclf` / `interpss_run_aclf`          |
 | Run the dV/dQ script              | `$ipss-case-script` / `interpss_run_gvy`         |
-| Adjust load Q to a target band    | `$ipss-case-aclf-adjust` (this whole workflow)   |
+| Adjust load Q to a target band    | `$ipss-adj-aclf-loadQ` (this whole workflow)   |
 | Summarize lowest voltages         | `$ipss-case-summary` / `interpss_case_summary`   |
 
 
@@ -132,7 +132,7 @@ Bare script names resolve to the case folder’s `scripts/` directory.
 
 ```text
 /ipss-case-load wspace/data/ieee/Ieee14Bus_LargeLoadQ/ieee14.ieee
-/ipss-case-aclf-adjust adjust Bus14 load Q to raise bus voltage to [0.90, 0.91]
+/ipss-adj-aclf-loadQ adjust Bus14 load Q to raise bus voltage to [0.90, 0.91]
 Show the lowest bus voltages
 ```
 
@@ -208,7 +208,7 @@ values are known, the setter alone reproduces the state.
 
 ```text
 /ipss-case-load wspace/data/ieee/Ieee14Bus_LargeLoadQ2/ieee14.ieee
-/ipss-case-aclf-adjust adjust Bus13 and Bus14 load Q to raise bus voltage to [0.90, 0.91]
+/ipss-adj-aclf-loadQ adjust Bus13 and Bus14 load Q to raise bus voltage to [0.90, 0.91]
 Show the lowest bus voltages
 ```
 
@@ -276,7 +276,7 @@ Save under the case `scripts/` folder and run with `$ipss-case-script` (add `rel
 Relieve **branch thermal overloads** by redispatching generator active power (P). An SSA
 (DC-sensitivity) scan collects branches — or post-contingency pairs — above a *scan* threshold; a Linear Programming approach moves control generators so monitored loadings stay under an *OptAdj* (enforce) threshold; the same monitored set is re-checked.
 
-Packaged as `$ipss-case-optadj` / `interpss_case_optadj`. Method, Java samples, and
+Packaged as `$ipss-adj-optGenP` / `interpss_case_optadj`. Method, Java samples, and
 regression anchors: [gen_opt_adjustment.md](../gen_opt_adjustment.md).
 
 
@@ -362,8 +362,8 @@ Natural-language prompts the agent can map to tools:
 | ------------------------------------------------ | -------------------------------------------------- |
 | Load the IEEE39 case                             | `$ipss-case-load` / `interpss_case_load`           |
 | Apply IEEE39 gen limits and branch ratings       | `$ipss-case-script` / `interpss_run_gvy`           |
-| Relieve basecase overloads by redispatching gens | `$ipss-case-optadj` / `interpss_case_optadj`       |
-| Relieve N-1 overloads by redispatching gens      | `$ipss-case-optadj` with `optAdjType: genAdjCA_N-1` |
+| Relieve basecase overloads by redispatching gens | `$ipss-adj-optGenP` / `interpss_case_optadj`       |
+| Relieve N-1 overloads by redispatching gens      | `$ipss-adj-optGenP` with `optAdjType: genAdjCA_N-1` |
 | Confirm with AC load flow                        | `$ipss-case-aclf` / `interpss_run_aclf`            |
 
 
@@ -413,7 +413,7 @@ Without these, the IEEE-39 demos do not show meaningful overloads (and the Chat 
 
 ```text
 /ipss-case-load wspace/data/ieee/ieee39/ieee39.ieee; apply wspace/data/ieee/ieee39/scripts/ieee39_limit_setup.gvy; Run Loadflow; List overloading branches
-/ipss-case-optadj basecase
+/ipss-adj-optGenP basecase
 ```
 
 Equivalent tool sequence:
@@ -458,7 +458,7 @@ library build; see [gen_opt_adjustment.md](../gen_opt_adjustment.md) for regress
 
 ```text
 /ipss-case-load wspace/data/ieee/ieee39/ieee39.ieee; apply wspace/data/ieee/ieee39/scripts/ieee39_limit_setup.gvy; Run CA N-1; List overloading branches (max 10)
-/ipss-case-optadj CA N-1
+/ipss-adj-optGenP CA N-1
 ```
 
 Equivalent tool sequence:
@@ -547,7 +547,7 @@ Suggested follow-on: `$ipss-case-aclf` or `$ipss-case-ca` on the redispatched he
 - [batch_chat_user_guide.md](batch_chat_user_guide.md) — batch `/ipss-sim` style runs
 - [IpssCmd.md](../../IpssCmd.md) — CLI `optadj` subcommand
 - [Release-V0.8.24.md](../release_note/Release-V0.8.24.md) — current plugin line; OptAdj trail in [Release-V0.7.15.md](../release_note/Release-V0.7.15.md)
-- Skills: `$ipss-case-aclf-adjust` (load-Q), `$ipss-case-optadj` (gen redispatch), `$ipss-case-load`,
+- Skills: `$ipss-adj-aclf-loadQ` (load-Q), `$ipss-adj-optGenP` (gen redispatch), `$ipss-case-load`,
 `$ipss-case-aclf`, `$ipss-case-ca`, `$ipss-case-script`, `$ipss-case-summary`
 - Load-Q Example A scripts: `wspace/data/ieee/Ieee14Bus_LargeLoadQ/scripts/`
 - Load-Q Example B scripts: `wspace/data/ieee/Ieee14Bus_LargeLoadQ2/scripts/`

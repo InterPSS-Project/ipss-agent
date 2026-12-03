@@ -146,7 +146,7 @@ Report, in this order:
 - **the evidence**: mismatch bus, PV-bus status, the binding element;
 - **distance past the limit** (`requested − max`, e.g. ~34 MVAr) and the remedies: correct the data,
   add reactive support at the binding bus, reinforce the path — sized with a re-solve, not by
-  extrapolation (`$ipss-case-aclf-adjust`, `docs/load-q-adjustment.md`);
+  extrapolation (`$ipss-adj-aclf-loadQ`, `docs/load-q-adjustment.md`);
 - **what not to conclude**: a `Converged: true` under relaxation is not evidence the load is served,
   and a negative total generation is not a dispatch.
 
