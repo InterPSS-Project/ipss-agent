@@ -1,5 +1,5 @@
 ---
-name: ipss-adj-aclf-loadQ
+name: ipss-adj-aclf-loadq
 description: Use when asked to adjust bus load Q (reactive load) to bring a bus voltage magnitude into a target band for the current InterPSS simulation case — measuring dV/dQ sensitivity, sizing the change from it, applying it with a Groovy script, and confirming with AC load flow.
 metadata:
   short-description: Adjust load Q to hit a voltage band

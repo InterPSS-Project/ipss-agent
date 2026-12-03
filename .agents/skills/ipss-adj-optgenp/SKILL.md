@@ -1,5 +1,5 @@
 ---
-name: ipss-adj-optGenP
+name: ipss-adj-optgenp
 description: Use when asked to relieve basecase or N-1 branch thermal overloads on the current InterPSS simulation case (or a named IEEE CDF / PSS/E RAW / BPA Dat case) by redispatching generator active power — the generator optimization adjustment (OptAdj) — and to report the gen adjustments and the before/after branch loadings.
 metadata:
   short-description: Redispatch generation to relieve overloads
@@ -283,7 +283,7 @@ Then add prose only when it matters:
 | Summarize the case | `interpss_case_summary` |
 
 Typical order: `$ipss-case-load` → `$ipss-case-script` (limits/ratings, scenario edits) →
-`$ipss-case-ca` (see what overloads) → **`$ipss-adj-optGenP`** → `$ipss-case-aclf` (confirm in AC) →
+`$ipss-case-ca` (see what overloads) → **`$ipss-adj-optgenp`** → `$ipss-case-aclf` (confirm in AC) →
 the NERC report.
 
 ## Caveats

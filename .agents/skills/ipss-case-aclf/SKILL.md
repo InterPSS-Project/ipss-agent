@@ -226,7 +226,7 @@ The run **overwrites** that case's `*_DF_*.csv` and `*_network_info.txt`. Any pr
 
 ## Related
 
-- `$ipss-adj-aclf-loadQ` — when the solve leaves a bus outside its voltage band and load Q is the
+- `$ipss-adj-aclf-loadq` — when the solve leaves a bus outside its voltage band and load Q is the
   control: measure `dV/dQ`, size the change, apply it, then solve again
 - `$ipss-case-load` — load (or switch) the case, and the reload + apply form of that step
 - `$ipss-case-script` — apply a scenario edit before solving

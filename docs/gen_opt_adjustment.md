@@ -372,7 +372,7 @@ named without `SsaResult` in the class name (e.g. `IEEE39_OptBasecase_Sparse_Sam
 - Config: `src/main/java/org/interpss/agent/runner/config/OptAdjRunConfig.java`
 - Runner / bridge / CLI: `src/main/java/org/interpss/agent/runner/OptAdjRunner.java`,
   `IpssAgentBridge.runOptAdjWithConfig`, `IpssCmd optadj`
-- Tool: `interpss_case_optadj` — [interpss-tools.md](interpss-tools.md) and the `$ipss-adj-optGenP` skill
+- Tool: `interpss_case_optadj` — [interpss-tools.md](interpss-tools.md) and the `$ipss-adj-optgenp` skill
 - Diagram tooltips: [oneline_diagram_user_guide.md](user_guide/oneline_diagram_user_guide.md),
   [oneline-diagram-process.md](oneline-diagram-process.md)
 - Case limits script: `wspace/data/ieee/ieee39/scripts/ieee39_limit_setup.gvy`
