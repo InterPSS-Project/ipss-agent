@@ -635,6 +635,16 @@ check('the Diagram Copy source is disabled without this case\'s copy results',
   && rd(LIB_CLIENT).indexOf('disabled: !copyDirAvailable') >= 0
   && rd(LIB_CLIENT).indexOf('setCopyDirAvailable(res.copyResultExists === true)') >= 0
   && rd(LIB_CLIENT).indexOf("if (res.copyResultExists !== true && resultSource === 'copy') setResultSource('base')") >= 0);
+check('the preview header offers ToTop and ToEnd icons',
+  rd(LIB_CLIENT).indexOf("id: 'interpss-preview-jump'") >= 0
+  && rd(LIB_CLIENT).indexOf("button('ToTop', false)") >= 0
+  && rd(LIB_CLIENT).indexOf("button('ToEnd', true)") >= 0
+  && rd(LIB_CLIENT).indexOf("toEnd ? 'M3 14h10' : 'M3 2h10'") >= 0
+  && rd(join(ROOT, 'interpss-persistent', 'assets', 'to-top.svg')).indexOf('<svg') >= 0
+  && rd(join(ROOT, 'interpss-persistent', 'assets', 'to-end.svg')).indexOf('<svg') >= 0
+  && rd(LIB_CLIENT).indexOf("target.scrollTop = target.scrollHeight") >= 0
+  && rd(LIB_CLIENT).indexOf("[data-textpreview-more]") >= 0
+  && rd(LIB_CLIENT).indexOf("await loadToEnd(root, target)") >= 0);
 check('the bridge is shared across plugin module reloads (one JVM per process)',
   rd(LIB_HOST).indexOf("Symbol.for('@deepseek-ai/dsh-interpss/bridge')") >= 0
   && rd(LIB_HOST).indexOf('const adopted = globalThis[BRIDGE_STATE]') >= 0

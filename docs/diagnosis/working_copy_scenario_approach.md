@@ -1,15 +1,15 @@
 # Working-Copy Scenario Studies with Groovy
 
 A generic method for repeated what-if runs on an InterPSS case: one in-memory deep copy
-(`aclfNetCopy`) holds the scenario, a Groovy script edits one parameter per trial, and the normal
-solve tools run on that copy. Nothing is written to the case folder except result files (ACLF copy
+(`aclfNetCopy`) holds the scenario, a Groovy script edits one or more parameters per trial, and the normal  
+solve tools run on that copy. Nothing is written to the case folder except result files (ACLF copy  
 runs land in `result/copied/`), and the base case stays pristine — so a study can run dozens of
 trials without generating trial case files or disturbing the base results.
 
 This note abstracts the mechanics used by the two diagnosis processes
-(`aclf_diverge_diagnosis_process.md`, `aclf_low_voltage_diagnosis_process.md`) so the same approach
-can be applied to any parameter: a load, a generator limit, a branch rating or status, an impedance,
-a tap.
+(`aclf_diverge_diagnosis_process.md`, `aclf_low_voltage_diagnosis_process.md`) so the same approach  
+can be applied to any parameter: a load, a generator limit, a branch rating or status, an impedance,  
+a tap or combination of these parameters.
 
 ---
 
@@ -36,20 +36,20 @@ interpss_case_copy({case})      # jsonCopy of the held base -> copy slot, named 
 ```
 
 - One slot per loaded case. Calling it again **refreshes** the copy from the base — the cheap undo of
-  every scenario edit.
+every scenario edit.
 - Loading a case, or any `reload: true`, replaces the base and **clears the copy**.
 - The copy inherits the base's bus voltages. After a fresh parse those are the case file's values;
-  after a base solve they are that solution. This is what decides each trial's start point.
+after a base solve they are that solution. This is what decides each trial's start point.
 
 Which model each tool actually touches while a copy exists:
 
-| Tool | Model used | Notes |
-| --- | --- | --- |
-| `interpss_case_summary`, `interpss_network_info` | **the copy** | the active model; they report the scenario, not the base |
-| `interpss_run_aclf` | base by default; **the copy with `onCopy: true`** | copy results go to `result/copied/<stem>_copy_*` |
-| `interpss_run_gvy` | base by default; **the copy with `onCopy: true`** | the scenario editor |
-| `interpss_run_ca` | **the copy** | no switch: CA follows the active model, but still writes `_DF_contingency.csv` into `result/` — move or rename it if the base's copy matters |
-| `interpss_case_optadj` | **the base** | it has no copy path; do not expect it to see scenario edits |
+| Tool                                             | Model used                                        | Notes                                                                                                                                        |
+| ------------------------------------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `interpss_case_summary`, `interpss_network_info` | **the copy**                                      | the active model; they report the scenario, not the base                                                                                     |
+| `interpss_run_aclf`                              | base by default; **the copy with** `onCopy: true` | copy results go to `result/copied/<stem>_copy_`*                                                                                             |
+| `interpss_run_gvy`                               | base by default; **the copy with** `onCopy: true` | the scenario editor                                                                                                                          |
+| `interpss_run_ca`                                | **the copy**                                      | no switch: CA follows the active model, but still writes `_DF_contingency.csv` into `result/` — move or rename it if the base's copy matters |
+| `interpss_case_optadj`                           | **the base**                                      | it has no copy path; do not expect it to see scenario edits                                                                                  |
 
 ### 2. The Groovy script (`interpss_run_gvy`)
 
@@ -104,25 +104,33 @@ trial from that solution (a diverged base starts them from garbage). `reload` fi
 ## Rules that make the results trustworthy
 
 1. **Edit absolutely, never relatively.** `loadCP = new Complex(P, Q)` sets the value; `+=` or
+
    “scale by 0.9” accumulates across calls and makes trials non-reproducible.
 2. **One parameter per trial.** Everything else stays as the base has it, so a difference between two
+
    trials is attributable.
 3. **Probe the previous value inside the edit script.** `return "prev V = " + b.getVoltageMag()`
+
    reports the start point of the trial you are about to run; on a refreshed copy it should equal the
-   base value — that is how you know the refresh worked.
+    base value — that is how you know the refresh worked.
 4. **Refresh for a cold start, skip it for speed.** A refresh makes the trial independent of history
+
    (reproducible, matches a table built point by point). Skipping it warm-starts from the previous
-   solution: cheaper (one call fewer) and fine while tracing one branch, but it can hide multiple
-   solutions — a point can then look non-monotone or converge where the cold start failed.
+    solution: cheaper (one call fewer) and fine while tracing one branch, but it can hide multiple
+    solutions — a point can then look non-monotone or converge where the cold start failed.
 5. **Refresh after a failure.** A diverged solve leaves the copy in a non-physical state; the next
+
    trial would start from it.
 6. **Read the active model, and know what that means.** While a copy exists, `summary` and
+
    `network info` describe the copy; `run_aclf` without `onCopy` still solves the base, so a base run
-   followed by a summary reads two different models. Prefer the copy's own CSV when a number matters.
+    followed by a summary reads two different models. Prefer the copy's own CSV when a number matters.
 7. **The solver options are the case's.** A copy run uses `<case>/config/aclf_run.json` (else the
+
    project default). For a loadability or feasibility study, set `busLoadLowVoltAdj: false`, otherwise
-   stressed points "converge" by shedding load.
+    stressed points "converge" by shedding load.
 8. **Do not quote the scenario as the case.** Base `result/` and `result/copied/` are separate; the
+
    card and the CSVs say which is which.
 
 ---
@@ -150,10 +158,13 @@ When the question is *"does a solution exist at X?"*, convergence itself is the 
 
 1. **Bracket**: find one value that solves and one that does not, changing only the parameter.
 2. **Halve until the bracket is finer than your tolerance** (0.2 MVAr was enough for a 14-bus pocket
+
    whose fold sat near 116 MVAr — a dozen solves).
 3. **Keep the last converged point as the result** and quote the parameter *and* the state there
+
    (voltage, flows, which element binds).
 4. **Expect multiplicity.** Non-monotone points are usually a different solution branch. Prefer cold
+
    starts for the bracket, and drop any point whose PV buses are not at their setpoints.
 
 For parameter studies that need a curve rather than a limit, sample both sides of the interesting
@@ -209,8 +220,8 @@ example).
 ## Worked applications
 
 - `aclf_diverge_diagnosis_process.md` — uses this loop to find a P–V nose: bracket, bisect, validate
-  the limit point, then interpret the distance past it.
+the limit point, then interpret the distance past it.
 - `aclf_low_voltage_diagnosis_process.md` — uses the same primitives to compare a degraded profile
-  with the reference case and attribute the drop per branch.
+with the reference case and attribute the drop per branch.
 - `docs/load-q-adjustment.md` — the packaged measure → size → apply loop, which edits a load Q the
-  same way (there on the base, as a fix rather than a scenario).
+same way (there on the base, as a fix rather than a scenario).

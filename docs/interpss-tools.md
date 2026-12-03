@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.42**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.45**.
 
 ## Tool surface
 
@@ -877,6 +877,9 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.40 | **Copy results move to `result/copied`.** `interpss_run_aclf({ onCopy: true })` and the Diagram tab now use `<case>/result/copied/<stem>_copy_*` instead of `result/tmp`; the path allow-lists and `copyDirExists` follow. Existing `result/tmp` folders must be renamed (the workspace Ieee14Bus folder was). Java + uber JAR rebuilt; 424 checks |
 | 0.8.41 | **Fix: `checkResult` still read `result/tmp`.** The copy branch of the result-dir expression kept the old name, so the Diagram tab's CopiedCase source found no tables and tooltips said “no result data”. It now uses `result/copied`. 425 checks |
 | 0.8.42 | **CopiedCase requires this case's copy results.** `result/copied` can be shared by several cases; `checkResult` now returns `copyResultExists` (a stat of `<stem>_copy_network_info.txt`), and the selector disables CopiedCase unless that file exists for the selected case. 425 checks |
+| 0.8.43 | **ToTop / ToEnd in the file preview header.** The plugin contributes two text buttons to `sidebar.right.tab.document.actions`; each walks to the preview body's overflowing scrollport (code body or plain text) and jumps to its start or end. 426 checks |
+| 0.8.44 | **ToTop / ToEnd use icons.** The two preview-header actions render the `assets/to-top.svg` / `assets/to-end.svg` glyphs inline (arrow into the top/bottom rule) instead of text labels; tooltips and accessible names keep the ToTop/ToEnd wording. 426 checks |
+| 0.8.45 | **ToEnd reaches the true file end.** The button now clicks the preview's `Load more` control until every text page is loaded (or EOF/120 s), then scrolls to the real bottom, instead of jumping only to the end of the cached pages. 426 checks |
 
 ## Troubleshooting
 

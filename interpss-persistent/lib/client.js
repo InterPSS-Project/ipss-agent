@@ -5835,8 +5835,82 @@ module.exports = {
       return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', margin: '4px 0 4px 4px' } }, children)
     }
 
+    // Jump controls for the file preview header: a long log is a scrollport inside
+    // the document preview, so the action walks from its own button to that preview
+    // and scrolls the deepest overflowing element (the code body on a log, or the
+    // plain-text body itself). No state, no writes to the file.
+    function PreviewJumpButtons() {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+      // ToEnd means the file's end, not the end of the pages already read. The
+      // preview loads text in pages and renders a Load more button while it is
+      // not EOF, so click that (waiting for each page) until it disappears, then
+      // scroll to the real end. ToTop stays a single jump.
+      const loadToEnd = async (root, target) => {
+        const deadline = Date.now() + 120000
+        while (Date.now() < deadline) {
+          const more = root.querySelector('[data-textpreview-more]')
+          if (more === null) return
+          if (more.disabled) { await wait(120); continue }
+          const before = target.scrollHeight
+          more.click()
+          let waited = 0
+          while (waited < 20000) {
+            await wait(120)
+            waited += 120
+            const now = root.querySelector('[data-textpreview-more]')
+            if (now === null || target.scrollHeight > before) break
+          }
+        }
+      }
+      const jump = async (event, toEnd) => {
+        const root = event.currentTarget.closest('[data-textpreview-url]')
+        if (root === null) return
+        const body = root.querySelector('[data-textpreview-body]')
+        if (body === null) return
+        let target = null
+        const all = [body].concat(Array.prototype.slice.call(body.querySelectorAll('*')))
+        for (const el of all) {
+          if (el.scrollHeight <= el.clientHeight + 1) continue
+          const overflowY = getComputedStyle(el).overflowY
+          if (overflowY !== 'auto' && overflowY !== 'scroll') continue
+          if (target === null || el.scrollHeight > target.scrollHeight) target = el
+        }
+        if (target === null) return
+        if (!toEnd) { target.scrollTop = 0; return }
+        await loadToEnd(root, target)
+        target.scrollTop = target.scrollHeight
+      }
+      // The glyphs are the two assets in assets/: an arrow into the top rule
+      // (ToTop) and into the bottom rule (ToEnd), drawn inline so the bundle
+      // needs no asset URL.
+      const icon = (toEnd) => React.createElement('svg', {
+        width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      },
+        React.createElement('path', { d: toEnd ? 'M3 14h10' : 'M3 2h10' }),
+        React.createElement('path', { d: toEnd ? 'M8 2v9' : 'M8 14V5' }),
+        React.createElement('path', { d: toEnd ? 'M4.5 7.5 8 11l3.5-3.5' : 'M4.5 8.5 8 5l3.5 3.5' }))
+      const buttonStyle = {
+        width: '26px', height: '24px', padding: '0', display: 'inline-flex',
+        alignItems: 'center', justifyContent: 'center',
+        borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-secondary)',
+        cursor: 'pointer', lineHeight: 0,
+      }
+      const button = (label, toEnd) => React.createElement('button', {
+        key: label, type: 'button', title: label, 'aria-label': label,
+        onClick: (event) => jump(event, toEnd), style: buttonStyle,
+      }, icon(toEnd))
+      return React.createElement('div', { style: { display: 'flex', gap: '4px', marginLeft: '4px' } },
+        button('ToTop', false), button('ToEnd', true))
+    }
+
     const slots = ctx.get('slots')
     if (slots === undefined) return
+    slots.inject('sidebar.right.tab.document.actions', () => slots.register(
+      { name: 'sidebar.right.tab.document.actions', id: 'interpss-preview-jump', order: 10 },
+      () => React.createElement(PreviewJumpButtons),
+    ))
     slots.inject('conversation.view', () => slots.register(
       { name: 'conversation.view', id: 'interpss', order: 1, label: 'InterPSS' },
       (props) => React.createElement(InterPssView, { sessionId: props && props.sessionId, callRemote: callRemote }),
