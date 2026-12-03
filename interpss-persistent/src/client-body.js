@@ -4159,8 +4159,8 @@ return {
           (res) => {
             if (seq !== resultSeq) return
             if (res === null || res === undefined || res.ok !== true) return
-            setCopyDirAvailable(res.copyDirExists === true)
-            if (res.copyDirExists !== true && resultSource === 'copy') setResultSource('base')
+            setCopyDirAvailable(res.copyResultExists === true)
+            if (res.copyResultExists !== true && resultSource === 'copy') setResultSource('base')
             if (res.exists !== true) return
             setResultDir(typeof res.resultDir === 'string' ? res.resultDir : null)
             const files = res.files || []

@@ -157,6 +157,30 @@ magnitude only (`ΔV/ΔQ` ≈ −0.55 pu/pu at the loaded bus in the worked exam
 — strongly nonlinear near collapse), and the pocket's ceiling comes from the loadability sweep in
 `$ipss-diag-aclf-nonverge` / `docs/load-q-adjustment.md`, not from the present profile.
 
+## Step 8 — close with a summary
+
+Always end with a short summary **after** the detailed diagnosis, standing on its own so a reader can
+stop there. Numbers, not adjectives; and a row for what the problem is *not*, because the plausible
+wrong answers are the ones a reviewer will ask about:
+
+| | |
+| --- | --- |
+| **Case state** | converged or not, loads served in full or short, angle spread |
+| **Symptom** | the low set and the band, the worst bus against the reference |
+| **Cause** | the one field or measurement behind it, quantified |
+| **Mechanism** | the reactive arithmetic — demand added, generation it cost, where the difference went |
+| **Who is guilty** | source / conduit / victim, by bus |
+| **What it is not** | ruled out: transfer problem, network defect, proximity to collapse |
+| **Fix** | restore the data, or the support to add and the skill that sizes it |
+
+Close with one sentence naming the kind of problem it is and whether the network itself is sound.
+
+Worked-model of the table, from the IEEE 14-bus case: *converged, 259 MW served, 16.1° → five 35 kV
+buses below 0.94 → two edited reactive loads (+60 MVAr) → 84 MVAr of extra generation, 20 lost as
+I²X → source Bus 14, conduits 6 and 9, victims 10/11/12 → not a transfer problem, not a network
+defect, not near collapse → restore 5.8/5.0 MVAr, or ~20 MVAr at Bus 14 sized by
+`$ipss-case-aclf-adjust`.*
+
 ## Pitfalls
 
 | Symptom | Cause | Fix |
@@ -169,6 +193,7 @@ magnitude only (`ΔV/ΔQ` ≈ −0.55 pu/pu at the loaded bus in the worked exam
 | "Converged" but the loads are short | `busLoadLowVoltAdj` relaxed them | compare `PLoadTotal` with `PLoad` |
 | Case starts diverging as the load grows | the demand crossed the P–V nose | switch to `$ipss-diag-aclf-nonverge` |
 | Diagram colours disagree with the table | presentation thresholds, not results | confirm with `VoltMag` |
+| Summary disagrees with the body | written from memory instead of the step 3–6 tables | rebuild it from those numbers |
 
 ## Related
 

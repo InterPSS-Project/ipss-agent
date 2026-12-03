@@ -1722,6 +1722,16 @@ class InterpssService extends TypertRemoteService {
     } catch (e) {
       copyDirExists = false
     }
+    // The folder can hold another case's `_copy` tables (a shared result/copied
+    // directory), so look for THIS case's stem before offering CopiedCase.
+    let copyResultExists = false
+    try {
+      const copyTarget = await fs.resolve(wspace + '/' + parent + '/result/copied/'
+        + stem + '_copy_network_info.txt')
+      copyResultExists = (await fs.stat(copyTarget)) !== undefined
+    } catch (e) {
+      copyResultExists = false
+    }
     try {
       const target = await fs.resolve(wspace + '/' + infoRel)
       const text = await fs.readText(target)
@@ -1733,6 +1743,7 @@ class InterpssService extends TypertRemoteService {
         networkInfo: text,
         resultDir: resultRel,
         copyDirExists: copyDirExists,
+        copyResultExists: copyResultExists,
         files: onCopy ? [
           resultStem + '_DF_bus.csv',
           resultStem + '_DF_branch.csv',
@@ -1763,7 +1774,7 @@ class InterpssService extends TypertRemoteService {
         ],
       }
     } catch (e) {
-      return { ok: true, exists: false, converged: false, networkInfo: null, copyDirExists: copyDirExists }
+      return { ok: true, exists: false, converged: false, networkInfo: null, copyDirExists: copyDirExists, copyResultExists: copyResultExists }
     }
   }
 

@@ -629,12 +629,12 @@ check('the Diagram tab can read the working copy result set',
   && rd(LIB_CLIENT).indexOf("'CopiedCase'") >= 0);
 check('the Diagram copy result dir uses result/copied',
   rd(LIB_HOST).indexOf("(onCopy ? '/copied' : '')") >= 0);
-check('the Diagram Copy source is disabled without result/copied',
-  rd(LIB_HOST).indexOf('copyDirExists = (await fs.stat(dirTarget)) !== undefined') >= 0
-  && rd(LIB_HOST).indexOf('copyDirExists: copyDirExists') >= 0
+check('the Diagram Copy source is disabled without this case\'s copy results',
+  rd(LIB_HOST).indexOf("copyTarget = await fs.resolve(wspace + '/' + parent + '/result/copied/'") >= 0
+  && rd(LIB_HOST).indexOf('copyResultExists: copyResultExists') >= 0
   && rd(LIB_CLIENT).indexOf('disabled: !copyDirAvailable') >= 0
-  && rd(LIB_CLIENT).indexOf('setCopyDirAvailable(res.copyDirExists === true)') >= 0
-  && rd(LIB_CLIENT).indexOf("if (res.copyDirExists !== true && resultSource === 'copy') setResultSource('base')") >= 0);
+  && rd(LIB_CLIENT).indexOf('setCopyDirAvailable(res.copyResultExists === true)') >= 0
+  && rd(LIB_CLIENT).indexOf("if (res.copyResultExists !== true && resultSource === 'copy') setResultSource('base')") >= 0);
 check('the bridge is shared across plugin module reloads (one JVM per process)',
   rd(LIB_HOST).indexOf("Symbol.for('@deepseek-ai/dsh-interpss/bridge')") >= 0
   && rd(LIB_HOST).indexOf('const adopted = globalThis[BRIDGE_STATE]') >= 0

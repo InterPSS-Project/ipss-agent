@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.41**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.42**.
 
 ## Tool surface
 
@@ -876,6 +876,7 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.39 | **Diagram source label.** The result-source entry reads **CopiedCase** instead of Copy; behaviour is unchanged. 424 checks |
 | 0.8.40 | **Copy results move to `result/copied`.** `interpss_run_aclf({ onCopy: true })` and the Diagram tab now use `<case>/result/copied/<stem>_copy_*` instead of `result/tmp`; the path allow-lists and `copyDirExists` follow. Existing `result/tmp` folders must be renamed (the workspace Ieee14Bus folder was). Java + uber JAR rebuilt; 424 checks |
 | 0.8.41 | **Fix: `checkResult` still read `result/tmp`.** The copy branch of the result-dir expression kept the old name, so the Diagram tab's CopiedCase source found no tables and tooltips said “no result data”. It now uses `result/copied`. 425 checks |
+| 0.8.42 | **CopiedCase requires this case's copy results.** `result/copied` can be shared by several cases; `checkResult` now returns `copyResultExists` (a stat of `<stem>_copy_network_info.txt`), and the selector disables CopiedCase unless that file exists for the selected case. 425 checks |
 
 ## Troubleshooting
 
