@@ -7,9 +7,14 @@ Two practical adjustment workflows for InterPSS DSH Chat:
 2. **Gen OptAdj (thermal)** — relieve basecase or N-1 branch overloads by redispatching
   generator active power via a DC-sensitivity scan and Linear Programming  (`$ipss-adj-optgenp` / `interpss_case_optadj`).
 
+Both Chat workflows run what-ifs on the bridge **working copy** (`interpss_case_copy` +
+`onCopy: true`), so the stored case and its `result/` set stay untouched. Copy ACLF / OptAdj
+outputs land under `result/copied/<stem>_copy_*`.
+
 Engineering detail: [load-q-adjustment.md](../load-q-adjustment.md) (voltage) and
 [gen_opt_adjustment.md](../gen_opt_adjustment.md) (generator redispatch). Plugin overview:
-[dsh_plugin_user_guide.md](dsh_plugin_user_guide.md).
+[dsh_plugin_user_guide.md](dsh_plugin_user_guide.md). Working-copy mechanics:
+[working_copy_scenario_approach.md](../diagnosis/working_copy_scenario_approach.md).
 
 ---
 
@@ -43,8 +48,11 @@ loadings stay under **100%** of rating.
 
 - InterPSS DSH Plugin with Chat tools available — see [dsh_plugin_user_guide.md](dsh_plugin_user_guide.md)
 - A loaded simulation case (IEEE CDF, PSS/E RAW or BPA Dat) under `wspace/data/**`
-- Groovy scripts under the case folder’s `scripts/` directory (or an absolute / relative path the agent can resolve)
-- Prefer **Creater** mode in Chat so the agent can call `interpss_case_load`, `interpss_run_aclf`, and `interpss_run_gvy`
+- Prefer **Creater** mode in Chat so the agent can call `interpss_case_load`,
+  `interpss_case_copy`, `interpss_run_aclf`, and `interpss_run_gvy`
+- Optional Groovy under the case folder’s `scripts/` directory — create only the setter you need;
+  pass the same few lines as inline `script` when `scripts/` is empty. Do not restore historical
+  script variants.
 
 There is **no CLI path** for these scripts: `IpssCmd` has no `gvy` subcommand. Run
 adjustments through DSH Chat (or an equivalent bridge session).
@@ -55,16 +63,18 @@ adjustments through DSH Chat (or an equivalent bridge session).
 
 ## Core ideas (short)
 
-1. **Injection vs load.** Sensitivity is reported as `dV / dQ_injection` (positive self term:
+1. **Working copy, not the base.** After load, call `interpss_case_copy()`. Measure, edit, and
+  confirm with `onCopy: true`. Results go to `result/copied/`; the base `result/` stays clean.
+   Refresh the copy (`interpss_case_copy()` again) between independent probes. `reload: true`
+   cannot combine with `onCopy` — a reload replaces the base and discards the copy.
+2. **Injection vs load.** Sensitivity is reported as `dV / dQ_injection` (positive self term:
   injecting Q raises voltage). A load is a *negative* injection — to **raise** voltage,
    **reduce** load Q.
-2. **B″ is a first cut.** `SenAnalysisType.QVOLTAGE` is fast and useful for ranking / a
+3. **B″ is a first cut.** `SenAnalysisType.QVOLTAGE` is fast and useful for ranking / a
   starting step. Size the final Q from AC solves (secants or a re-measured Jacobian).
-3. **Target a band, not a point.** Aiming at exactly the edge often lands just outside.
+4. **Target a band, not a point.** Aiming at exactly the edge often lands just outside.
   For one bus, use the **midpoint** of the band. For multi-bus “max load under the band”,
    use a slightly **inset** corner.
-4. **Reload before comparing solves.** Use `reload: true` on script runs when you need a
-  fresh parse; ACLF control adjustments on a held model can drift voltages between runs.
 5. **Edit contribute loads.** On contribute gen/load models, set
   `bus.getContributeLoad(loadId).loadCP` — do not rely on aggregate `bus.loadP` / `bus.loadQ`.
 
@@ -76,12 +86,13 @@ adjustments through DSH Chat (or an equivalent bridge session).
 
 ```text
 1. Load case
-2. Solve ACLF  (or start from a solvable anchor if the stored case does not converge)
-3. Measure dV/dQ  (B″ script, then AC check if stressed)
-4. Size load-Q change for the voltage band
-5. Apply Groovy edit  (reload: true when starting from the file on disk)
-6. Solve ACLF and verify bus voltages in result CSVs
-7. Re-measure if the operating point moved a lot or generators hit Q limits
+2. Create working copy  (interpss_case_copy)
+3. Solve ACLF on the copy  (or start from a solvable anchor if the stored case does not converge)
+4. Measure dV/dQ on the copy  (B″ script or inline, then AC check if stressed)
+5. Size load-Q change for the voltage band
+6. Refresh copy → apply Groovy edit  (onCopy: true; never reload + onCopy)
+7. Solve ACLF on the copy and verify bus voltages in result/copied/*_copy_DF_bus.csv
+8. Re-measure if the operating point moved a lot or generators hit Q limits
 ```
 
 Natural-language prompts the agent can map to tools:
@@ -90,8 +101,9 @@ Natural-language prompts the agent can map to tools:
 | You say                           | Typical tools / skills                           |
 | --------------------------------- | ------------------------------------------------ |
 | Load the large-load-Q IEEE14 case | `$ipss-case-load` / `interpss_case_load`         |
-| Run ACLF                          | `$ipss-case-aclf` / `interpss_run_aclf`          |
-| Run the dV/dQ script              | `$ipss-case-script` / `interpss_run_gvy`         |
+| Make a working copy               | `$ipss-case-copy` / `interpss_case_copy`         |
+| Run ACLF on the copy              | `$ipss-case-aclf` / `interpss_run_aclf({ onCopy: true })` |
+| Run the dV/dQ script on the copy  | `$ipss-case-script` / `interpss_run_gvy({ onCopy: true })` |
 | Adjust load Q to a target band    | `$ipss-adj-aclf-loadq` (this whole workflow)   |
 | Summarize lowest voltages         | `$ipss-case-summary` / `interpss_case_summary`   |
 
@@ -126,6 +138,9 @@ Bare script names resolve to the case folder’s `scripts/` directory.
 | `ieee14_adjBus14Q_0p90to0p91.gvy`  | Sets Bus14 load to 14.9 MW + j44.1 MVAr                                  |
 
 
+Create a script only if it is absent; otherwise pass the same lines as inline `script`. Do not
+restore every historical variant when `scripts/` was rebuilt empty.
+
 
 
 ### Steps in Chat
@@ -140,10 +155,19 @@ Equivalent tool sequence:
 
 ```text
 interpss_case_load({ case: 'wspace/data/ieee/Ieee14Bus_LargeLoadQ/ieee14.ieee' })
-interpss_run_aclf()
-interpss_run_gvy({ script: 'ieee14_dvdq_Bus14_0p90to0p91.gvy' })
-interpss_run_gvy({ script: 'ieee14_adjBus14Q_0p90to0p91.gvy', reload: true })
-interpss_run_aclf()
+interpss_case_copy()
+interpss_run_aclf({ onCopy: true })
+interpss_run_gvy({ script: 'ieee14_dvdq_Bus14_0p90to0p91.gvy', onCopy: true })
+interpss_case_copy()                                                  # fresh copy for the setter
+interpss_run_gvy({ script: 'ieee14_adjBus14Q_0p90to0p91.gvy', onCopy: true })
+interpss_run_aclf({ onCopy: true })                                   # → result/copied
+```
+
+With no setter file:
+
+```text
+interpss_run_gvy({ onCopy: true,
+  script: "b = aclfnet.getBus('Bus14'); b.getContributeLoad('Bus14-L1').loadCP = new Complex(0.149, 0.441)" })
 ```
 
 
@@ -151,8 +175,10 @@ interpss_run_aclf()
 ### What to expect
 
 - B″ may suggest a more aggressive Q cut than AC reality (on this case, B″ window ≈ 41.3–43.5 MVAr;
-AC window ≈ 43.1–45.1 MVAr). Prefer the AC-sized value (**44.1** MVAr midpoint).
-- After ACLF, Bus14 should sit near **0.905** pu inside the band; no bus below 0.90 pu.
+AC window ≈ 43.1–45.1 MVAr). Prefer the AC-sized value (**44.1** MVAr midpoint). A B″ midpoint
+alone can land above the band (≈ 42.4 MVAr → V ≈ 0.913); take an AC secant when that happens.
+- After ACLF on the copy, Bus14 should sit near **0.905** pu inside the band; no bus below 0.90 pu.
+- Base `result/` files are untouched; read `result/copied/<stem>_copy_DF_bus.csv`.
 
 
 
@@ -169,7 +195,8 @@ load = bus.getContributeLoad(loadId);
 load.loadCP = new Complex(loadP, loadQ);
 ```
 
-Save under the case `scripts/` folder and run with `$ipss-case-script`, then ACLF.
+Save under the case `scripts/` folder (or pass inline) and run with `$ipss-case-script` /
+`onCopy: true`, then ACLF on the copy.
 
 ---
 
@@ -202,7 +229,7 @@ self terms, so each Q move strongly affects the other voltage.
 
 
 As in Example A, the adjuster **derives** the two Q values and the setter **applies** them; once the
-values are known, the setter alone reproduces the state.
+values are known, the setter alone reproduces the state. Create only what you need.
 
 ### Steps in Chat
 
@@ -216,15 +243,16 @@ Equivalent tool sequence:
 
 ```text
 interpss_case_load({ case: 'wspace/data/ieee/Ieee14Bus_LargeLoadQ2/ieee14.ieee' })
-interpss_run_gvy({ script: 'ieee14_qv_adjust_0p90to0p91.gvy', reload: true })   # derives Q13/Q14 (~8 passes)
-interpss_run_gvy({ script: 'ieee14_adjBus1314Q_0p90to0p91.gvy', reload: true }) # applies those values
-interpss_run_aclf()
+interpss_case_copy()
+interpss_run_gvy({ script: 'ieee14_qv_adjust_0p90to0p91.gvy', onCopy: true })   # derives Q13/Q14 (~8 passes)
+interpss_case_copy()                                                            # fresh copy for the setter
+interpss_run_gvy({ script: 'ieee14_adjBus1314Q_0p90to0p91.gvy', onCopy: true }) # applies those values
+interpss_run_aclf({ onCopy: true })
 ```
 
-`reload: true` on the adjuster re-parses the stored j50/j50 case; the script then resets to a
-solvable anchor and iterates (~8 passes on this fixture). No ACLF is needed before it — the stored
-case does not converge. The setter also runs with `reload: true`, so it starts from the file rather
-than from whatever state the held model is in (see **Common pitfalls**).
+No ACLF is needed before the adjuster — the stored case does not converge; the script resets to a
+solvable anchor and iterates on the copy. Refresh the copy before the setter so it starts from the
+pristine base rather than a degraded post-diverge state (see **Common pitfalls**).
 
 ### What to expect
 
@@ -247,7 +275,8 @@ LOAD_Q.each { id, q ->
 }
 ```
 
-Save under the case `scripts/` folder and run with `$ipss-case-script` (add `reload: true`), then ACLF.
+Save under the case `scripts/` folder (or pass inline) and run with `$ipss-case-script` /
+`onCopy: true`, then ACLF on the copy.
 
 ---
 
@@ -257,15 +286,17 @@ Save under the case `scripts/` folder and run with `$ipss-case-script` (add `rel
 
 1. Identify buses outside the voltage band and whether they are strongly coupled.
 2. Decide **single-bus** vs **multi-bus** adjustment (table at the top).
-3. Copy or adapt the Example A / B scripts: change `busId`, `loadId`, voltage band, and
-  (for multi-bus) the bus list and anchor Q values.
-4. Keep the three roles in separate files: a **read-only** sensitivity script, a **mutating**
+3. Load → `interpss_case_copy()` → work only with `onCopy: true`.
+4. Copy or adapt the Example A / B scripts (or pass inline): change `busId`, `loadId`, voltage band, and
+  (for multi-bus) the bus list and anchor Q values. Create only the setter you need.
+5. Keep roles separate when using files: a **read-only** sensitivity script, a **mutating**
   adjuster that derives the Q values, and a small **mutating setter** that applies them.
-5. Solve → measure → size → apply → solve → verify from `result/*_DF_bus.csv`.
-6. If the case does not converge as stored, give the adjuster a **solvable anchor** (known good
+6. Solve copy → measure → size → refresh copy → apply → solve copy → verify from
+  `result/copied/*_copy_DF_bus.csv`.
+7. If the case does not converge as stored, give the adjuster a **solvable anchor** (known good
   Q values + flat start) before the first Newton pass.
-7. Persist calibrated Q into the case file (or keep the script as the fixture) if the edit must
-  survive the next case load — bridge edits are in-memory only.
+8. Persist calibrated Q into the case file only when the edit must survive the next case load —
+  bridge edits (and the working copy) are in-memory only.
 
 ---
 
@@ -297,18 +328,29 @@ mode is not one of the six file keys the record reads (0.7.11): when neither the
 names one, a contingency file means N-1 and otherwise the basecase, which is how a CLI run of the same
 file decides it.
 
+**Preferred Chat path (working copy + apply).** Tool defaults for `onCopy` and `applyAndSolve` are
+both `false`. The Chat skill always passes them explicitly:
+
+```text
+interpss_case_load({ case: '…' })
+# … limit setup on the base if needed …
+interpss_case_copy()
+interpss_case_optadj({ optAdjType: 'genAdjBaseCase', onCopy: true, applyAndSolve: true })
+```
+
 **Base or working copy (0.8.46).** A plain run is the *base* run: it redispatches the cached base case even
 when a working copy exists, and leaves that copy untouched. Pass `onCopy: true` to redispatch the copy that
 `interpss_case_copy` made instead — the two result files then land under `result/copied` as
 `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` (`_N1` infix in the N-1 mode), beside the
-copy's ACLF tables, and the stored case's `result/` files stay untouched. `onCopy` cannot be combined with
-`reload` (a reload replaces the base and clears the copy), and it has no CLI equivalent.
+copy's ACLF tables, and the stored case's `result/` files stay untouched. **Every** `onCopy: true` OptAdj
+call must be immediately preceded by `interpss_case_copy` (one copy per OptAdj call) — without it the run
+is refused. `onCopy` cannot be combined with `reload`, and it has no CLI equivalent.
 
-**Applying the redispatch (0.8.47).** The LP's `adjP` otherwise lives only in the two CSVs. Add
-`applyAndSolve: true` and the run writes `genP + adjP` back onto the redispatch target, then solves that net
-in AC — so a following ACLF, CA or report sees the adjusted operating point. The ACLF tables land in the same
-folder as the OptAdj pair (`result/`, or `result/copied/` for a copy run) and the card reports `aclfRan` /
-`aclfConverged`.
+**Applying the redispatch (0.8.47).** Without `applyAndSolve`, the LP's `adjP` lives only in the two CSVs
+and the model keeps its schedule. With `applyAndSolve: true` the run writes `genP + adjP` back onto the
+redispatch target, then solves that net in AC — so a following ACLF, CA or report sees the adjusted
+operating point. The ACLF tables land in the same folder as the OptAdj pair (`result/`, or
+`result/copied/` for a copy run) and the card reports `aclfRan` / `aclfConverged`.
 
 
 ---
@@ -330,10 +372,10 @@ Also:
 
 - InterPSS DSH Plugin with Chat tools — see [dsh_plugin_user_guide.md](dsh_plugin_user_guide.md)
 - A loaded case under `wspace/data/**` (IEEE CDF, PSS/E RAW or BPA Dat)
-- Prefer **Creater** mode so the agent can call `interpss_case_load`, `interpss_run_gvy`, and
-`interpss_case_optadj`
+- Prefer **Creater** mode so the agent can call `interpss_case_load`, `interpss_case_copy`,
+`interpss_run_gvy`, and `interpss_case_optadj`
 
-CLI alternative (no Chat): `IpssCmd optadj` — see [IpssCmd.md](../../IpssCmd.md).
+CLI alternative (no Chat / no working copy): `IpssCmd optadj` — see [IpssCmd.md](../../IpssCmd.md).
 
 ---
 
@@ -347,10 +389,12 @@ CLI alternative (no Chat): `IpssCmd optadj` — see [IpssCmd.md](../../IpssCmd.m
 2. **Sparse SSA path.** The runner wraps the scan in `OptAdjResultContainer` and uses the sparse
   optimizer — control gens and monitored branches come from the over-limit set, not the full
    network.
-3. **Mutates the held model.** Generator P on the bridge-held network is overwritten. Later ACLF,
-  CA, or a second OptAdj continues from the redispatched state. Use `reload: true` (or reload the
-   case) to restore the file’s dispatch.
-4. **DCLF, not AC OPF.** Confirm stressed solutions with ACLF when it matters.
+3. **Base vs copy.** A plain call redispatches the base and mutates that held model. The Chat path
+  uses `onCopy: true` so the base stays pristine; each such call starts from a **fresh** copy of
+   the base (call `interpss_case_copy` first). A second OptAdj does not inherit a prior
+   `applyAndSolve` dispatch unless you deliberately chain without refreshing.
+4. **DCLF, not AC OPF.** Confirm stressed solutions with ACLF when it matters (`applyAndSolve`
+  does that in one step).
 5. **Config.** Thresholds and mode live in `OptAdjRunConfig` / optional
   `config/opt_adj_run.json` beside `ca_run.json`. Tool scalars override the file.
 
@@ -362,10 +406,11 @@ CLI alternative (no Chat): `IpssCmd optadj` — see [IpssCmd.md](../../IpssCmd.m
 
 ```text
 1. Load case
-2. Apply gen P limits + branch ratingMva1  (if the case file does not already have them)
-3. interpss_case_optadj  (basecase or genAdjCA_N-1)
-4. Read gen / branch OptAdj CSVs  (or the card’s Explore results tables)
-5. Optional: ACLF or CA to confirm the redispatched operating point
+2. Apply gen P limits + branch ratingMva1 on the base  (if the case file does not already have them)
+3. interpss_case_copy
+4. interpss_case_optadj  (basecase or genAdjCA_N-1, onCopy: true, applyAndSolve: true)
+5. Read gen / branch OptAdj CSVs under result/copied  (or the card’s Explore results tables)
+6. Optional follow-on ACLF/CA on the copy if you need more than the applied solve already wrote
 ```
 
 Natural-language prompts the agent can map to tools:
@@ -417,7 +462,7 @@ Without these, the IEEE-39 demos do not show meaningful overloads (and the Chat 
 | Case          | `wspace/data/ieee/ieee39/ieee39.ieee`                                                                                |
 | Config        | `optAdjType: genAdjBaseCase`, scan **50%**, enforce **100%**                                                         |
 | Limits script | `ieee39_limit_setup.gvy`                                                                                             |
-| Result files  | `result/ieee39_DF_optadj_gen.csv`, `result/ieee39_DF_optadj_branch.csv` (an N-1 run writes the `…_optadj_N1_…` pair) |
+| Result files  | `result/copied/ieee39_copy_DF_optadj_gen.csv`, `…_optadj_branch.csv` (Chat path); base run writes under `result/` without `_copy` |
 
 
 
@@ -434,7 +479,8 @@ Equivalent tool sequence:
 ```text
 interpss_case_load({ case: 'wspace/data/ieee/ieee39/ieee39.ieee' })
 interpss_run_gvy({ script: 'ieee39_limit_setup.gvy', reload: true })
-interpss_case_optadj({ optAdjType: 'genAdjBaseCase' })
+interpss_case_copy()
+interpss_case_optadj({ optAdjType: 'genAdjBaseCase', onCopy: true, applyAndSolve: true })
 ```
 
 Defaults when thresholds are omitted: scan **50%**, OptAdj **100%**.
@@ -442,7 +488,7 @@ Defaults when thresholds are omitted: scan **50%**, OptAdj **100%**.
 ### What to expect
 
 - Card summary: mode, both thresholds, `scanned`, `overLimitBefore` → `overLimitAfter`,
-`controlGens` / `gensAdjusted`.
+`controlGens` / `gensAdjusted`, plus `aclfRan` / `aclfConverged` when `applyAndSolve` is on.
 - **Explore results:** Gen adjustments (`adjP` in MW) and Branch loading
 (`loadingBeforePct` / `loadingAfterPct`).
 - On the IEEE 39 fixture with the limit script applied, expect several generators with material
@@ -479,13 +525,17 @@ Equivalent tool sequence:
 ```text
 interpss_case_load({ case: 'wspace/data/ieee/ieee39/ieee39.ieee' })
 interpss_run_gvy({ script: 'ieee39_limit_setup.gvy', reload: true })
-interpss_case_optadj({ optAdjType: 'genAdjCA_N-1' })
+interpss_case_copy()
+interpss_case_optadj({ optAdjType: 'genAdjCA_N-1', onCopy: true, applyAndSolve: true })
 # or a listed contingency set:
-# interpss_case_optadj({ optAdjType: 'genAdjCA_N-1', contingencyFile: 'sub_115kV.json' })
+# interpss_case_copy()
+# interpss_case_optadj({ optAdjType: 'genAdjCA_N-1', onCopy: true, contingencyFile: 'sub_115kV.json' })
 ```
 
 Defaults when thresholds are omitted: scan **90%**, OptAdj **100%**.
-`contingencyFile` is rejected in basecase mode.
+`contingencyFile` is rejected in basecase mode. Refreshing the copy before N-1 means the scan
+starts from the pristine base (not from a prior basecase OptAdj dispatch) unless you deliberately
+chain without a new copy.
 
 ### What to expect
 
@@ -505,12 +555,14 @@ above 100% when gen limits bind — that is normal for the LP.
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `overLimitBefore` / `overLimitAfter` | Entries at or above the OptAdj threshold, before and after                                                                                                                                                                |
 | `controlGens` / `gensAdjusted`       | Generators considered / moved by a material `adjP`                                                                                                                                                                        |
-| `<stem>_DF_optadj_gen.csv`           | `genName, genP, adjP, limitMax, limitMin` — MW; largest `adjP` first (N-1: `<stem>_DF_optadj_N1_gen.csv`)                                                                                                                 |
-| `<stem>_DF_optadj_branch.csv`        | `branchId, outageBranchId, limitMW, …, loadingBeforePct, loadingAfterPct` — `outageBranchId` empty in basecase (N-1: `<stem>_DF_optadj_N1_branch.csv`). The Diagram tab (0.7.7+) quotes `loadingAfterPct` on branch hover |
+| `<stem>_DF_optadj_gen.csv`           | `genName, genP, adjP, limitMax, limitMin` — MW; largest `adjP` first (N-1: `<stem>_DF_optadj_N1_gen.csv`; copy run: `<stem>_copy_…` under `result/copied`)                                                                 |
+| `<stem>_DF_optadj_branch.csv`        | `branchId, outageBranchId, limitMW, …, loadingBeforePct, loadingAfterPct` — `outageBranchId` empty in basecase (N-1: `…_N1_branch.csv`). Prefer `loadingAfterPct` over `shiftedFlowMWAfter` (runner writes `0.0`). Diagram tab (0.7.7+) quotes `loadingAfterPct` on branch hover |
 
 
-Suggested follow-on: `$ipss-case-aclf` or `$ipss-case-ca` on the redispatched held model (or
-`reload: true` first if you need the file’s original dispatch).
+Suggested follow-on: `$ipss-case-aclf` / `$ipss-case-ca` on the redispatched model. After a Chat
+copy run with `applyAndSolve`, the copy already holds the adjusted dispatch and ACLF tables sit
+beside the OptAdj pair under `result/copied`. Use `reload: true` (or a fresh load) only when you
+need the file’s original dispatch on the base.
 
 ---
 
@@ -521,8 +573,10 @@ Suggested follow-on: `$ipss-case-aclf` or `$ipss-case-ca` on the redispatched he
 1. Confirm every active generator has a **P gen limit** and every branch has **ratingMva1**.
 2. Decide **basecase** vs **N-1** (`genAdjBaseCase` / `genAdjCA_N-1`).
 3. Optionally persist defaults in `config/opt_adj_run.json`; override per call with tool args.
-4. Run OptAdj → read gen / branch CSVs (or the card) → optional ACLF/CA confirm.
-5. Remember the held model is mutated; reload before comparing to the stored case file.
+4. For Chat what-ifs: `interpss_case_copy` → `optadj` with `onCopy: true` and `applyAndSolve: true`.
+5. Run OptAdj → read gen / branch CSVs (or the card) → optional further ACLF/CA confirm.
+6. Remember: plain OptAdj mutates the base; copy runs leave the stored case alone. Each
+  `onCopy` call needs its own preceding `interpss_case_copy`.
 
 ---
 
@@ -535,15 +589,17 @@ Suggested follow-on: `$ipss-case-aclf` or `$ipss-case-ca` on the redispatched he
 | ------------------------------------------------ | --------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Voltage moves the wrong way after raising load Q | Injection/load convention mixed up                                    | Reduce load Q to raise V; use `J = −M` for Newton                                |
 | B″ window looks good but ACLF misses the band    | Stressed bus / Q-limited gens                                         | Size from AC secants or re-measure `J` each pass                                 |
-| Numbers drift between identical Q values         | Held-model control adjustments                                        | Use `reload: true` before each comparative solve                                 |
-| Same Q values now give a lower voltage           | A diverged ACLF left the generators switched to `GenPQ` at constant Q | Re-parse (`reload: true`) before applying — a load-only script cannot restore PV |
+| Numbers drift between identical Q values         | Reused copy after control adjustments                                 | Call `interpss_case_copy()` before each comparative solve                        |
+| Same Q values now give a lower voltage           | A diverged ACLF left the generators switched to `GenPQ` at constant Q | Refresh the copy (`interpss_case_copy()`) before applying — a load-only script cannot restore PV |
 | Aggregate `bus.loadQ` change has no effect       | Contribute gen/load model                                             | Edit `getContributeLoad(loadId).loadCP`                                          |
 | Next load restores old Q                         | Edit never written to disk                                            | Update the case file or re-run the adjuster script                               |
-| Result CSVs look “old” after another ACLF        | Each ACLF overwrites `result/`                                        | Re-read CSVs / regenerate reports after the final solve                          |
+| Result CSVs look “old” after another ACLF        | Each ACLF overwrites its target folder                                | Re-read CSVs / regenerate reports after the final solve; copy runs use `result/copied` |
+| Base case changed during a what-if               | Script or solve ran without `onCopy: true`                            | Reload/copy, then re-apply on the copy only                                      |
+| `no working copy; run interpss_case_copy first`  | `onCopy: true` without a prior copy                                   | Call `interpss_case_copy` immediately before the tool                            |
 | OptAdj refuses: generators have no P gen limit   | Missing `pGenLimit`                                                   | Run the case’s limit-setup script (IEEE39: `ieee39_limit_setup.gvy`)             |
 | OptAdj refuses: branches have no rating MVA 1    | Missing `ratingMva1` / `LimMvaA`                                      | Same — rate branches before the scan                                             |
 | `a basecase OptAdj run has no contingencies`     | `contingencyFile` passed with `genAdjBaseCase`                        | Drop the file, or switch to `genAdjCA_N-1`                                        |
-| ACLF/CA still show pre-OptAdj dispatch           | Expected the file, but held model was not mutated / or was reloaded   | OptAdj mutates the held net; do not reload if you want the redispatched state    |
+| ACLF/CA still show pre-OptAdj dispatch           | Ran without `applyAndSolve`, or reloaded / refreshed the copy         | Pass `applyAndSolve: true`, or re-apply from the gen CSV; do not refresh if you want the redispatched state |
 | Some N-1 pairs still above 100% after OptAdj     | Gen P limits / LP feasibility                                         | Normal when limits bind; check `adjP` and tighten ratings or widen gen limits    |
 
 
@@ -555,16 +611,16 @@ Suggested follow-on: `$ipss-case-aclf` or `$ipss-case-ca` on the redispatched he
 
 - [load-q-adjustment.md](../load-q-adjustment.md) — load-Q method, conventions, IEEE14 walkthroughs
 - [gen_opt_adjustment.md](../gen_opt_adjustment.md) — OptAdj method, samples, SSA/null paths, anchors
-- [oneline_diagram_user_guide.md](oneline_diagram_user_guide.md) — Diagram tab OptAdj loading tooltips (0.7.7+)
+- [working_copy_scenario_approach.md](../diagnosis/working_copy_scenario_approach.md) — working-copy what-if pattern
+- [oneline_diagram_user_guide.md](oneline_diagram_user_guide.md) — Diagram tab OptAdj loading tooltips (0.7.7+); CopiedCase source for copy results
 - [dsh_plugin_user_guide.md](dsh_plugin_user_guide.md) — InterPSS tab, Chat tools, OptAdj overview
 - [batch_chat_user_guide.md](batch_chat_user_guide.md) — batch `/ipss-sim` style runs
 - [IpssCmd.md](../../IpssCmd.md) — CLI `optadj` subcommand
-- [Release-V0.8.24.md](../release_note/Release-V0.8.24.md) — current plugin line; OptAdj trail in [Release-V0.7.15.md](../release_note/Release-V0.7.15.md)
+- [Release-V0.8.24.md](../release_note/Release-V0.8.24.md) — current plugin line; OptAdj trail in [Release-V0.7.15.md](../release_note/Release-V0.7.15.md); copy/OptAdj flags in [interpss-tools.md](../interpss-tools.md) (0.8.30–0.8.47)
 - Skills: `$ipss-adj-aclf-loadq` (load-Q), `$ipss-adj-optgenp` (gen redispatch), `$ipss-case-load`,
-`$ipss-case-aclf`, `$ipss-case-ca`, `$ipss-case-script`, `$ipss-case-summary`
+`$ipss-case-copy`, `$ipss-case-aclf`, `$ipss-case-ca`, `$ipss-case-script`, `$ipss-case-summary`
 - Load-Q Example A scripts: `wspace/data/ieee/Ieee14Bus_LargeLoadQ/scripts/`
 - Load-Q Example B scripts: `wspace/data/ieee/Ieee14Bus_LargeLoadQ2/scripts/`
 - OptAdj IEEE39 limits: `wspace/data/ieee/ieee39/scripts/ieee39_limit_setup.gvy`
 - OptAdj samples: `src/main/java/org/interpss/sample/optadj/`
   (`IEEE39_OptBasecase_SsaResult_Sparse_Sample`, `IEEE39_OptN1Scan_SsaResult_Sparse_Sample`)
-
