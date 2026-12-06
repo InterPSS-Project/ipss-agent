@@ -26,7 +26,7 @@ For natural-language runs against the **in-memory** case (Chat tools), see [Inte
   - Built CLI: `target/ipss-agent-cmd-1.0.0-uber.jar` (`./mvnw -q clean package`; see [Setup.md](../../Setup.md))
   - Case files under `wspace/data/**`
   - ACLF options file: `config/aclf_run.json`
-  - Plugin **0.8.24+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-0.8.24.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
+  - Plugin **0.9.0+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-0.9.0.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
 
 ### Activation gate
 
@@ -87,16 +87,19 @@ You can then run the power system simulation workflow or chat following the proc
 
 The tab bar reads **Chat · InterPSS · Diagram · Trajectory**. The **Diagram** tab draws the
 one-line diagram of whichever case the InterPSS tab has selected (from that case’s `diagram/`
-folder). Plugin **0.8.24** is the recommended install (Diagram line through 0.6.37; BPA Dat
-0.7.1+; CA solver knobs 0.7.2+ / `woodburyMonitorBatchSize` 0.8.8+; OptAdj chat tool 0.7.4+;
-OptAdj Diagram tooltip loadings 0.7.7+; click-to-select 0.7.13+; gen/load symbols 0.7.14+;
-free-end edge preview 0.7.15+; settings-family dialogs 0.7.16+; InterPSS Workspace 0.7.18+ /
-Simu Case follow 0.8.2+; ACLF/CA log toggles 0.7.22–0.7.28; CA **Report** 0.8.11+; Workspace
-context menu 0.8.14–0.8.20; bridge log under `wspace/logs/` 0.8.22+ / JVM opts fix 0.8.24).
+folder). Plugin **0.9.0** is the recommended install (Diagram line through 0.6.37; BPA Dat
+0.7.1+; CA solver knobs 0.7.2+ / `woodburyMonitorBatchSize` 0.8.8+; OptAdj chat tool 0.7.4+ /
+`onCopy` + `applyAndSolve` 0.8.46–0.8.47; OptAdj Diagram tooltip loadings 0.7.7+; click-to-select
+0.7.13+; gen/load symbols 0.7.14+; free-end edge preview 0.7.15+; settings-family dialogs 0.7.16+;
+InterPSS Workspace 0.7.18+ / Simu Case follow 0.8.2+; ACLF/CA log toggles 0.7.22–0.7.28; CA
+**Report** 0.8.11+; Workspace context menu 0.8.14–0.8.20; bridge log under `wspace/logs/` 0.8.22+
+/ JVM opts fix 0.8.24; working copy + Diagram **CopiedCase** 0.8.30–0.8.42).
 
 On the tab you can:
 
 - **Zoom / pan** with the toolbar (**− · [level ▾] · +**; **Fit** is the picker’s last entry)
+- **Basecase / CopiedCase** result-source select (**0.8.37+**) — annotate from `result/` or
+  `result/copied/<stem>_copy_*` (CopiedCase enabled only when this case’s copy network-info exists)
 - **Search** (🔍) for a bus number, `Bus-N`, part of a name, or a branch as `A->B` / `Bus-A -> Bus-B` — matches paint **green** and **OK** centres the view (not at Fit)
 - **Filter** (▼) by area / zone / |V| band / base-case or contingency loading
 - **Gear** (⚙) to edit flag colours and thresholds in `config/net_diagram.json` (and the birdseye switch)
@@ -534,8 +537,8 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 - OptAdj method and IEEE39 anchors — [gen_opt_adjustment.md](../gen_opt_adjustment.md)
 - Load-Q / OptAdj user workflows — [loadflow-adjustment-user-guide.md](loadflow-adjustment-user-guide.md)
 - InterPSS DSH Chat tools (developer reference) — [interpss-tools.md](../interpss-tools.md)
-- Current package **0.8.24** (Workspace menu/Rename, `wspace/logs/`, JVM opts; trail since 0.8.12) — [Release-V0.8.24.md](../release_note/Release-V0.8.24.md)
+- Current package **0.9.0** (working copy, CopiedCase, OptAdj `onCopy` / `applyAndSolve`; trail since 0.8.24) — [Release-V0.9.0.md](../release_note/Release-V0.9.0.md)
 - Batch Chat / `/ipss-sim` — [batch_chat_user_guide.md](batch_chat_user_guide.md)
 - Interactive HTML dashboards and NERC slide decks — see the README Reference table (nerc-report-html / nerc-report-slides skills)
-- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `0.8.24` tarball)
+- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `0.9.0` tarball)
 

@@ -73,7 +73,7 @@ Open the iPSS Agent folder as a workspace in DSH. You can then run the power sys
 
 ## Release notes
 
-- Latest: [Release-V0.8.24.md](docs/release_note/Release-V0.8.24.md) (`@deepseek-ai/dsh-interpss` **0.8.24**)
+- Latest: [Release-V0.9.0.md](docs/release_note/Release-V0.9.0.md) (`@deepseek-ai/dsh-interpss` **0.9.0**)
 - Earlier: [docs/release_note/](docs/release_note/)
 
 
