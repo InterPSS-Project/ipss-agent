@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.8.45**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.8.47**.
 
 ## Tool surface
 
@@ -18,7 +18,7 @@ Reference implementation: `interpss-persistent/lib/index.js` (Host) and
 | `interpss_run_aclf` | Run an AC load flow (ACLF) and report convergence | Writes `<stem>_DF_{bus,branch,gen,load}.csv` and `<stem>_network_info.txt` under `wspace/<case dir>/result/` |
 | `interpss_case_summary` | Summarize the bridge-held case: net totals, or a top-N ranking by scope | None — reads the in-memory model |
 | `interpss_run_ca` | DC contingency analysis (N-1 screening) with the CA dialog bypassed, and report the overload summary | Writes `<stem>_DF_contingency.csv` under `wspace/<case dir>/result/` |
-| `interpss_case_optadj` | Generator redispatch (OptAdj) for basecase or N-1 overloads: SSA scan → linear-program redispatch → re-check, and report before/after counts | **Mutates the held model's generator P** (like `interpss_run_gvy`); writes `<stem>_DF_optadj_gen.csv` and `<stem>_DF_optadj_branch.csv` under `wspace/<case dir>/result/` |
+| `interpss_case_optadj` | Generator redispatch (OptAdj) for basecase or N-1 overloads: SSA scan → linear-program redispatch → re-check, and report before/after counts | **Mutates the held model's generator P** (like `interpss_run_gvy`); writes `<stem>_DF_optadj_gen.csv` and `<stem>_DF_optadj_branch.csv` under `wspace/<case dir>/result/`, or the `<stem>_copy_…` pair under `result/copied` with `onCopy: true` |
 | `interpss_run_gvy` | Apply Groovy to the bridge-held case — a `.gvy` file from the case folder's `scripts/` directory, the source itself (0.4.9+), or an array of those applied in order (0.4.11+) | Mutates the held model in place (no rollback); `reload: true` re-parses the case once, before the first script |
 
 All eight are registered once at the end of `apply()` and are **global to the host process**;
@@ -29,8 +29,10 @@ explicit failure message rather than a missing tool.
 descriptions, and every `ipss-case-*` skill (`info`, `aclf`, `summary`, `script`, `ca`, `optadj`) say to call
 it before the others when the selected case has not been loaded yet. Nothing enforces the order — each tool
 still loads on demand, so skipping the step is safe, just less explicit. After a successful
-`interpss_case_copy`, summary / ACLF / CA / Groovy / OptAdj run against the working copy until
-`interpss_case_load` or `reload: true` replaces the base and discards that copy.
+`interpss_case_copy`, summary / CA / Groovy run against the working copy until
+`interpss_case_load` or `reload: true` replaces the base and discards that copy. ACLF and OptAdj are
+explicit instead: a default run takes the base (and leaves the copy alone), and `onCopy: true` takes
+the copy and writes beside it under `result/copied`.
 
 ```js
 // lib/index.js — apply()
@@ -331,6 +333,8 @@ tool's contract.
 | `contingencyFile` | all N-1 outages | `genAdjCA_N-1` only: the contingency JSON, addressable exactly like the CA tool's `contingencyFile`. The basecase mode **rejects** it |
 | `optAdjConfig` | — | The same keys as one object (partial; an unknown key is rejected with the list of known ones). The scalar arguments above win per key |
 | `reload` | `false` | Re-parse the case file before running |
+| `onCopy` | `false` | Redispatch the working copy created by `interpss_case_copy` instead of the base, writing `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` (N1 infix included) under `result/copied`. The copy must exist for this case; the combination with `reload` is refused |
+| `applyAndSolve` | `false` | Write the LP's per-generator `adjP` back onto the redispatch target (the base, or the copy with `onCopy`) as `genP + adjP`, then run an AC load flow on that net into the same result folder. Adds `aclfRan` / `aclfConverged` to the reply |
 
 The run configuration resolves most-specific-first: `optAdjConfig` → the scalar file-key arguments →
 the case folder's `config/opt_adj_run.json` → the built-in defaults. There is no filename
@@ -357,6 +361,26 @@ The tool's own `optAdjType` argument advertises the canonical token only.
 | --- | --- |
 | `<stem>_DF_optadj_gen.csv` (basecase) / `<stem>_DF_optadj_N1_gen.csv` (`genAdjCA_N-1`) | `genName,genP,adjP,limitMax,limitMin` — one row per generator the optimizer reported on, largest `adjP` first, in **MW** (the optimizer's own unit: a `[0, 7] pu` limit appears as `limitMax = 700`) |
 | `<stem>_DF_optadj_branch.csv` (basecase) / `<stem>_DF_optadj_N1_branch.csv` (`genAdjCA_N-1`) | `branchId,outageBranchId,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct` — one row per scanned entry, before **and** after; `outageBranchId` is empty in basecase mode |
+
+**Base and copy are explicit (0.8.46).** A default run is the *base* run: it redispatches the cached
+base case even when a working copy exists, and leaves that copy untouched — the OptAdj counterpart of
+`runAclfOnBase`. `onCopy: true` drives `IpssAgentBridge.runOptAdjOnCopy`, which redispatches the copy
+(`OptAdjRunner.runOnNet` on `aclfNetCopy`) and writes the same pair under `result/copied` with the
+`<stem>_copy` stem, so a what-if redispatch lands beside the copy's ACLF tables and the stored case's
+`result/` files stay untouched. The two runs are mutually exclusive by result name and by model, and
+the combination with `reload` is refused with the reason (a reload replaces the base and clears the
+copy). The copy variant has no CLI path — `IpssCmd optadj` parses the case in its own JVM and holds no
+working copy — so it needs the in-process bridge.
+
+**Applying the redispatch (0.8.47).** The LP's `adjP` otherwise lives only in the two CSVs: the
+runner reports the move and leaves the model's schedule alone. `applyAndSolve: true` closes that gap —
+`OptAdjRunner.runOnNet(..., applyToNet)` sets each reported generator to `genP + adjP` (absolute, in pu
+on the network's MVA base, reactive part untouched) and the bridge then runs `AclfRunner.runOnNet` on the
+same net, so an adjusted operating point reaches the held model and every later tool. The ACLF tables go
+to the run's own folder — `result/` for the base, `result/copied/` (with the `<stem>_copy` stem) for the
+copy — as `<stem>_DF_bus/branch/gen/load.csv` plus `<stem>_network_info.txt`, alongside the OptAdj pair. It
+drives two distinct bridge entry points, `runOptAdjAndSolve` and `runOptAdjOnCopyAndSolve`, so a JAR that
+predates them is reported instead of silently skipping the half.
 
 The result value carries the mode, both resolved thresholds, `contingencies`, `scanned` (candidate
 entries), `overLimitBefore`/`overLimitAfter` (entries at or above the OptAdj threshold),
@@ -880,6 +904,8 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.43 | **ToTop / ToEnd in the file preview header.** The plugin contributes two text buttons to `sidebar.right.tab.document.actions`; each walks to the preview body's overflowing scrollport (code body or plain text) and jumps to its start or end. 426 checks |
 | 0.8.44 | **ToTop / ToEnd use icons.** The two preview-header actions render the `assets/to-top.svg` / `assets/to-end.svg` glyphs inline (arrow into the top/bottom rule) instead of text labels; tooltips and accessible names keep the ToTop/ToEnd wording. 426 checks |
 | 0.8.45 | **ToEnd reaches the true file end.** The button now clicks the preview's `Load more` control until every text page is loaded (or EOF/120 s), then scrolls to the real bottom, instead of jumping only to the end of the cached pages. 426 checks |
+| 0.8.46 | **OptAdj can redispatch the working copy.** `interpss_case_optadj` gains `onCopy`: the run drives the new `IpssAgentBridge.runOptAdjOnCopy`, which calls `OptAdjRunner.runOnNet` on `aclfNetCopy` and writes the quad under `result/copied` with the `<stem>_copy` stem (`<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv`, `_N1` infix included), so a what-if redispatch leaves the stored case and its `result/` files alone. The default becomes the *base* run explicitly — `targetBaseNet`, the OptAdj counterpart of `runAclfOnBase` — so a copy in the repository is no longer redispatched by a plain call; `onCopy` with `reload` is refused (a reload replaces the base and clears the copy), and the copy variant has no CLI fallback because `IpssCmd optadj` holds no working copy. `checkResult`'s copy file list gains the four `_copy_DF_optadj_*` names so the Diagram tab's CopiedCase tooltip can read them, and the bridge reply is now built by one `optAdjJson` helper shared by both entry points. Host + Java changed, so install the tarball and restart the app; the client half is unchanged. 428 checks |
+| 0.8.47 | **OptAdj can apply the redispatch and solve it.** `interpss_case_optadj` gains `applyAndSolve`: the run writes each reported generator's `adjP` back onto the redispatch target (`OptAdjRunner.runOnNet(..., applyToNet)` sets `genP + adjP` in pu on the MVA base, reactive part untouched) and then solves that net in AC, so the adjusted operating point reaches the held model instead of living only in the two CSVs. Two distinct bridge entry points carry it — `runOptAdjAndSolve` (base) and `runOptAdjOnCopyAndSolve` (copy) — both delegating to one private `runOptAdjOn` with the four public methods, and the ACLF tables land in the run's own folder (`result/`, or `result/copied/` with the `<stem>_copy` stem) beside the OptAdj pair; the reply adds `aclfRan` / `aclfConverged` and the card a convergence line. The apply flag is explicit, not implied by the ACLF config path, so a case without `config/aclf_run.json` can still ask for it. Host + Java changed, so install the tarball and restart the app. 429 checks |
 
 ## Troubleshooting
 

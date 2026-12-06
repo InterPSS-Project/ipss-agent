@@ -611,6 +611,32 @@ check('the gvy tool can edit the working copy',
   && rd(LIB_HOST).indexOf('async runGvyOnCopy(format, absCase, absScript, reload)') >= 0
   && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'))
        .indexOf('public synchronized String runGvySourceOnCopy') >= 0);
+const BRIDGE_JAVA = join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java');
+check('the OptAdj tool can redispatch the working copy into result/copied',
+  rd(LIB_HOST).indexOf("bridge.runOptAdjOnCopy(target.format, absCase, absCont, absResults,") >= 0
+  && rd(LIB_HOST).indexOf('async runOptAdjOnCopy(format, absCase, absCont, absResults, stem, optAdjType,') >= 0
+  && rd(LIB_HOST).indexOf("const resultDir = parent + '/result' + (onCopy ? '/copied' : '')") >= 0
+  && rd(LIB_HOST).indexOf("onCopy cannot be combined with reload: reload replaces the base and clears ") >= 0
+  && rd(LIB_HOST).indexOf('resultStem + \'_DF_optadj_branch.csv\'') >= 0
+  && rd(BRIDGE_JAVA).indexOf('public synchronized String runOptAdjOnCopy') >= 0
+  && rd(BRIDGE_JAVA).indexOf('OptAdjRunner.runOnNet(net, resultsDir, stem,') >= 0);
+check('the OptAdj tool can apply the redispatch and solve the net in AC',
+  rd(LIB_HOST).indexOf('applyAndSolve: {') >= 0
+  && rd(LIB_HOST).indexOf("applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy'") >= 0
+  && rd(LIB_HOST).indexOf("applyAndSolve ? 'runOptAdjAndSolve' : 'runOptAdjWithConfig'") >= 0
+  && rd(LIB_HOST).indexOf('bridge.runOptAdjOnCopyAndSolve(target.format, absCase, absCont, absResults, resultStem,') >= 0
+  && rd(LIB_HOST).indexOf('bridge.runOptAdjAndSolve(target.format, absCase, absCont, absResults, stem,') >= 0
+  && rd(LIB_HOST).indexOf('async runOptAdjAndSolve(format, absCase, absCont, absResults, stem, reload, optAdjType,') >= 0
+  && rd(LIB_HOST).indexOf('aclfRan: { type: \'boolean\' }') >= 0
+  && rd(LIB_HOST).indexOf("value.aclfConverged = parsed.aclfConverged === true") >= 0
+  && rd(LIB_HOST).indexOf('await resolveAclfConfigPath(ctx, root, target.input)') >= 0
+  && rd(BRIDGE_JAVA).indexOf('public synchronized String runOptAdjOnCopyAndSolve') >= 0
+  && rd(BRIDGE_JAVA).indexOf('public synchronized String runOptAdjAndSolve') >= 0
+  && rd(BRIDGE_JAVA).indexOf('AclfRunner.runOnNet(net, absoluteAclfConfigPath, resultsDir, stem)') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'))
+       .indexOf('applyAdjustments(net, adjustments)') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'))
+       .indexOf('gen.setGen(new Complex((result.genP() + result.adjP()) / baseMva, q))') >= 0);
 check('the default ACLF run solves the base case and keeps the copy',
   rd(LIB_HOST).indexOf("bridge.runAclfOnBase(target.format, absCase, absCfg, absResults, stem)") >= 0
   && rd(LIB_HOST).indexOf('async runAclfOnBase(format, absCase, absCfg, absResults, stem)') >= 0

@@ -373,6 +373,10 @@ named without `SsaResult` in the class name (e.g. `IEEE39_OptBasecase_Sparse_Sam
 - Runner / bridge / CLI: `src/main/java/org/interpss/agent/runner/OptAdjRunner.java`,
   `IpssAgentBridge.runOptAdjWithConfig`, `IpssCmd optadj`
 - Tool: `interpss_case_optadj` — [interpss-tools.md](interpss-tools.md) and the `$ipss-adj-optgenp` skill
+- Base vs working copy: a plain call redispatches the base case; `onCopy: true` redispatches the copy
+  made by `interpss_case_copy` and writes `result/copied/<stem>_copy_DF_optadj_*` (0.8.46)
+- Apply and solve: `applyAndSolve: true` writes the reported `adjP` back onto the redispatch target
+  (`genP + adjP`) and runs ACLF on it, so the adjusted dispatch reaches the held model (0.8.47)
 - Diagram tooltips: [oneline_diagram_user_guide.md](user_guide/oneline_diagram_user_guide.md),
   [oneline-diagram-process.md](oneline-diagram-process.md)
 - Case limits script: `wspace/data/ieee/ieee39/scripts/ieee39_limit_setup.gvy`

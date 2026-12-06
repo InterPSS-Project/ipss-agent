@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.commons.math3.complex.Complex;
 import org.dflib.DataFrame;
 import org.dflib.csv.Csv;
 import org.interpss.agent.cli.CliArgs;
@@ -28,6 +29,7 @@ import com.interpss.core.algo.dclf.DclfMethod;
 import com.interpss.core.algo.dclf.solver.IDclfSolver;
 import com.interpss.core.contingency.dclf.DclfBranchOutage;
 import com.interpss.core.funcImpl.dclf.AclfNetSsaHelper;
+
 import com.interpss.core.net.Branch;
 import com.interpss.optadj.algo.lf.AclfNetContigencyOptimizer;
 import com.interpss.optadj.algo.lf.AclfNetLoadFlowOptimizer;
@@ -88,6 +90,19 @@ public final class OptAdjRunner {
      */
     public static OptAdjSummary runOnNet(AclfNetwork net, Path resultsDir, String stem,
             Path contPath, String optAdjType, OptAdjRunConfig config) throws Exception {
+        return runOnNet(net, resultsDir, stem, contPath, optAdjType, config, false);
+    }
+
+    /**
+     * As above, with {@code applyToNet} controlling whether the optimizer's own {@code adjP} rows are
+     * written back onto {@code net}'s generator P. The default run reports the redispatch and leaves
+     * the model's schedule alone; {@code applyToNet} moves each reported generator to
+     * {@code genP + adjP} (absolute, in pu on the network's MVA base) so a following AC load flow —
+     * or any other tool reading the held model — sees the redispatched operating point. The reactive
+     * part of every generator is left untouched.
+     */
+    public static OptAdjSummary runOnNet(AclfNetwork net, Path resultsDir, String stem,
+            Path contPath, String optAdjType, OptAdjRunConfig config, boolean applyToNet) throws Exception {
         OptAdjRunConfig cfg = config == null ? OptAdjRunConfig.DEFAULT : config;
         String type = OptAdjRunConfig.parseType(optAdjType, "optAdjType");
         boolean caN1 = OptAdjRunConfig.isCaN1(type);
@@ -171,6 +186,10 @@ public final class OptAdjRunner {
         String branchCsv = stem + suffix + "_branch.csv";
         Csv.saver().save(genFrame(adjustments), resultsDir.resolve(genCsv).toString());
         Csv.saver().save(branchFrame(before, after, caN1), resultsDir.resolve(branchCsv).toString());
+
+        if (applyToNet) {
+            applyAdjustments(net, adjustments);
+        }
 
         int gensAdjusted = 0;
         for (GenAdjustResult result : adjustments.values()) {
@@ -309,6 +328,51 @@ public final class OptAdjRunner {
                 throw new IllegalStateException("branch " + entry.getOverLimitBranchId()
                         + " has no usable rating: its loading could not be computed");
             }
+        }
+    }
+
+    /**
+     * Write the optimizer's per-generator result back onto the network: each reported generator moves
+     * to {@code genP + adjP}, in pu on the network's MVA base, with its reactive part unchanged.
+     * Absolute values (not deltas) keep the step idempotent and immune to a model whose schedule
+     * already carries a previous adjustment.
+     * <p>
+     * A reported generator that is not in the network is a real inconsistency (the model changed
+     * under the run), so it is named instead of being skipped silently.
+     */
+    private static void applyAdjustments(AclfNetwork net, Map<String, GenAdjustResult> adjustments) {
+        if (adjustments.isEmpty()) {
+            return;
+        }
+        Map<String, AclfGen> byName = new LinkedHashMap<>();
+        net.createAclfGenUIDLookupTable(true).values().forEach(gen -> {
+            String key = gen.getName() != null ? gen.getName() : gen.getId();
+            if (key != null) {
+                byName.putIfAbsent(key, gen);
+            }
+        });
+        double baseMva = net.getBaseMva();
+        List<String> missing = new ArrayList<>();
+        for (Map.Entry<String, GenAdjustResult> entry : adjustments.entrySet()) {
+            GenAdjustResult result = entry.getValue();
+            AclfGen gen = byName.get(entry.getKey());
+            if (result == null) {
+                continue;
+            }
+            if (gen == null) {
+                missing.add(entry.getKey());
+                continue;
+            }
+            if (Math.abs(result.adjP()) <= 1e-9) {
+                continue;
+            }
+            Complex scheduled = gen.getGen();
+            double q = scheduled == null ? 0.0 : scheduled.getImaginary();
+            gen.setGen(new Complex((result.genP() + result.adjP()) / baseMva, q));
+        }
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException(missing.size() + " adjusted generator(s) are not in the network: "
+                    + String.join(", ", missing.subList(0, Math.min(5, missing.size()))));
         }
     }
 

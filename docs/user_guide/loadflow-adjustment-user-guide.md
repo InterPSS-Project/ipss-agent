@@ -297,6 +297,19 @@ mode is not one of the six file keys the record reads (0.7.11): when neither the
 names one, a contingency file means N-1 and otherwise the basecase, which is how a CLI run of the same
 file decides it.
 
+**Base or working copy (0.8.46).** A plain run is the *base* run: it redispatches the cached base case even
+when a working copy exists, and leaves that copy untouched. Pass `onCopy: true` to redispatch the copy that
+`interpss_case_copy` made instead — the two result files then land under `result/copied` as
+`<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` (`_N1` infix in the N-1 mode), beside the
+copy's ACLF tables, and the stored case's `result/` files stay untouched. `onCopy` cannot be combined with
+`reload` (a reload replaces the base and clears the copy), and it has no CLI equivalent.
+
+**Applying the redispatch (0.8.47).** The LP's `adjP` otherwise lives only in the two CSVs. Add
+`applyAndSolve: true` and the run writes `genP + adjP` back onto the redispatch target, then solves that net
+in AC — so a following ACLF, CA or report sees the adjusted operating point. The ACLF tables land in the same
+folder as the OptAdj pair (`result/`, or `result/copied/` for a copy run) and the card reports `aclfRan` /
+`aclfConverged`.
+
 
 ---
 

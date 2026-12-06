@@ -43,6 +43,8 @@ interpss_case_optadj({ case?, optAdjType?, scanLoadingThreshold?, optAdjLoadingT
 | `contingencyFile` | all N-1 outages | `genAdjCA_N-1` only: the contingency JSON, addressed exactly like the CA tool's argument; the basecase mode **rejects** it |
 | `optAdjConfig` | — | The same keys as one partial object; an unknown key is rejected with the list of known ones. The scalar arguments win per key |
 | `reload` | `false` | Re-parse the case file before running |
+| `onCopy` | `false` | Redispatch the working copy created by `interpss_case_copy` instead of the base; the pair lands under `result/copied` as `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` (`_N1` infix included). The copy must exist for this case; cannot be combined with `reload` |
+| `applyAndSolve` | `false` | After the redispatch, set every reported generator to `genP + adjP` on the redispatch target (the base, or the copy with `onCopy`) and run an AC load flow on it into the same result folder. The reply adds `aclfRan` / `aclfConverged` |
 
 Resolution is most-specific-first: `optAdjConfig` → the scalar file-key arguments → the case folder's
 `config/opt_adj_run.json` → the built-in defaults. `optAdjType` is **not** one of the six keys the Java
@@ -65,6 +67,28 @@ reports `expected genAdjBaseCase|genAdjCA_N-1`.
 The call returns the mode, both resolved thresholds, `contingencies`, `scanned`,
 `overLimitBefore` / `overLimitAfter`, `controlGens`, `gensAdjusted`, the two result file names and
 the runner's raw `OptAdjSummary` — field by field below under [Reading the result](#reading-the-result).
+
+**Base or working copy (0.8.46).** A plain call is the *base* run: it redispatches the cached base case even when a working copy exists and leaves that copy untouched. `onCopy: true` redispatches `aclfNetCopy` and writes beside the copy's ACLF tables under `result/copied` with the `<stem>_copy` stem, so a what-if redispatch never touches the stored case's `result/` files:
+
+```
+interpss_case_load({ case: '…' }); interpss_case_copy()
+interpss_case_optadj({ optAdjType: 'genAdjBaseCase', onCopy: true })   // result/copied
+```
+
+`onCopy` with `reload: true` is refused (a reload replaces the base and clears the copy), and the copy variant has no CLI path — `IpssCmd optadj` holds no working copy.
+
+**Applying the redispatch (0.8.47).** By default the LP's `adjP` lives only in the two CSVs — the
+model keeps its schedule. `applyAndSolve: true` writes `genP + adjP` back onto the redispatch target
+and solves that net in AC, so a later `interpss_run_aclf`, `interpss_case_ca` or report sees the
+adjusted operating point:
+
+```
+interpss_case_optadj({ optAdjType: 'genAdjBaseCase', onCopy: true, applyAndSolve: true })
+```
+
+The ACLF tables land in the run's own folder (`result/copied/` with the `<stem>_copy` stem for a copy
+run) as `<stem>_DF_bus/branch/gen/load.csv` + `<stem>_network_info.txt`, and the reply reports
+`aclfRan` / `aclfConverged`.
 
 ## Preferred path (DeepSeek Harness)
 
@@ -288,19 +312,19 @@ the NERC report.
 
 ## Caveats
 
-- **The run mutates the held model's generator P** (the DCLF model is redispatched). A later
-  `interpss_run_aclf`, `interpss_run_ca` or report sees the adjusted dispatch, and a second OptAdj
-  call continues from it. Use `reload: true` — or reload the case in the tab — to start from the
-  case file again.
-- **Measured in this workspace (2026-10-10), that mutation did _not_ reach the held model** in either
-  mode. After a basecase run (3 gens adjusted, `Bus30-G1 +37.28 MW`) and after an N-1 run (6 adjusted,
-  `Bus30-G1 +450.0`, `Bus32-G1 −353.1`, `Bus35-G1 −268.1`), a read-only Groovy probe still reported
-  the scheduled `Bus30=2.5, Bus32=6.5, Bus35=6.5, Bus37=5.4 pu`, and the following `interpss_run_aclf`
-  rewrote `ieee39_DF_branch.csv` byte-identically (same md5) to the pre-run solve. Until that is
-  reconciled, treat the adjusted dispatch as living in the two OptAdj CSVs only: to have ACLF or CA
-  see it, re-apply the `genName`/`adjP` setpoints with an `interpss_run_gvy` script and re-solve. This
-  bullet records the measurement; [docs/interpss-tools.md](../../../docs/interpss-tools.md) and the
-  bullet above still state the documented behaviour.
+- **By default the run leaves the model's schedule alone**: the LP's `adjP` is reported in the two
+  CSVs and nothing else changes. `applyAndSolve: true` is what moves the model — it sets each
+  reported generator to `genP + adjP` on the redispatch target and solves that net in AC, after which
+  a later `interpss_run_aclf`, `interpss_run_ca` or report sees the adjusted operating point. With the
+  flag, a second OptAdj call continues from the adjusted dispatch; `reload: true` (or reloading in the
+  tab) starts from the case file again.
+- **Why the model used to keep its schedule (0.8.46 and earlier).** The runner only ever wrote the
+  LP's `adjP` to the two CSVs; the optimizer's internal DCLF mutation did not survive, which is what
+  the 2026-10-10 measurement recorded (scheduled `Bus30=2.5, Bus32=6.5, Bus35=6.5, Bus37=5.4 pu`
+  after a run, and a byte-identical `ieee39_DF_branch.csv` on the next ACLF). `applyAndSolve: true`
+  (0.8.47) is the supported way to move the model: it applies `genP + adjP` explicitly and solves.
+  Without it, treat the adjusted dispatch as CSV-only and re-apply the `genName`/`adjP` pairs with an
+  `interpss_run_gvy` script if you need a different tool to see them.
 - **OptAdj is a DCLF/LODF redispatch, not an AC OPF.** Confirm a stressed operating point with
   `interpss_run_aclf` before acting on it.
 - The post-opt re-check tracks **only the entries the scan found**; it does not discover new

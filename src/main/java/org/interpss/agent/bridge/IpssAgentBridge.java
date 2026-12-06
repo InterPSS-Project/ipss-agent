@@ -206,10 +206,76 @@ public final class IpssAgentBridge {
      * Writes {@code stem_DF_optadj_gen.csv} + {@code stem_DF_optadj_branch.csv}, or the
      * {@code _DF_optadj_N1_} pair in the N-1 mode, under {@code absoluteResultsDir}; the reply's
      * {@code genFile} / {@code branchFile} name the two files actually written.
+     * <p>
+     * This is the <em>base</em> run: it redispatches the cached base case even when a working copy
+     * exists, and leaves that copy untouched (the counterpart of {@link #runAclfOnBase}). Use
+     * {@link #runOptAdjOnCopy} to redispatch the copy instead.
      */
     public synchronized String runOptAdjWithConfig(String format, String absoluteCasePath,
             String absoluteContPath, String absoluteResultsDir, String stem, boolean reload,
             String optAdjType, String optAdjConfigJson) {
+        return runOptAdjOn(false, format, absoluteCasePath, absoluteContPath, absoluteResultsDir,
+                stem, reload, optAdjType, optAdjConfigJson, false, null);
+    }
+
+    /**
+     * Base run whose redispatch is then <em>applied</em> to the cached base case and solved in AC —
+     * the option that closes the gap the runner's own contract leaves open (the LP's per-generator
+     * {@code adjP} otherwise lives only in the two CSVs). Writes the OptAdj pair, moves every
+     * reported generator to {@code genP + adjP}, runs {@code AclfRunner.runOnNet} on the same net
+     * into the same results directory, and adds {@code aclfRan} / {@code aclfConverged} /
+     * {@code networkInfo} to the reply. {@code absoluteAclfConfigPath} is the case's
+     * {@code config/aclf_run.json}; null means the runner's defaults.
+     */
+    public synchronized String runOptAdjAndSolve(String format, String absoluteCasePath,
+            String absoluteContPath, String absoluteResultsDir, String stem, boolean reload,
+            String optAdjType, String optAdjConfigJson, String absoluteAclfConfigPath) {
+        return runOptAdjOn(false, format, absoluteCasePath, absoluteContPath, absoluteResultsDir,
+                stem, reload, optAdjType, optAdjConfigJson, true, absoluteAclfConfigPath);
+    }
+
+    /**
+     * OptAdj on the working copy created by {@link #copyCase()}, so a what-if redispatch leaves
+     * the stored base case and its {@code result/} files alone. The copy is redispatched exactly
+     * as the base would be (its generator P is mutated), and the caller chooses the results
+     * directory and stem — the chat tool passes {@code .../result/copied} and a {@code <stem>_copy}
+     * stem, so the pair lands beside the copy's ACLF tables as
+     * {@code <stem>_copy_DF_optadj_gen.csv} / {@code <stem>_copy_DF_optadj_branch.csv}.
+     * <p>
+     * There is no {@code reload} here: re-parsing replaces the base and clears the copy, so the
+     * caller must reload, copy again, then re-run (the Host refuses the combination outright).
+     */
+    public synchronized String runOptAdjOnCopy(String format, String absoluteCasePath,
+            String absoluteContPath, String absoluteResultsDir, String stem,
+            String optAdjType, String optAdjConfigJson) {
+        return runOptAdjOn(true, format, absoluteCasePath, absoluteContPath, absoluteResultsDir,
+                stem, false, optAdjType, optAdjConfigJson, false, null);
+    }
+
+    /**
+     * Copy run that also applies the redispatch to the copy and solves <em>that</em> net in AC,
+     * writing the ACLF tables beside the OptAdj pair under {@code absoluteResultsDir}
+     * ({@code .../result/copied} with the {@code <stem>_copy} stem for the chat tool). See
+     * {@link #runOptAdjAndSolve} for the reply fields.
+     */
+    public synchronized String runOptAdjOnCopyAndSolve(String format, String absoluteCasePath,
+            String absoluteContPath, String absoluteResultsDir, String stem,
+            String optAdjType, String optAdjConfigJson, String absoluteAclfConfigPath) {
+        return runOptAdjOn(true, format, absoluteCasePath, absoluteContPath, absoluteResultsDir,
+                stem, false, optAdjType, optAdjConfigJson, true, absoluteAclfConfigPath);
+    }
+
+    /**
+     * The shared body of the four OptAdj entry points: resolve the net the caller asked for (base or
+     * working copy), redispatch it, optionally apply that redispatch and solve it in AC, and reply.
+     * {@code applyAndSolve} is the flag; {@code absoluteAclfConfigPath} is only the ACLF solver
+     * config ({@code config/aclf_run.json}), and a null there means the loader's defaults — the flag
+     * stays the sole decision, so a case without that file can still ask for the apply.
+     */
+    private String runOptAdjOn(boolean onCopy, String format, String absoluteCasePath,
+            String absoluteContPath, String absoluteResultsDir, String stem, boolean reload,
+            String optAdjType, String optAdjConfigJson, boolean applyAndSolve,
+            String absoluteAclfConfigPath) {
         String type;
         OptAdjRunConfig config;
         try {
@@ -218,33 +284,58 @@ public final class IpssAgentBridge {
         } catch (RuntimeException e) {
             return error(e);
         }
+        AclfNetwork net;
+        if (onCopy) {
+            net = copyForCase(absoluteCasePath);
+            if (net == null) {
+                return copyUnavailable(absoluteCasePath);
+            }
+        } else {
+            try {
+                net = targetBaseNet(format, absoluteCasePath, reload);
+            } catch (Exception e) {
+                return error(e);
+            }
+        }
         try {
-            AclfNetwork net = targetNet(format, absoluteCasePath, reload);
             Path resultsDir = Paths.get(absoluteResultsDir);
             Files.createDirectories(resultsDir);
             OptAdjRunner.OptAdjSummary summary = OptAdjRunner.runOnNet(net, resultsDir, stem,
-                    optionalPath(absoluteContPath), type, config);
-            JsonObject o = new JsonObject();
-            o.addProperty("ok", true);
-            o.addProperty("format", format);
-            o.addProperty("input", absoluteCasePath);
-            o.addProperty("optAdjType", summary.optAdjType());
-            o.addProperty("scanLoadingThreshold", summary.scanThreshold());
-            o.addProperty("optAdjLoadingThreshold", summary.optAdjThreshold());
-            o.addProperty("contingencies", summary.contingencies());
-            o.addProperty("scanned", summary.scanned());
-            o.addProperty("overLimitBefore", summary.overLimitBefore());
-            o.addProperty("overLimitAfter", summary.overLimitAfter());
-            o.addProperty("controlGens", summary.controlGens());
-            o.addProperty("gensAdjusted", summary.gensAdjusted());
-            o.addProperty("gensWithoutPLimit", summary.gensWithoutPLimit());
-            o.addProperty("genFile", summary.genCsv());
-            o.addProperty("branchFile", summary.branchCsv());
-            o.addProperty("optAdjSummary", summary.toString());
+                    optionalPath(absoluteContPath), type, config, applyAndSolve);
+            JsonObject o = optAdjJson(format, absoluteCasePath, summary);
+            if (applyAndSolve) {
+                AclfRunner.runOnNet(net, absoluteAclfConfigPath, resultsDir, stem);
+                o.addProperty("aclfRan", true);
+                o.addProperty("aclfConverged", net.isLfConverged());
+                o.addProperty("networkInfo", IpssNetworkInfo.format(net));
+            }
             return GSON.toJson(o);
         } catch (Exception e) {
             return error(e);
         }
+    }
+
+    /** The OptAdj reply both entry points share: the summary fields plus the two CSV names. */
+    private JsonObject optAdjJson(String format, String absoluteCasePath,
+            OptAdjRunner.OptAdjSummary summary) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", true);
+        o.addProperty("format", format);
+        o.addProperty("input", absoluteCasePath);
+        o.addProperty("optAdjType", summary.optAdjType());
+        o.addProperty("scanLoadingThreshold", summary.scanThreshold());
+        o.addProperty("optAdjLoadingThreshold", summary.optAdjThreshold());
+        o.addProperty("contingencies", summary.contingencies());
+        o.addProperty("scanned", summary.scanned());
+        o.addProperty("overLimitBefore", summary.overLimitBefore());
+        o.addProperty("overLimitAfter", summary.overLimitAfter());
+        o.addProperty("controlGens", summary.controlGens());
+        o.addProperty("gensAdjusted", summary.gensAdjusted());
+        o.addProperty("gensWithoutPLimit", summary.gensWithoutPLimit());
+        o.addProperty("genFile", summary.genCsv());
+        o.addProperty("branchFile", summary.branchCsv());
+        o.addProperty("optAdjSummary", summary.toString());
+        return o;
     }
 
     /** The shared body: cached-or-loaded net in, contingency CSV out, JSON reply. */
@@ -487,6 +578,23 @@ public final class IpssAgentBridge {
             return net;
         }
         return activeNet();
+    }
+
+    /**
+     * The cached <em>base</em> case, never the working copy — the OptAdj counterpart of
+     * {@link #activeNet()}. OptAdj is an explicit base/copy tool ({@code runOptAdjWithConfig} vs
+     * {@link #runOptAdjOnCopy}), so its default run must not silently redispatch the copy the way
+     * a summary read may prefer it.
+     */
+    private AclfNetwork targetBaseNet(String format, String absoluteCasePath, boolean reload) throws Exception {
+        if (reload || repo.getAclfNetBase() == null || loadedInput == null
+                || !loadedInput.equals(absoluteCasePath)) {
+            AclfNetwork net = NetworkLoader.loadNetwork(format, absoluteCasePath);
+            repo.setAclfNetBase(net);
+            loadedInput = absoluteCasePath;
+            return net;
+        }
+        return repo.getAclfNetBase();
     }
 
     /**

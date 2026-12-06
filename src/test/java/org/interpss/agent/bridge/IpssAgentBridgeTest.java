@@ -1,6 +1,7 @@
 package org.interpss.agent.bridge;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -445,6 +446,202 @@ class IpssAgentBridgeTest {
         assertThat(resultsDir.resolve("ieee39_DF_optadj_gen.csv")).exists().content().isNotEmpty();
         assertThat(resultsDir.resolve("ieee39_DF_optadj_branch.csv")).exists().content().isNotEmpty();
         assertThat(o.get("optAdjSummary").getAsString()).contains("OptAdjSummary:");
+    }
+
+    /**
+     * The IEEE 39 fixture parsed fresh with the P-gen limits and branch ratings OptAdj needs, so a
+     * test can load it, copy it, and redispatch either side.
+     */
+    private String loadedIeee39WithLimits(String dirName) throws Exception {
+        Path caseDir = Files.createDirectories(tempDir.resolve(dirName));
+        Path ieee39 = caseDir.resolve("ieee39.ieee");
+        Files.copy(Path.of(AgentTestSupport.IEEE39_CASE).toAbsolutePath(), ieee39);
+        Path scripts = Files.createDirectories(caseDir.resolve("scripts"));
+        Files.writeString(scripts.resolve("limits.gvy"), """
+                import org.interpss.numeric.datatype.LimitType
+
+                aclfnet.busList.each { bus ->
+                    if (bus.genP == 0.0) { bus.contributeGenList.clear() }
+                }
+                aclfnet.createAclfGenUIDLookupTable(true).values().each { gen ->
+                    if (gen.name == "Bus39-G1") { gen.pGenLimit = new LimitType(10.0, 0.0) }
+                    else if (gen.name == "Bus38-G1") { gen.pGenLimit = new LimitType(8.3, 0.0) }
+                    else { gen.pGenLimit = new LimitType(7.0, 0.0) }
+                }
+                aclfnet.branchList.each { b -> b.ratingMva1 = b.isLine() ? 600.0 : 800.0 }
+                return 'ieee39 fixture applied'
+                """);
+        String absCase = ieee39.toString();
+        JsonObject applied = JsonParser.parseString(
+                bridge.runGvy("ieee", absCase, scripts.resolve("limits.gvy").toString(), true))
+                .getAsJsonObject();
+        assertThat(applied.get("ok").getAsBoolean()).as(applied.toString()).isTrue();
+        // The apply-and-solve half passes the case's own config/aclf_run.json, exactly as the Host's
+        // resolveAclfConfigPath does; an empty object keeps the runner's defaults.
+        Path cfgDir = Files.createDirectories(caseDir.resolve("config"));
+        Files.writeString(cfgDir.resolve("aclf_run.json"), "{}");
+        return absCase;
+    }
+
+    /** The {@code config/aclf_run.json} a solve-after-redispatch test passes to the bridge. */
+    private String aclfConfigFor(String dirName) {
+        return tempDir.resolve(dirName).resolve("config").resolve("aclf_run.json").toString();
+    }
+
+    /**
+     * The copy variant: the redispatch runs on the working copy and takes the caller's stem, so
+     * the pair lands beside the copy's ACLF tables under the {@code _copy_} names and the base
+     * result directory keeps no OptAdj files at all.
+     */
+    @Test
+    void runOptAdjOnCopy_redispatchesTheCopyAndWritesCopyNames() throws Exception {
+        String absCase = loadedIeee39WithLimits("ieee39copy");
+        assertThat(JsonParser.parseString(bridge.copyCase()).getAsJsonObject().get("ok").getAsBoolean())
+                .isTrue();
+
+        Path copyResults = tempDir.resolve("results").resolve("copied");
+        JsonObject o = JsonParser.parseString(bridge.runOptAdjOnCopy("ieee", absCase, null,
+                copyResults.toString(), "ieee39_copy", "genAdjBaseCase", "{}"))
+                .getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).as(o.toString()).isTrue();
+        assertThat(o.get("optAdjType").getAsString()).isEqualTo("genAdjBaseCase");
+        assertThat(o.get("genFile").getAsString()).isEqualTo("ieee39_copy_DF_optadj_gen.csv");
+        assertThat(o.get("branchFile").getAsString()).isEqualTo("ieee39_copy_DF_optadj_branch.csv");
+        assertThat(copyResults.resolve("ieee39_copy_DF_optadj_gen.csv")).exists().content().isNotEmpty();
+        assertThat(copyResults.resolve("ieee39_copy_DF_optadj_branch.csv")).exists().content().isNotEmpty();
+        // The base result directory is untouched by the copy run.
+        assertThat(resultsDir.resolve("ieee39_DF_optadj_gen.csv")).doesNotExist();
+        assertThat(resultsDir.resolve("ieee39_DF_optadj_branch.csv")).doesNotExist();
+    }
+
+    /**
+     * The default (base) run is explicit since the copy variant exists: with a working copy in the
+     * repository it still redispatches the base and writes the base-stem pair, so the two result
+     * sets cannot silently swap.
+     */
+    @Test
+    void runOptAdjWithConfig_redispatchesTheBaseEvenWhenACopyExists() throws Exception {
+        String absCase = loadedIeee39WithLimits("ieee39base");
+        assertThat(JsonParser.parseString(bridge.copyCase()).getAsJsonObject().get("ok").getAsBoolean())
+                .isTrue();
+
+        JsonObject o = JsonParser.parseString(bridge.runOptAdjWithConfig("ieee", absCase, null,
+                resultsDir.toString(), "ieee39", false, "genAdjBaseCase", "{}"))
+                .getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).as(o.toString()).isTrue();
+        assertThat(o.get("genFile").getAsString()).isEqualTo("ieee39_DF_optadj_gen.csv");
+        assertThat(resultsDir.resolve("ieee39_DF_optadj_gen.csv")).exists().content().isNotEmpty();
+        assertThat(tempDir.resolve("results").resolve("copied").resolve("ieee39_copy_DF_optadj_gen.csv"))
+                .doesNotExist();
+    }
+
+    /**
+     * The apply-and-solve option: the LP's adjP is written back onto the base case, so a following
+     * AC load flow sees a different dispatch and the ACLF tables land in the same results folder.
+     */
+    @Test
+    void runOptAdjAndSolve_appliesTheDispatchAndSolvesTheBase() throws Exception {
+        String absCase = loadedIeee39WithLimits("ieee39solve");
+
+        JsonObject o = JsonParser.parseString(bridge.runOptAdjAndSolve("ieee", absCase, null,
+                resultsDir.toString(), "ieee39", false, "genAdjBaseCase", "{}",
+                aclfConfigFor("ieee39solve")))
+                .getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).as(o.toString()).isTrue();
+        assertThat(o.get("aclfRan").getAsBoolean()).isTrue();
+        assertThat(o.get("aclfConverged").getAsBoolean()).isTrue();
+        assertThat(o.get("networkInfo").getAsString()).contains("Loadflow converged: true");
+        assertThat(resultsDir.resolve("ieee39_DF_bus.csv")).exists().content().isNotEmpty();
+        assertThat(resultsDir.resolve("ieee39_DF_branch.csv")).exists().content().isNotEmpty();
+        assertThat(resultsDir.resolve("ieee39_DF_optadj_gen.csv")).exists().content().isNotEmpty();
+        // The adjusted generator moved off its schedule: the CSV's largest row is applied.
+        String genCsv = Files.readString(resultsDir.resolve("ieee39_DF_optadj_gen.csv"));
+        String[] lines = genCsv.split("\\R");
+        assertThat(lines.length).isGreaterThan(1);
+        String[] first = lines[1].split(",");
+        String name = first[0];
+        double adjP = Double.parseDouble(first[2]);
+        assertThat(adjP).isNotZero();
+        JsonObject probe = JsonParser.parseString(bridge.runGvySource("ieee", absCase,
+                "def g = aclfnet.createAclfGenUIDLookupTable(true).values().find { it.name == '"
+                        + name + "' }; return (g.getGen().getReal() * 100)", false))
+                .getAsJsonObject();
+        assertThat(probe.get("ok").getAsBoolean()).as(probe.toString()).isTrue();
+        double appliedMw = Double.parseDouble(probe.get("returnValue").getAsString());
+        double scheduledMw = Double.parseDouble(first[1]);
+        assertThat(appliedMw).isCloseTo(scheduledMw + adjP, within(0.05));
+    }
+
+    /** Without the option the schedule is untouched, so the two contracts stay distinct. */
+    @Test
+    void runOptAdjWithConfig_leavesTheScheduleAloneWithoutApply() throws Exception {
+        String absCase = loadedIeee39WithLimits("ieee39noapply");
+
+        JsonObject o = JsonParser.parseString(bridge.runOptAdjWithConfig("ieee", absCase, null,
+                resultsDir.toString(), "ieee39", false, "genAdjBaseCase", "{}"))
+                .getAsJsonObject();
+        assertThat(o.get("ok").getAsBoolean()).as(o.toString()).isTrue();
+        assertThat(o.has("aclfRan")).isFalse();
+
+        String genCsv = Files.readString(resultsDir.resolve("ieee39_DF_optadj_gen.csv"));
+        String[] first = genCsv.split("\\R")[1].split(",");
+        JsonObject probe = JsonParser.parseString(bridge.runGvySource("ieee", absCase,
+                "def g = aclfnet.createAclfGenUIDLookupTable(true).values().find { it.name == '"
+                        + first[0] + "' }; return (g.getGen().getReal() * 100)", false))
+                .getAsJsonObject();
+        assertThat(probe.get("ok").getAsBoolean()).as(probe.toString()).isTrue();
+        assertThat(Double.parseDouble(probe.get("returnValue").getAsString()))
+                .isCloseTo(Double.parseDouble(first[1]), within(0.05));
+    }
+
+    /** The copy variant applies to the copy and writes both pairs under the copy stem. */
+    @Test
+    void runOptAdjOnCopyAndSolve_appliesToTheCopyAndWritesCopyTables() throws Exception {
+        String absCase = loadedIeee39WithLimits("ieee39copysolve");
+        assertThat(JsonParser.parseString(bridge.copyCase()).getAsJsonObject().get("ok").getAsBoolean())
+                .isTrue();
+
+        Path copyResults = tempDir.resolve("results").resolve("copied");
+        JsonObject o = JsonParser.parseString(bridge.runOptAdjOnCopyAndSolve("ieee", absCase, null,
+                copyResults.toString(), "ieee39_copy", "genAdjBaseCase", "{}",
+                aclfConfigFor("ieee39copysolve")))
+                .getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).as(o.toString()).isTrue();
+        assertThat(o.get("aclfRan").getAsBoolean()).isTrue();
+        assertThat(o.get("aclfConverged").getAsBoolean()).isTrue();
+        assertThat(copyResults.resolve("ieee39_copy_DF_bus.csv")).exists().content().isNotEmpty();
+        assertThat(copyResults.resolve("ieee39_copy_DF_optadj_gen.csv")).exists().content().isNotEmpty();
+        assertThat(resultsDir.resolve("ieee39_DF_bus.csv")).doesNotExist();
+        assertThat(resultsDir.resolve("ieee39_DF_optadj_gen.csv")).doesNotExist();
+    }
+
+    /** Without a working copy the copy variant refuses and names the fix. */
+    @Test
+    void runOptAdjOnCopy_failsWithoutACopy() {
+        bridge.loadCase("ieee", casePath);
+
+        JsonObject o = JsonParser.parseString(bridge.runOptAdjOnCopy("ieee", casePath, null,
+                resultsDir.toString(), "ieee14_copy", "genAdjBaseCase", "{}")).getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).isFalse();
+        assertThat(o.get("error").getAsString()).contains("no working copy; run interpss_case_copy first");
+    }
+
+    /** The copy variant keeps the same mode validation as the base variant. */
+    @Test
+    void runOptAdjOnCopy_rejectsAnUnknownMode() {
+        bridge.loadCase("ieee", casePath);
+        bridge.copyCase();
+
+        JsonObject o = JsonParser.parseString(bridge.runOptAdjOnCopy("ieee", casePath, null,
+                resultsDir.toString(), "ieee14_copy", "genAdjN2", "{}")).getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).isFalse();
+        assertThat(o.get("error").getAsString()).contains("unsupported optAdjType 'genAdjN2'");
     }
 
     @Test

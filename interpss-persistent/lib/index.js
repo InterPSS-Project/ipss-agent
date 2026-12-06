@@ -1749,6 +1749,13 @@ class InterpssService extends TypertRemoteService {
           resultStem + '_DF_branch.csv',
           resultStem + '_DF_gen.csv',
           resultStem + '_DF_load.csv',
+          // An OptAdj run with `onCopy` writes its pair here as `<stem>_copy_DF_optadj_*`, so the
+          // Diagram tab's CopiedCase tooltip can show the adjusted loadings the same way it does
+          // for the base tables above.
+          resultStem + '_DF_optadj_branch.csv',
+          resultStem + '_DF_optadj_N1_branch.csv',
+          resultStem + '_DF_optadj_gen.csv',
+          resultStem + '_DF_optadj_N1_gen.csv',
           resultStem + '_network_info.txt',
         ] : [
           stem + '_DF_bus.csv',
@@ -2464,14 +2471,27 @@ class InterpssService extends TypertRemoteService {
     if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
 
     const { parent, stem } = this.caseParts(caseInput)
-    const resultDir = parent + '/result'
+    // `onCopy` redispatches the working copy instead of the base: the pair lands beside the
+    // copy's ACLF tables (`result/copied`, `<stem>_copy` stem), so the stored case's result/
+    // files are untouched. A reload would replace the base and clear that copy, so it is refused.
+    const onCopy = input && input.onCopy === true
+    const applyAndSolve = input && input.applyAndSolve === true
+    const reload = input && input.reload === true
+    if (onCopy && reload) {
+      return {
+        ok: false,
+        error: 'onCopy cannot be combined with reload: reload replaces the base and clears the ' +
+          'working copy; reload, call interpss_case_copy, then run the redispatch on the copy',
+      }
+    }
+    const resultDir = parent + '/result' + (onCopy ? '/copied' : '')
+    const resultStem = onCopy ? stem + '_copy' : stem
 
     // The mode is not a file key, but the validator accepts one from the config payload (0.7.4–0.7.10
     // files name it) and canonicalises it; the RPC's own `optAdjType` wins over it.
     const resolved = await resolveOptAdjRunConfig(this.ctx, root, parent, input && input.config)
     if (!resolved.ok) return { ok: false, error: resolved.error }
     const config = resolved.config
-    const reload = input && input.reload === true
     const contRel = config.contingencyFile
     let requestedType = config[OPTADJ_MODE_KEY]
     if (input && input.optAdjType !== undefined && input.optAdjType !== null && input.optAdjType !== '') {
@@ -2486,18 +2506,92 @@ class InterpssService extends TypertRemoteService {
 
     // In-process bridge path (preferred): no JVM spawn, cached network.
     const bridge = this.bridge()
-    if (bridge !== undefined && typeof bridge.runOptAdjWithConfig === 'function') {
+    if (onCopy) {
+      // A copy run has no CLI equivalent (IpssCmd re-parses the case in its own JVM and holds no
+      // working copy), so the in-process bridge is the only path.
+      const copyMethod = applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy'
+      if (bridge === undefined || typeof bridge[copyMethod] !== 'function') {
+        return {
+          ok: false,
+          error: 'this bridge has no ' + copyMethod + ' entry point: interpss_case_copy and ' +
+            'onCopy need the in-process bridge; rebuild the uber JAR (see scripts/setup-java-bridge.sh)',
+        }
+      }
       try {
         const absCase = root + '/wspace/' + caseInput
         const absCont = contRel !== null ? root + '/wspace/' + contRel : null
         const absResults = root + '/wspace/' + resultDir
-        const raw = await bridge.runOptAdjWithConfig(format, absCase, absCont, absResults, stem, reload,
-          optAdjType, JSON.stringify(optAdjConfigPayload(config, optAdjType)))
+        const raw = applyAndSolve
+          ? await bridge.runOptAdjOnCopyAndSolve(format, absCase, absCont, absResults, resultStem,
+            optAdjType, JSON.stringify(optAdjConfigPayload(config, optAdjType)),
+            await resolveAclfConfigPath(this.ctx, root, caseInput))
+          : await bridge.runOptAdjOnCopy(format, absCase, absCont, absResults, resultStem,
+            optAdjType, JSON.stringify(optAdjConfigPayload(config, optAdjType)))
+        const parsed = JSON.parse(raw)
+        if (parsed && parsed.ok) {
+          const type = parsed.optAdjType || optAdjType
+          const names = optAdjResultNames(resultStem, type)
+          const value = {
+            ok: true,
+            resultDir: resultDir,
+            onCopy: true,
+            genFile: parsed.genFile || names.genFile,
+            branchFile: parsed.branchFile || names.branchFile,
+            optAdjType: type,
+            scanLoadingThreshold: parsed.scanLoadingThreshold,
+            optAdjLoadingThreshold: parsed.optAdjLoadingThreshold,
+            contingencies: parsed.contingencies,
+            scanned: parsed.scanned,
+            overLimitBefore: parsed.overLimitBefore,
+            overLimitAfter: parsed.overLimitAfter,
+            controlGens: parsed.controlGens,
+            gensAdjusted: parsed.gensAdjusted,
+            gensWithoutPLimit: parsed.gensWithoutPLimit,
+            optAdjSummary: typeof parsed.optAdjSummary === 'string' ? parsed.optAdjSummary : null,
+            stdout: parsed.stdout || '',
+            stderr: parsed.stderr || '',
+            input: caseInput,
+          }
+          if (parsed.aclfRan === true) {
+            value.aclfRan = true
+            value.aclfConverged = parsed.aclfConverged === true
+          }
+          return value
+        }
+        return { ok: false, error: parsed && parsed.error ? parsed.error : 'bridge runOptAdjOnCopy failed' }
+      } catch (e) {
+        return {
+          ok: false,
+          error: 'InterPSS generator redispatch failed: ' + (e && e.message ? e.message : String(e)),
+        }
+      }
+    }
+    const baseMethod = applyAndSolve ? 'runOptAdjAndSolve' : 'runOptAdjWithConfig'
+    if (applyAndSolve && (bridge === undefined || typeof bridge.runOptAdjAndSolve !== 'function')) {
+      // The apply-and-solve half has no CLI equivalent: IpssCmd parses the case, redispatches its
+      // own copy and holds no network to solve again.
+      return {
+        ok: false,
+        error: 'this bridge has no runOptAdjAndSolve entry point: applyAndSolve needs the in-process ' +
+          'bridge; rebuild the uber JAR (see scripts/setup-java-bridge.sh)',
+      }
+    }
+    if (bridge !== undefined && typeof bridge[baseMethod] === 'function') {
+      try {
+        const absCase = root + '/wspace/' + caseInput
+        const absCont = contRel !== null ? root + '/wspace/' + contRel : null
+        const absResults = root + '/wspace/' + resultDir
+        const payload = JSON.stringify(optAdjConfigPayload(config, optAdjType))
+        const raw = applyAndSolve
+          ? await bridge.runOptAdjAndSolve(format, absCase, absCont, absResults, stem, reload,
+            optAdjType, payload, await resolveAclfConfigPath(this.ctx, root, caseInput))
+          : await bridge.runOptAdjWithConfig(format, absCase, absCont, absResults, stem, reload,
+            optAdjType, payload)
         const parsed = JSON.parse(raw)
         if (parsed && parsed.ok) {
           const type = parsed.optAdjType || optAdjType
           const names = optAdjResultNames(stem, type)
-          return {
+          const value = {
             ok: true,
             resultDir: resultDir,
             genFile: parsed.genFile || names.genFile,
@@ -2517,6 +2611,11 @@ class InterpssService extends TypertRemoteService {
             stderr: parsed.stderr || '',
             input: caseInput,
           }
+          if (parsed.aclfRan === true) {
+            value.aclfRan = true
+            value.aclfConverged = parsed.aclfConverged === true
+          }
+          return value
         }
         return { ok: false, error: parsed && parsed.error ? parsed.error : 'bridge runOptAdj failed' }
       } catch (e) {
@@ -4492,7 +4591,16 @@ function caseOptAdjTool(ctx) {
       'baseFlowMW, loadingBeforePct, shiftedFlowMWAfter, loadingAfterPct) under ' +
       'wspace/<case dir>/result/ — or, for `optAdjType` "genAdjCA_N-1", the same pair under the N1 ' +
       'infix (<stem>_DF_optadj_N1_gen.csv / <stem>_DF_optadj_N1_branch.csv), so the two modes keep ' +
-      'separate result files. The reply\'s `genFile` / `branchFile` name what was written.',
+      'separate result files. The reply\'s `genFile` / `branchFile` name what was written. With ' +
+      '`onCopy: true` the redispatch runs on the working copy created by interpss_case_copy ' +
+      'instead of the base, and the same pair is written beside the copy\'s ACLF tables as ' +
+      '<stem>_copy_DF_optadj_gen.csv / <stem>_copy_DF_optadj_branch.csv under result/copied — the ' +
+      'copy must exist for this case, and onCopy cannot be combined with `reload` (a reload ' +
+      'replaces the base and clears the copy). With `applyAndSolve: true` the LP\'s per-generator ' +
+      'adjP is written back onto that same target (the base, or the copy with onCopy) and an AC load ' +
+      'flow is run on it, so the adjusted dispatch reaches the held model instead of living only in ' +
+      'the two OptAdj CSVs; the ACLF tables go to the same result folder and the reply adds ' +
+      '`aclfRan` / `aclfConverged`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -4548,6 +4656,25 @@ function caseOptAdjTool(ctx) {
             'model\'s generator P, so a second run continues from the adjusted dispatch unless this ' +
             'is set.',
         },
+        onCopy: {
+          type: 'boolean',
+          description:
+            'Redispatch the working copy created by interpss_case_copy instead of the base/active ' +
+            'model, writing <stem>_copy_DF_optadj_gen.csv / <stem>_copy_DF_optadj_branch.csv (N1 ' +
+            'infix included) under result/copied. The copy must exist for this case, and it cannot ' +
+            'be combined with `reload` (a reload replaces the base and clears the copy). Default false.',
+        },
+        applyAndSolve: {
+          type: 'boolean',
+          description:
+            'After the redispatch, apply every reported generator\'s adjP to the redispatch target ' +
+            '(the base, or the working copy with `onCopy`) and run an AC load flow on it, so the ' +
+            'adjusted operating point reaches the held model instead of living only in the two ' +
+            'OptAdj CSVs. The ACLF tables are written to the same result folder (result/ for the ' +
+            'base, result/copied for the copy) as <stem>_DF_bus/branch/gen/load.csv and ' +
+            '<stem>_network_info.txt, and the reply adds `aclfRan` / `aclfConverged`. Default false, ' +
+            'which leaves the model\'s generator schedule untouched.',
+        },
       },
     },
     output: {
@@ -4560,6 +4687,9 @@ function caseOptAdjTool(ctx) {
           source: { type: 'string' },
           format: { type: 'string' },
           resultDir: { type: 'string' },
+          onCopy: { type: 'boolean' },
+          aclfRan: { type: 'boolean' },
+          aclfConverged: { type: 'boolean' },
           optAdjType: { type: 'string' },
           genFile: { type: 'string' },
           branchFile: { type: 'string' },
@@ -4591,7 +4721,8 @@ function caseOptAdjTool(ctx) {
             type: 'text',
             text: [
               'InterPSS generator redispatch \u2014 ' + String(value.case || '') +
-                ' (source: ' + String(value.source || '') + ')',
+                ' (source: ' + String(value.source || '') + ')' +
+                (value.onCopy === true ? ' (working copy)' : ''),
               'Mode ' + mode + ' \u00b7 scan ' + num(value.scanLoadingThreshold) + '% \u00b7 enforce ' +
                 num(value.optAdjLoadingThreshold) + '%' +
                 (n1 ? ' \u00b7 ' + num(value.contingencies) + ' contingencies' : ''),
@@ -4600,7 +4731,11 @@ function caseOptAdjTool(ctx) {
                 ' control generators adjusted \u00b7 ' + num(value.scanned) + ' scanned entries',
               'Inputs: ' + inputs,
               'Results: wspace/' + String(value.resultDir || '') + ' (' + String(value.genFile || '') +
-                ', ' + String(value.branchFile || '') + ')',
+                ', ' + String(value.branchFile || '') + ')' +
+                (value.aclfRan === true
+                  ? '\nACLF after redispatch: ' + (value.aclfConverged === true ? 'converged' : 'NOT converged') +
+                    ' \u00b7 bus/branch/gen/load tables in the same folder'
+                  : ''),
             ].join('\n'),
           }]
         }
@@ -4618,6 +4753,7 @@ function caseOptAdjTool(ctx) {
           case: String(value.case || ''),
           source: String(value.source || ''),
           resultDir: String(value.resultDir || ''),
+          onCopy: value.onCopy === true,
           optadjGenCsv: String(value.genFile || ''),
           optadjBranchCsv: String(value.branchFile || ''),
         }
@@ -4643,6 +4779,19 @@ function caseOptAdjTool(ctx) {
       const source = resolvedCase.source
 
       const { parent, stem } = casePartsOf(target.input)
+
+      // `onCopy` redispatches the working copy: the pair lands beside the copy's ACLF tables
+      // (`result/copied`, `<stem>_copy` stem) so the stored case's result/ files stay untouched.
+      // A reload would replace the base and clear that copy, so the combination is refused.
+      const onCopy = args && args.onCopy === true
+      const applyAndSolve = args && args.applyAndSolve === true
+      const reloadCase = args && args.reload === true
+      if (onCopy && reloadCase) {
+        return fail('onCopy cannot be combined with reload: reload replaces the base and clears ' +
+          'the working copy; reload, call interpss_case_copy, then run the redispatch on the copy', 'argument')
+      }
+      const resultDir = parent + '/result' + (onCopy ? '/copied' : '')
+      const resultStem = onCopy ? stem + '_copy' : stem
 
       // File-key arguments, then the `optAdjConfig` object, then the case's opt_adj_run.json: a
       // later layer overrides an earlier one per key. The mode is the separate `optAdjType` arg
@@ -4707,45 +4856,84 @@ function caseOptAdjTool(ctx) {
       const optAdjType = resolveOptAdjType(requestedType || config[OPTADJ_MODE_KEY], config.contingencyFile)
 
       const bridge = ctx.get('javaBridge')
-      if (bridge === undefined || typeof bridge.runOptAdjWithConfig !== 'function') {
-        return fail('the in-process InterPSS bridge is unavailable; install java-bridge and rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source)
+      // One method per (target, apply) pair: the apply-and-solve variants are named distinctly so
+      // the bridge's reflection cannot resolve the wrong overload, and a JAR that predates them is
+      // reported instead of silently running without the apply.
+      const method = onCopy
+        ? (applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy')
+        : (applyAndSolve ? 'runOptAdjAndSolve' : 'runOptAdjWithConfig')
+      if (bridge === undefined || typeof bridge[method] !== 'function') {
+        // The copy run has no CLI path (IpssCmd holds no working copy), and the solve variants need
+        // the rebuilt JAR, so both land here instead of falling through to a shell-out.
+        return fail('this bridge has no ' + method + ' entry point' +
+          (onCopy ? ': onCopy needs the in-process bridge' : '') +
+          (applyAndSolve ? (onCopy ? ' and applyAndSolve needs the rebuilt JAR' : ', and applyAndSolve needs the rebuilt JAR') : '') +
+          '; install java-bridge and rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source)
       }
       try {
         const absCase = root + '/wspace/' + target.input
-        const absResults = root + '/wspace/' + parent + '/result'
+        const absResults = root + '/wspace/' + resultDir
         const absCont = config.contingencyFile === null ? null : root + '/wspace/' + config.contingencyFile
-        const raw = await bridge.runOptAdjWithConfig(target.format, absCase, absCont, absResults, stem,
-          args && args.reload === true, optAdjType, JSON.stringify(optAdjConfigPayload(config, optAdjType)))
+        const payload = JSON.stringify(optAdjConfigPayload(config, optAdjType))
+        // The ACLF step solves the same net into the same folder, so it takes the case's own
+        // config/aclf_run.json when that exists (the ACLF tool's own resolution order).
+        const aclfCfg = applyAndSolve ? await resolveAclfConfigPath(ctx, root, target.input) : null
+        const raw = onCopy
+          ? (applyAndSolve
+            ? await bridge.runOptAdjOnCopyAndSolve(target.format, absCase, absCont, absResults, resultStem,
+              optAdjType, payload, aclfCfg)
+            : await bridge.runOptAdjOnCopy(target.format, absCase, absCont, absResults, resultStem,
+              optAdjType, payload))
+          : (applyAndSolve
+            ? await bridge.runOptAdjAndSolve(target.format, absCase, absCont, absResults, stem,
+              args && args.reload === true, optAdjType, payload, aclfCfg)
+            : await bridge.runOptAdjWithConfig(target.format, absCase, absCont, absResults, stem,
+              args && args.reload === true, optAdjType, payload))
         const parsed = JSON.parse(raw)
         if (!parsed || parsed.ok !== true) {
-          return fail(String((parsed && parsed.error) || 'bridge runOptAdj failed'), source)
+          return fail(String((parsed && parsed.error) || 'bridge ' + method + ' failed'), source)
         }
         adoptLoadedCase(sessionId, target)
-        const type = typeof parsed.optAdjType === 'string' ? parsed.optAdjType : optAdjType
-        const names = optAdjResultNames(stem, type)
-        const value = {
-          ok: true,
-          case: target.input,
-          source: source,
-          format: target.format,
-          resultDir: parent + '/result',
-          optAdjType: type,
-          genFile: typeof parsed.genFile === 'string' ? parsed.genFile : names.genFile,
-          branchFile: typeof parsed.branchFile === 'string' ? parsed.branchFile : names.branchFile,
-          optAdjSummary: typeof parsed.optAdjSummary === 'string' ? parsed.optAdjSummary : '',
-        }
-        if (config.contingencyFile !== null) value.contingencyFile = config.contingencyFile
-        const numbers = ['scanLoadingThreshold', 'optAdjLoadingThreshold', 'contingencies', 'scanned',
-          'overLimitBefore', 'overLimitAfter', 'controlGens', 'gensAdjusted', 'gensWithoutPLimit']
-        for (const key of numbers) {
-          if (typeof parsed[key] === 'number' && Number.isFinite(parsed[key])) value[key] = parsed[key]
-        }
-        return value
+        return optAdjToolValue(parsed, {
+          caseInput: target.input, source: source, format: target.format, resultDir: resultDir,
+          stem: onCopy ? resultStem : stem, optAdjType: optAdjType,
+          contingencyFile: config.contingencyFile, onCopy: onCopy,
+        })
       } catch (e) {
         return fail('InterPSS generator redispatch failed: ' + (e && e.message ? e.message : String(e)), source)
       }
     },
   }
+}
+
+// The reply both OptAdj paths build from the bridge's JSON: the summary fields a run reports plus
+// the CSV names, with a fallback to the Host's own naming rule when the bridge predates them.
+function optAdjToolValue(parsed, ctxIn) {
+  const type = typeof parsed.optAdjType === 'string' ? parsed.optAdjType : ctxIn.optAdjType
+  const names = optAdjResultNames(ctxIn.stem, type)
+  const value = {
+    ok: true,
+    case: ctxIn.caseInput,
+    source: ctxIn.source,
+    format: ctxIn.format,
+    resultDir: ctxIn.resultDir,
+    optAdjType: type,
+    genFile: typeof parsed.genFile === 'string' ? parsed.genFile : names.genFile,
+    branchFile: typeof parsed.branchFile === 'string' ? parsed.branchFile : names.branchFile,
+    optAdjSummary: typeof parsed.optAdjSummary === 'string' ? parsed.optAdjSummary : '',
+  }
+  if (ctxIn.onCopy === true) value.onCopy = true
+  if (parsed.aclfRan === true) {
+    value.aclfRan = true
+    value.aclfConverged = parsed.aclfConverged === true
+  }
+  if (ctxIn.contingencyFile !== null) value.contingencyFile = ctxIn.contingencyFile
+  const numbers = ['scanLoadingThreshold', 'optAdjLoadingThreshold', 'contingencies', 'scanned',
+    'overLimitBefore', 'overLimitAfter', 'controlGens', 'gensAdjusted', 'gensWithoutPLimit']
+  for (const key of numbers) {
+    if (typeof parsed[key] === 'number' && Number.isFinite(parsed[key])) value[key] = parsed[key]
+  }
+  return value
 }
 
 function truncateStdout(text) {
@@ -5003,6 +5191,68 @@ export default {
         try {
           raw = await bridge.runOptAdjWithConfig(format, absCase, absCont, absResults, stem,
             reload === true, optAdjType, optAdjConfigJson)
+        } finally {
+          cap.stop()
+        }
+        return withCaStdio(raw, cap, absCase)
+      },
+      // The same redispatch on the working copy, so a what-if run leaves the base case and its
+      // result/ files alone. No `reload`: re-parsing replaces the base and clears the copy.
+      async runOptAdjOnCopy(format, absCase, absCont, absResults, stem, optAdjType,
+          optAdjConfigJson) {
+        const bridge = await ensureBridge(rootFor(absCase))
+        if (typeof bridge.runOptAdjOnCopy !== 'function') {
+          return JSON.stringify({
+            ok: false,
+            error: 'this bridge JAR has no runOptAdjOnCopy entry point; rebuild the uber JAR',
+          })
+        }
+        const cap = captureStdio()
+        let raw
+        try {
+          raw = await bridge.runOptAdjOnCopy(format, absCase, absCont, absResults, stem,
+            optAdjType, optAdjConfigJson)
+        } finally {
+          cap.stop()
+        }
+        return withCaStdio(raw, cap, absCase)
+      },
+      // The "apply and solve" half: the LP's per-generator adjP is written back onto the redispatch
+      // target (base, or the copy when onCopy) and that net is then solved in AC, so the adjusted
+      // operating point reaches the held model instead of living only in the two CSVs.
+      async runOptAdjAndSolve(format, absCase, absCont, absResults, stem, reload, optAdjType,
+          optAdjConfigJson, aclfConfigPath) {
+        const bridge = await ensureBridge(rootFor(absCase))
+        if (typeof bridge.runOptAdjAndSolve !== 'function') {
+          return JSON.stringify({
+            ok: false,
+            error: 'this bridge JAR has no runOptAdjAndSolve entry point; rebuild the uber JAR',
+          })
+        }
+        const cap = captureStdio()
+        let raw
+        try {
+          raw = await bridge.runOptAdjAndSolve(format, absCase, absCont, absResults, stem,
+            reload === true, optAdjType, optAdjConfigJson, aclfConfigPath)
+        } finally {
+          cap.stop()
+        }
+        return withCaStdio(raw, cap, absCase)
+      },
+      async runOptAdjOnCopyAndSolve(format, absCase, absCont, absResults, stem, optAdjType,
+          optAdjConfigJson, aclfConfigPath) {
+        const bridge = await ensureBridge(rootFor(absCase))
+        if (typeof bridge.runOptAdjOnCopyAndSolve !== 'function') {
+          return JSON.stringify({
+            ok: false,
+            error: 'this bridge JAR has no runOptAdjOnCopyAndSolve entry point; rebuild the uber JAR',
+          })
+        }
+        const cap = captureStdio()
+        let raw
+        try {
+          raw = await bridge.runOptAdjOnCopyAndSolve(format, absCase, absCont, absResults, stem,
+            optAdjType, optAdjConfigJson, aclfConfigPath)
         } finally {
           cap.stop()
         }
