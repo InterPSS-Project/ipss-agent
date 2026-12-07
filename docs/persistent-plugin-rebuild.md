@@ -616,9 +616,9 @@ its 26 with neither `endArrow=none` nor `strokeColor` — was dropped from it):
   the runner must hand `sparseSenMatrix` to **both** optimizers rather than the old literal `true`), the
   tool + RPC + card registration
   (`caseOptAdjTool` in `chatToolDefs`, `runOptAdj` in `METHODS`, the `tool.call.toolview` key in the
-  persistent client), and the two result file names across Java (`OptAdjRunner`'s mode-dependent
-  suffix: `_DF_optadj` for the basecase, `_DF_optadj_N1` for `genAdjCA_N-1` — 0.7.5, token renamed in
-  0.7.8), the Host's
+  persistent client), and the two result file names across Java (`OptAdjRunner`'s single suffix
+  `_DF_optadj` for every mode — the mode-dependent `_N1` / `_both` infixes were dropped in 0.9.4),
+  the Host's
   `optAdjResultNames` mirror (run per half for the canonical mode, the retired `genAdjCaN_1` spelling
   and an unknown token, composing each half's own `canonicalOptAdjType` with its own token tables
   rather than matching text) and the client's
@@ -872,16 +872,20 @@ Client-half change is served with the plugin bundle, so the reload is what picks
     (`paint`):
     - **bus flags** — `VoltMag` outside `Bus_flag_lower_limit .. Bus_flag_upper_limit`, in
       `Bus_flag_color` (`red` by default), on the bar *and* its `Bus-N` label text;
-    - **base-case branch flags** — pairs whose highest `Loading%` reaches
-      `Basecase_branch_flow_flag_percent` (`green` by default);
+    - **heavy branch flags** — pairs whose worst loading across the base-case `Loading%`, the CA
+      table and the OptAdj `loadingAfterPct` reaches `Branch_flow_heavy_flag_percent` (90 by
+      default), painted `Branch_flow_heavy_color` (`yellow`);
     - **the birdseye switch** (`Show_birdseye_view`, a checkbox in the dialog's *View* group) turns the
       thumbnail off and on; it is on unless it was explicitly turned off, and the canvas simply does not
       render the overlay rather than hiding it with CSS;
-    - **contingency branch flags** — pairs whose worst `LoadingPercent` in the CA result table (`checkResult`
-      must list `_DF_contingency.csv`: that list is the only way the tab finds a result file, and leaving it out
-      made the whole family silently invisible until 0.6.31)
-      reaches `Contingency_branch_flow_flag_percent` (`blue` by default), and a contingency flag
-      outranks a base-case one on the same branch.
+    - **overlimit branch flags** — the same merged loading at or above
+      `Branch_flow_overlimit_flag_percent` (100), painted `Branch_flow_overlimit_color` (`red`), and
+      overlimit outranks heavy on the same branch. Until 0.9.7 the two thresholds were per *source*
+      (`Basecase_branch_flow_flag_percent` / `Contingency_branch_flow_flag_percent`, green/blue);
+      those keys now migrate onto the two severities, so a hand-edited file keeps its numbers.
+      Reading the CA table at all depends on `checkResult` listing `_DF_contingency.csv` — leaving it
+      out made the whole family silently invisible until 0.6.31 — and the OptAdj table is
+      copy-only (0.9.5).
     A search's green still outranks every flag, because a search is the deliberate act. The dialog's
     form is a draft (OK saves, Cancel cancels); the Host sanitizes again on save, merges over what
     is on disk (unknown keys survive) and never writes an out-of-range value. Flags are a **preview**

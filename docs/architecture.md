@@ -226,7 +226,7 @@ IpssCmd optadj <format> <input> [<cont_file>]
   4. AclfNetLoadFlowOptimizer(true) | AclfNetContigencyOptimizer(true).optimize(algo, result, optAdj %)
   5. calculateDclf + re-scan the SAME monitored set
   6. two DataFrames → stem_DF_optadj_gen.csv, stem_DF_optadj_branch.csv
-     (the N-1 mode writes the same pair as stem_DF_optadj_N1_gen.csv / _N1_branch.csv)
+     (every mode writes that one pair since 0.9.4 — the last run of a case wins)
 ```
 
 `OptAdjRunner` serves the CLI, the bridge (`IpssAgentBridge.runOptAdjWithConfig`) and the chat tool
@@ -293,8 +293,7 @@ Analyzers (`VoltageAnalyzer`, `BranchLoadingAnalyzer`, `GeneratorQAnalyzer`, `Co
 | `<stem>_DF_gen.csv` | ACLF |
 | `<stem>_DF_load.csv` | ACLF |
 | `<stem>_DF_contingency.csv` | CA |
-| `<stem>_DF_optadj_gen.csv` / `<stem>_DF_optadj_branch.csv` | OptAdj basecase (`genAdjBaseCase`) |
-| `<stem>_DF_optadj_N1_gen.csv` / `<stem>_DF_optadj_N1_branch.csv` | OptAdj N-1 (`genAdjCA_N-1`, 0.7.5+) |
+| `<stem>_DF_optadj_gen.csv` / `<stem>_DF_optadj_branch.csv` | OptAdj, any mode (`genAdjBaseCase`, `genAdjCA_N-1`, `genAdjBoth` — one pair since 0.9.4; the rows carry the mode) |
 | `AC_Loadflow_Report.md` | `report aclf` |
 | `NERC_TPL_001_5_Report.md` | `report nerc` |
 

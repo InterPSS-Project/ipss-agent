@@ -53,8 +53,12 @@ import com.interpss.optadj.result.SsaResultContainer;
  * {@code getPGenLimit()} without a null check, so the alternative is an opaque
  * {@code NullPointerException} halfway through the LP.
  * <p>
- * The mode ({@link OptAdjRunConfig#GEN_ADJ_BASE_CASE} / {@link OptAdjRunConfig#GEN_ADJ_CA_N1}) is a
- * call argument, not a {@code config/opt_adj_run.json} key. The CLI infers N-1 when a contingency
+ * The mode ({@link OptAdjRunConfig#GEN_ADJ_BASE_CASE} / {@link OptAdjRunConfig#GEN_ADJ_CA_N1} /
+ * {@link OptAdjRunConfig#GEN_ADJ_BOTH}) is a call argument, not a {@code config/opt_adj_run.json}
+ * key. The {@code GEN_ADJ_BOTH} branch is
+ * {@code IEEE39_OptBoth_SsaResult_Sparse_Sample} in this repository: one basecase scan and one N-1
+ * scan at the same threshold, merged with {@code new SsaResultContainer(base, n1)} and optimized as
+ * a single constraint set by {@code AclfNetContigencyOptimizer}, then re-checked per family. The CLI infers N-1 when a contingency
  * path is present and otherwise runs the basecase; the bridge / chat tool pass the mode explicitly.
  * <p>
  * The adjustment is applied to the {@code AclfNetwork} the caller passes in (the DCLF model's gen
@@ -77,16 +81,16 @@ public final class OptAdjRunner {
      * {@code stem_DF_optadj_gen.csv} (one row per adjusted generator) and
      * {@code stem_DF_optadj_branch.csv} (one row per scanned entry, before and after).
      * <p>
-     * The {@link OptAdjRunConfig#GEN_ADJ_CA_N1} mode writes the same pair under a {@code N1} infix
-     * instead — {@code stem_DF_optadj_N1_gen.csv} / {@code stem_DF_optadj_N1_branch.csv} — so a
-     * basecase result and an N-1 result for one case can live in the same {@code result/} folder
-     * without the second run silently overwriting the first.
+     * Every mode writes the same pair — {@code stem_DF_optadj_gen.csv} /
+     * {@code stem_DF_optadj_branch.csv} — so the names identify the case's OptAdj result, not the
+     * mode that produced it; the last run of a case overwrites the previous one (the mode is in the
+     * file's rows: an empty {@code outageBranchId} is a basecase entry, a named one is an N-1 pair).
      * <p>
      * Shared by the CLI ({@code IpssCmd}) and the in-process bridge ({@code IpssAgentBridge}).
      * <p>
      * A non-null {@code contPath} is only meaningful for
-     * {@link OptAdjRunConfig#GEN_ADJ_CA_N1}; the basecase mode has no contingencies and rejects
-     * one rather than ignoring it.
+     * {@link OptAdjRunConfig#GEN_ADJ_CA_N1} and {@link OptAdjRunConfig#GEN_ADJ_BOTH}; the basecase
+     * mode has no contingencies and rejects one rather than ignoring it.
      */
     public static OptAdjSummary runOnNet(AclfNetwork net, Path resultsDir, String stem,
             Path contPath, String optAdjType, OptAdjRunConfig config) throws Exception {
@@ -106,9 +110,11 @@ public final class OptAdjRunner {
         OptAdjRunConfig cfg = config == null ? OptAdjRunConfig.DEFAULT : config;
         String type = OptAdjRunConfig.parseType(optAdjType, "optAdjType");
         boolean caN1 = OptAdjRunConfig.isCaN1(type);
-        if (contPath != null && !caN1) {
+        boolean both = OptAdjRunConfig.isBoth(type);
+        if (contPath != null && !(caN1 || both)) {
             throw new IllegalStateException("a basecase OptAdj run has no contingencies: use optAdjType '"
-                    + OptAdjRunConfig.GEN_ADJ_CA_N1 + "' or drop the contingency file");
+                    + OptAdjRunConfig.GEN_ADJ_CA_N1 + "' or '" + OptAdjRunConfig.GEN_ADJ_BOTH
+                    + "', or drop the contingency file");
         }
 
         List<AclfGen> gensWithLimits = gensWithPLimit(net);
@@ -139,7 +145,7 @@ public final class OptAdjRunner {
         algo.calculateDclf(DclfMethod.INC_LOSS);
 
         List<DclfBranchOutage> contList = null;
-        if (caN1) {
+        if (caN1 || both) {
             contList = contPath != null
                     ? dclfContList(algo, contPath)
                     : ContingencyRunner.n1BranchOutageList(algo);
@@ -148,10 +154,19 @@ public final class OptAdjRunner {
         AclfNetSsaHelper ssaHelper = new AclfNetSsaHelper(algo, cfg.threadsOrDefault());
         double scanThreshold = cfg.scanLoadingThresholdOrDefault(type);
         double optAdjThreshold = cfg.optAdjLoadingThresholdOrDefault();
-        SsaResultContainer scanned = caN1
-                ? ssaHelper.contingencyScan(contList, scanThreshold)
-                : ssaHelper.baseCaseScan(scanThreshold);
-        List<SsaBranchOverLimitInfo> before = overLimitInfo(scanned, caN1);
+        SsaResultContainer scanned;
+        if (both) {
+            // The sample's shape: one basecase scan plus one N-1 scan at the same threshold, then a
+            // combined container so the optimizer sees both constraint families at once.
+            SsaResultContainer baseScan = ssaHelper.baseCaseScan(scanThreshold);
+            SsaResultContainer n1Scan = ssaHelper.contingencyScan(contList, scanThreshold);
+            scanned = new SsaResultContainer(baseScan, n1Scan);
+        } else {
+            scanned = caN1
+                    ? ssaHelper.contingencyScan(contList, scanThreshold)
+                    : ssaHelper.baseCaseScan(scanThreshold);
+        }
+        List<SsaBranchOverLimitInfo> before = overLimitInfo(scanned, caN1, both);
         requireFiniteLoadings(before);
 
         // Nothing above the scan threshold means there is no constraint to relieve: skip the LP
@@ -161,7 +176,9 @@ public final class OptAdjRunner {
         if (!before.isEmpty()) {
             OptAdjResultContainer optAdjResult = new OptAdjResultContainer(scanned);
             boolean sparseSenMatrix = cfg.sparseSenMatrixOrDefault();
-            Map<String, GenAdjustResult> optimized = caN1
+            // The combined base + N-1 set needs the contingency optimizer's constraint builder
+            // (the sample uses it for the merged container too).
+            Map<String, GenAdjustResult> optimized = (caN1 || both)
                     ? new AclfNetContigencyOptimizer(sparseSenMatrix).optimize(algo, optAdjResult, optAdjThreshold)
                     : new AclfNetLoadFlowOptimizer(sparseSenMatrix).optimize(algo, optAdjResult, optAdjThreshold);
             adjustments = optimized != null
@@ -170,22 +187,33 @@ public final class OptAdjRunner {
 
             // Re-evaluate the SAME monitored set after the redispatch (the doc's post-opt anchors).
             algo.calculateDclf(DclfMethod.INC_LOSS);
-            SsaResultContainer rescanned = caN1
-                    ? ssaHelper.contingencyScan(contList, before)
-                    : ssaHelper.calBaseCaseLoading(before);
-            for (SsaBranchOverLimitInfo entry : overLimitInfo(rescanned, caN1)) {
+            SsaResultContainer rescanned;
+            if (both) {
+                // Each family is re-checked against its own entry set: the basecase loading for the
+                // base entries, a fresh contingency scan for the outage pairs.
+                SsaResultContainer baseAfter = ssaHelper.calBaseCaseLoading(scanned.getBaseOverLimitInfo());
+                SsaResultContainer n1After = ssaHelper.contingencyScan(contList, scanned.getCaOverLimitInfo());
+                rescanned = new SsaResultContainer(baseAfter, n1After);
+            } else {
+                rescanned = caN1
+                        ? ssaHelper.contingencyScan(contList, before)
+                        : ssaHelper.calBaseCaseLoading(before);
+            }
+            for (SsaBranchOverLimitInfo entry : overLimitInfo(rescanned, caN1, both)) {
                 after.put(entryKey(entry), entry);
             }
         }
 
         Files.createDirectories(resultsDir);
-        // Each mode owns its own pair: `_DF_optadj_*` for the basecase, `_DF_optadj_N1_*` for the
-        // N-1 scan, so the two can share one result folder (and the client can open either).
-        String suffix = caN1 ? "_DF_optadj_N1" : "_DF_optadj";
+        // One pair for every mode, by design (0.9.4): the basecase, the N-1 scan and the combined
+        // run all write `_DF_optadj_gen.csv` / `_DF_optadj_branch.csv`, so the file names say
+        // "this case's OptAdj result" and nothing else. The trade-off is that the last run of a
+        // case wins — re-run the mode you want to read before opening the tables.
+        String suffix = "_DF_optadj";
         String genCsv = stem + suffix + "_gen.csv";
         String branchCsv = stem + suffix + "_branch.csv";
         Csv.saver().save(genFrame(adjustments), resultsDir.resolve(genCsv).toString());
-        Csv.saver().save(branchFrame(before, after, caN1), resultsDir.resolve(branchCsv).toString());
+        Csv.saver().save(branchFrame(before, after, caN1 || both), resultsDir.resolve(branchCsv).toString());
 
         if (applyToNet) {
             applyAdjustments(net, adjustments);
@@ -261,10 +289,24 @@ public final class OptAdjRunner {
         return new DclfContingencyHelper(algo).createDclfContList(records);
     }
 
-    /** The container's own list for the mode (basecase entries or outage/monitored pairs). */
-    private static List<SsaBranchOverLimitInfo> overLimitInfo(SsaResultContainer container, boolean caN1) {
+    /**
+     * The container's own list for the mode: the basecase entries, the outage/monitored pairs, or —
+     * for {@code genAdjBoth} — both families concatenated, basecase first.
+     */
+    private static List<SsaBranchOverLimitInfo> overLimitInfo(SsaResultContainer container, boolean caN1,
+            boolean both) {
         if (container == null) {
             return new ArrayList<>();
+        }
+        if (both) {
+            List<SsaBranchOverLimitInfo> merged = new ArrayList<>();
+            if (container.getBaseOverLimitInfo() != null) {
+                merged.addAll(container.getBaseOverLimitInfo());
+            }
+            if (container.getCaOverLimitInfo() != null) {
+                merged.addAll(container.getCaOverLimitInfo());
+            }
+            return merged;
         }
         List<SsaBranchOverLimitInfo> list = caN1 ? container.getCaOverLimitInfo() : container.getBaseOverLimitInfo();
         return list == null ? new ArrayList<>() : list;

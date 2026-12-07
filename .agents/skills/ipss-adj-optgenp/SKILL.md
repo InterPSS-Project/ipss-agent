@@ -1,8 +1,8 @@
 ---
 name: ipss-adj-optgenp
-description: Use when asked to relieve basecase or N-1 branch thermal overloads on the current InterPSS simulation case (or a named IEEE CDF / PSS/E RAW / BPA Dat case) by redispatching generator active power — the generator optimization adjustment (OptAdj) — and to report the gen adjustments and the before/after branch loadings.
+description: Use when asked to relieve basecase, N-1 or combined branch thermal overloads on the current InterPSS simulation case (or a named IEEE CDF / PSS/E RAW / BPA Dat case) by redispatching generator active power — the generator optimization adjustment (OptAdj) — and to report the gen adjustments and the before/after branch loadings.
 metadata:
-  short-description: Redispatch generation to relieve overloads
+  short-description: Redispatch generation to relieve overloads (basecase + N-1 by default)
 ---
 
 # InterPSS Generator Redispatch (OptAdj)
@@ -37,13 +37,13 @@ interpss_case_optadj({ case?, optAdjType?, scanLoadingThreshold?, optAdjLoadingT
 | Argument                 | Default          | Meaning                                                                                                                                                                                                                                                                                   |
 | ------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `case`                   | tab selection    | The case to run, resolved like every other tool (`data/…`, `wspace/data/…`, an absolute path under `/wspace/data/`, or a preset label)                                                                                                                                                    |
-| `optAdjType`             | `genAdjBaseCase` | `genAdjBaseCase` relieves pre-contingency (basecase) loading; `genAdjCA_N-1` relieves post-contingency loading for single branch outages                                                                                                                                                  |
-| `scanLoadingThreshold`   | `50` / `90`      | Candidate-collection percentage (`0 < t <= 1000`): 50 in the basecase mode, 90 in the N-1 mode, when unset                                                                                                                                                                                |
+| `optAdjType`             | `genAdjBoth`     | **This skill's default is `genAdjBoth`** (0.9.1): one basecase scan + one N-1 scan at one threshold, optimized together,  `genAdjBaseCase` (the tool's own default) does pre-contingency only; `genAdjCA_N-1` does post-contingency only. Pick a single family only for a targeted study |
+| `scanLoadingThreshold`   | `90`             | Candidate-collection percentage (`0 < t <= 1000`): 50 in the basecase mode, 90 in the N-1 **and combined** modes, when unset — the combined mode uses the one value for both of its scans                                                                                                                                                                                |
 | `optAdjLoadingThreshold` | `100`            | The percentage the LP enforces (`0 < t <= 1000`)                                                                                                                                                                                                                                          |
 | `contingencyFile`        | all N-1 outages  | `genAdjCA_N-1` only: the contingency JSON, addressed exactly like the CA tool's argument; the basecase mode **rejects** it                                                                                                                                                                |
 | `optAdjConfig`           | —                | The same keys as one partial object; an unknown key is rejected with the list of known ones. The scalar arguments win per key                                                                                                                                                             |
 | `reload`                 | `false`          | Re-parse the case file before running                                                                                                                                                                                                                                                     |
-| `onCopy`                 | `true`           | Redispatch the working copy created by `interpss_case_copy` instead of the base; the pair lands under `result/copied` as `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` (`_N1` infix included). **Every call with `onCopy: true` must be preceded by `interpss_case_copy`** (Step 2 below) — no exception, including a second redispatch; cannot be combined with `reload` |
+| `onCopy`                 | `true`           | Redispatch the working copy created by `interpss_case_copy` instead of the base; the pair lands under `result/copied` as `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` .**Every call with `onCopy: true` must be preceded by `interpss_case_copy`** (Step 2 below) — no exception, including a second redispatch; cannot be combined with `reload` |
 | `applyAndSolve`          | `true`           | After the redispatch, set every reported generator to `genP + adjP` on the redispatch target (the base, or the copy with `onCopy`) and run an AC load flow on it into the same result folder. The reply adds `aclfRan` / `aclfConverged`                                                  |
 
 Resolution is most-specific-first: `optAdjConfig` → the scalar file-key arguments → the case folder's
@@ -61,10 +61,10 @@ default; `false` selects the dense path) and `threads` (`0` = one SSA worker per
 **The N-1 mode token changed in 0.7.8.** The Java record renamed `genAdjCaN_1` to `genAdjCA_N-1`, and
 the bridge now accepts the canonical token only. The Host maps the retired spelling wherever it reads
 the mode — the argument, `optAdjConfig` or the file — so `optAdjType: 'genAdjCaN_1'` still runs and
-still writes the `_DF_optadj_N1_` pair; the tool advertises the canonical token, and a bad token
+still runs the N-1 scan (and, since 0.9.4, writes the same single result pair); the tool advertises the canonical token, and a bad token
 reports `expected genAdjBaseCase|genAdjCA_N-1`.
 
-The tool's built-in defaults for `onCopy` and `applyAndSolve` are both `false`. This skill always **passes them explicitly** — the copy is the what-if surface and the applied solve is what proves the dispatch — so never rely on the default and never omit `onCopy: true` on a copy run. Whenever `onCopy: true` is passed, **call `interpss_case_copy` first, on that same call** — one copy per OptAdj call.
+The skill's default mode is **`genAdjBoth`**; the tool's own default is `genAdjBaseCase`, so always pass `optAdjType: 'genAdjBoth'` explicitly on a normal run. The tool's built-in defaults for `onCopy` and `applyAndSolve` are both `false`. This skill always **passes them explicitly** — the copy is the what-if surface and the applied solve is what proves the dispatch — so never rely on the default and never omit `onCopy: true` on a copy run. Whenever `onCopy: true` is passed, **call `interpss_case_copy` first, on that same call** — one copy per OptAdj call.
 
 The call returns the mode, both resolved thresholds, `contingencies`, `scanned`,
 `overLimitBefore` / `overLimitAfter`, `controlGens`, `gensAdjusted`, the two result file names and
@@ -75,7 +75,7 @@ the runner's raw `OptAdjSummary` — field by field below under [Reading the res
 ```
 interpss_case_load({ case: '…' })
 interpss_case_copy({ case: '…' })                                       // onCopy ⇒ copy first
-interpss_case_optadj({ optAdjType: 'genAdjBaseCase', onCopy: true })   // result/copied
+interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true })       // result/copied
 ```
 
 `onCopy` with `reload: true` is refused (a reload replaces the base and clears the copy), and the copy variant has no CLI path — `IpssCmd optadj` holds no working copy.
@@ -87,7 +87,7 @@ adjusted operating point:
 
 ```
 interpss_case_copy({ case: '<case>' })                                   // required for onCopy
-interpss_case_optadj({ optAdjType: 'genAdjBaseCase', onCopy: true, applyAndSolve: true })
+interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true, applyAndSolve: true })
 ```
 
 The ACLF tables land in the run's own folder (`result/copied/` with the `<stem>_copy` stem for a copy
@@ -127,19 +127,42 @@ inherit the dispatch an earlier `applyAndSolve` run applied. If one run must bui
 adjusted dispatch, that is a deliberate chain — say so, and treat the second run's "before" numbers
 as the first run's "after" state.
 
-### Step 3 — basecase redispatch (pre-contingency loading)
+### Step 3 — redispatch (default: basecase + N-1 together, `genAdjBoth`)
+
+```
+interpss_case_copy({ case: '<case>' })                                                    // onCopy ⇒ copy first
+interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true, applyAndSolve: true })
+```
+
+This is the **default the skill runs**: `IEEE39_OptBoth_SsaResult_Sparse_Sample` — one basecase scan
+and one N-1 scan at the same `scanLoadingThreshold` (default **90** for both), merged into a single
+constraint set, optimized together with the contingency optimizer, then re-checked per family. Use it
+whenever the ask does not name one family: a basecase-only fix waits until an outage makes the branch
+overload, and an N-1-only fix leaves the intact network worse, so the combined run is the one that
+holds under both.
+
+The pair is the case's usual `<stem>_copy_DF_optadj_gen.csv` / `_branch.csv` (one pair for every mode,
+0.9.4) and its branch table carries **both** kinds of row: basecase rows with an empty `outageBranchId`
+and N-1 rows that name the outage. `applyAndSolve` writes the bus/branch/gen/load
+tables beside them and the adjusted dispatch reaches the copy; `optAdjLoadingThreshold` (100 by
+default) is the percentage the LP enforces.
+
+Reference numbers on IEEE 39 (limits applied, 90 %/100 %): 45 contingencies, **22 scanned entries
+(2 basecase + 20 outage)**, 9 → 5 at or above 100 %, 7 of 10 control generators adjusted.
+
+### Step 4 — basecase only (`genAdjBaseCase`)
 
 ```
 interpss_case_copy({ case: '<case>' })                                                    // onCopy ⇒ copy first
 interpss_case_optadj({ optAdjType: 'genAdjBaseCase', onCopy: true, applyAndSolve: true })
 ```
 
-Defaults: scan 50 % of rating, enforce 100 %. Override with `scanLoadingThreshold` /
-`optAdjLoadingThreshold` (both `0 < t <= 1000`). The results land in `result/copied` as
-`<stem>_copy_DF_optadj_*.csv`; with `applyAndSolve` the bus/branch/gen/load tables are written beside
-them and the adjusted dispatch reaches the copy.
+Pre-contingency loading only — the tool's own default, and the right mode when the ask is explicitly
+about today's intact network (e.g. "the basecase has two lines over 100 %"). Scan defaults to 50 %,
+which is a wider candidate net than the combined mode's 90 %. Results: `result/copied` as the same
+`<stem>_copy_DF_optadj_gen.csv` / `_branch.csv` pair (the last run of the case wins).
 
-### Step 4 — N-1 redispatch (post-contingency loading)
+### Step 5 — N-1 only (`genAdjCA_N-1`)
 
 ```
 interpss_case_copy({ case: '<case>' })                                                    // onCopy ⇒ copy first
@@ -149,11 +172,11 @@ interpss_case_copy({ case: '<case>' })                                          
 interpss_case_optadj({ optAdjType: 'genAdjCA_N-1', onCopy: true, contingencyFile: 'sub_115kV.json' })
 ```
 
-The copy is refreshed here too, exactly as in Step 3 — the rule has no exception. Consequence: the
-N-1 scan starts from the pristine base, not from the basecase dispatch Step 3 applied, and its
-`genP` column shows the scheduled values. To keep a basecase dispatch as the starting point for N-1,
-say so explicitly in the reply; otherwise the two runs are independent and their numbers are
-comparable.
+Post-contingency only — use it when the question is about outage performance and the intact network is
+not the subject. The copy is refreshed here exactly as in Steps 3–4 (the rule has no exception), so the
+scan starts from the pristine base and its `genP` column shows the scheduled values. If you want a
+basecase dispatch as this run's starting point, say so explicitly; otherwise the runs are independent
+and their numbers are comparable.
 
 `contingencyFile` is a file in the resolved case's folder or a `data/…` path, exactly like
 `interpss_run_ca`'s argument. It is **only** meaningful for `genAdjCA_N-1`; a basecase run rejects it.
@@ -176,20 +199,22 @@ The N-1 listed default is every branch not connected to the reference bus.
 
 | CSV | Columns |
 |---|---|
-| `<stem>_DF_optadj_gen.csv` (basecase) / `<stem>_DF_optadj_N1_gen.csv` (`genAdjCA_N-1`) | `genName, genP, adjP, limitMax, limitMin` — one row per reported generator, largest `adjP` first, in **MW** (a `[0, 7] pu` limit shows as `700`) |
-| `<stem>_DF_optadj_branch.csv` (basecase) / `<stem>_DF_optadj_N1_branch.csv` (`genAdjCA_N-1`) | `branchId, outageBranchId, limitMW, baseFlowMW, loadingBeforePct, shiftedFlowMWAfter, loadingAfterPct` — one row per scanned entry, before and after; `outageBranchId` empty in basecase mode. The runner writes `shiftedFlowMWAfter` as `0.0` on every row, so read `loadingAfterPct` (or derive `loadingAfterPct × limitMW / 100`) rather than that column |
+| `<stem>_DF_optadj_gen.csv` (every mode) | `genName, genP, adjP, limitMax, limitMin` — one row per reported generator, largest `adjP` first, in **MW** (a `[0, 7] pu` limit shows as `700`) |
+| `<stem>_DF_optadj_branch.csv` (every mode) | `branchId, outageBranchId, limitMW, baseFlowMW, loadingBeforePct, shiftedFlowMWAfter, loadingAfterPct` — one row per scanned entry, before and after; `outageBranchId` empty in basecase mode. The runner writes `shiftedFlowMWAfter` as `0.0` on every row, so read `loadingAfterPct` (or derive `loadingAfterPct × limitMW / 100`) rather than that column |
 
-The N-1 pair carries the `N1` infix since 0.7.5 (the mode picks the name, so a basecase run and an
-N-1 run of the same case do not overwrite each other); the values in this skill's examples below are
-from the basecase pair.
+**One pair for every mode (0.9.4):** `genAdjBaseCase`, `genAdjCA_N-1` and `genAdjBoth` all write
+`<stem>_DF_optadj_gen.csv` / `<stem>_DF_optadj_branch.csv`, so **the last run of a case wins** — re-run the
+mode you want to read. The mode is still visible in the rows: an empty `outageBranchId` is a basecase
+entry, a named one an N-1 pair, and a combined run carries both.
 
 The settled card shows the summary plus an **Explore results** row with a **Gen adjustments** and a
 **Branch loading** table, paged through the same endpoint the tab uses and opened worst
 `loadingAfterPct` first. Point the user at it instead of pasting rows.
 
-Measurements on the IEEE 39 fixture (this workspace): basecase 50 %/100 % → 20 candidates, 2 → 2
-entries at or above 100 %, peak 103.4 % → 100.0 %, 3 of 10 control generators adjusted; N-1
-90 %/100 % → 45 contingencies, 7 → 4 entries, peak 138.8 % → 125.3 %, 6 of 10 adjusted.
+Measurements on the IEEE 39 fixture (this workspace): **combined 90 %/100 % → 45 contingencies, 22
+entries (2 basecase + 20 outage), 9 → 5 at or above 100 %, 7 of 10 control generators adjusted**; N-1
+90 %/100 % → 45 contingencies, 7 → 4 entries, peak 138.8 % → 125.3 %, 6 of 10 adjusted; basecase
+50 %/100 % → 20 candidates, 2 → 2 entries, peak 103.4 % → 100.0 %, 3 of 10 adjusted.
 
 ### Listing the branches after the run
 
@@ -337,7 +362,8 @@ or `$ipss-case-ca` to re-screen it, or the NERC report.
 
 Typical order: `$ipss-case-load` → `$ipss-case-script` (limits/ratings, scenario edits) →
 `$ipss-case-ca` (see what overloads) → `$ipss-case-copy` (the `onCopy` surface) →
-`$ipss-adj-optgenp` → `$ipss-case-aclf` (confirm in AC) → the NERC report. With `applyAndSolve` the
+`$ipss-adj-optgenp` (default `optAdjType: 'genAdjBoth'`) → `$ipss-case-aclf` (confirm in AC) →
+the NERC report. With `applyAndSolve` the
 OptAdj call already solves the redispatch, so the separate `$ipss-case-aclf` step is only needed when
 you want the base case solved too.
 
@@ -384,7 +410,8 @@ java -jar ../target/ipss-agent-cmd-1.0.0-uber.jar optadj ieee <input_path> [<con
 
 The CLI reads the same case-folder `config/opt_adj_run.json` (thresholds / contingency / sparse /
 threads) and takes at most one positional file (the N-1 contingency JSON: a monitor file is
-rejected). A contingency path selects N-1; otherwise the run is basecase. It writes the same two
+rejected). A contingency path selects N-1; otherwise the run is basecase — the CLI has no mode flag, so
+**`genAdjBoth` is tool/bridge-only** (run it from chat or the bridge). It writes the same two
 CSVs under `<input_parent>/result/`. It is its own JVM, so the case is parsed again and nothing
 stays loaded.
 
@@ -398,10 +425,11 @@ The samples `org.interpss.sample.optadj.IEEE39_OptBasecase_SsaResult_Sparse_Samp
 | `… generator(s) have no P gen limit: …` | The case has no `pGenLimit`s; apply the case's limit script first (`interpss_run_gvy`) |
 | `… branch(es) have no rating MVA 1 (LimMvaA): …` | The case carries no branch ratings; apply the ratings script first |
 | `no working copy; run interpss_case_copy first` | `onCopy: true` was passed without one. Call `interpss_case_copy` (after `interpss_case_load` for that case), then re-run — the tool never falls back to the base silently |
+| A previous run's tables were replaced | Expected since 0.9.4: every mode writes one pair, so re-running overwrites it. Re-run the mode you want to read |
 | A second run's `genP` column shows the scheduled values again | Expected: `interpss_case_copy` refreshed the copy from the pristine base. Chain deliberately if you wanted the earlier dispatch — and say so |
 | `the working copy belongs to <case A>, not <case B>` | The copy was made for another case: `interpss_case_load` the intended case, then `interpss_case_copy`, then re-run |
 | `a basecase OptAdj run has no contingencies` | Drop `contingencyFile`, or switch `optAdjType` to `genAdjCA_N-1` |
-| `unsupported optAdjType …` | Use `genAdjBaseCase` or `genAdjCA_N-1` on the tool/bridge arg (not in the config file) |
+| `unsupported optAdjType …` | Use `genAdjBoth` (this skill's default), `genAdjBaseCase` or `genAdjCA_N-1` on the tool/bridge arg (not in the config file); a JAR older than 0.9.1 has no `genAdjBoth` |
 | `unsupported optAdjType 'genAdjCaN_1'` from the **bridge** | Pass the canonical `genAdjCA_N-1`, or let the Host map the retired spelling on the tool arg |
 | `scanLoadingThreshold must be a loading percentage between 0 and 1000` | The threshold is out of range or not a number; pass a percentage such as `90` |
 | Both CSVs are header-only | Nothing was above the scan threshold — normal for an unloaded case; lower `scanLoadingThreshold` if you expected candidates |

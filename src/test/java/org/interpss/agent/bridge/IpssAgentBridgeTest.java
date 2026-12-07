@@ -597,6 +597,45 @@ class IpssAgentBridgeTest {
                 .isCloseTo(Double.parseDouble(first[1]), within(0.05));
     }
 
+    /**
+     * The combined mode (the IEEE39_OptBoth sample): one basecase scan plus one N-1 scan, optimized
+     * together, written under the `_both` infix — and its branch table carries BOTH families, so
+     * some rows name an outage and some do not.
+     */
+    @Test
+    void runOptAdjWithConfig_bothScansWriteTheBothPair() throws Exception {
+        String absCase = loadedIeee39WithLimits("ieee39both");
+
+        JsonObject o = JsonParser.parseString(bridge.runOptAdjWithConfig("ieee", absCase, null,
+                resultsDir.toString(), "ieee39", false, "genAdjBoth", "{}"))
+                .getAsJsonObject();
+
+        assertThat(o.get("ok").getAsBoolean()).as(o.toString()).isTrue();
+        assertThat(o.get("optAdjType").getAsString()).isEqualTo("genAdjBoth");
+        assertThat(o.get("scanLoadingThreshold").getAsDouble()).isEqualTo(90.0);
+        assertThat(o.get("contingencies").getAsInt()).isPositive();
+        assertThat(o.get("genFile").getAsString()).isEqualTo("ieee39_DF_optadj_gen.csv");
+        assertThat(o.get("branchFile").getAsString()).isEqualTo("ieee39_DF_optadj_branch.csv");
+        assertThat(resultsDir.resolve("ieee39_DF_optadj_gen.csv")).exists().content().isNotEmpty();
+        String branchCsv = Files.readString(resultsDir.resolve("ieee39_DF_optadj_branch.csv"));
+        String[] lines = branchCsv.split("\\R");
+        assertThat(lines.length).isGreaterThan(1);
+        // Basecase rows have an empty outageBranchId; N-1 rows name one. The combined file must carry
+        // both, otherwise the mode silently degenerated into one of the other two.
+        int withOutage = 0;
+        int withoutOutage = 0;
+        for (int i = 1; i < lines.length; i++) {
+            String[] cols = lines[i].split(",", -1);
+            if (cols[1].isBlank()) {
+                withoutOutage++;
+            } else {
+                withOutage++;
+            }
+        }
+        assertThat(withoutOutage).isPositive();
+        assertThat(withOutage).isPositive();
+    }
+
     /** The copy variant applies to the copy and writes both pairs under the copy stem. */
     @Test
     void runOptAdjOnCopyAndSolve_appliesToTheCopyAndWritesCopyTables() throws Exception {

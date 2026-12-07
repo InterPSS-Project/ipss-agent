@@ -555,8 +555,8 @@ above 100% when gen limits bind — that is normal for the LP.
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `overLimitBefore` / `overLimitAfter` | Entries at or above the OptAdj threshold, before and after                                                                                                                                                                |
 | `controlGens` / `gensAdjusted`       | Generators considered / moved by a material `adjP`                                                                                                                                                                        |
-| `<stem>_DF_optadj_gen.csv`           | `genName, genP, adjP, limitMax, limitMin` — MW; largest `adjP` first (N-1: `<stem>_DF_optadj_N1_gen.csv`; copy run: `<stem>_copy_…` under `result/copied`)                                                                 |
-| `<stem>_DF_optadj_branch.csv`        | `branchId, outageBranchId, limitMW, …, loadingBeforePct, loadingAfterPct` — `outageBranchId` empty in basecase (N-1: `…_N1_branch.csv`). Prefer `loadingAfterPct` over `shiftedFlowMWAfter` (runner writes `0.0`). Diagram tab (0.7.7+) quotes `loadingAfterPct` on branch hover |
+| `<stem>_DF_optadj_gen.csv`           | `genName, genP, adjP, limitMax, limitMin` — MW; largest `adjP` first. **One pair for every mode since 0.9.4** (`_N1` / `_both` infixes retired; the last run of a case wins) |
+| `<stem>_DF_optadj_branch.csv`        | `branchId, outageBranchId, limitMW, …, loadingBeforePct, loadingAfterPct` — `outageBranchId` empty for a basecase row, named for an N-1 pair; copy runs write the same pair with the `<stem>_copy` prefix under `result/copied` |
 
 
 Suggested follow-on: `$ipss-case-aclf` / `$ipss-case-ca` on the redispatched model. After a Chat

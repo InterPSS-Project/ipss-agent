@@ -204,7 +204,7 @@ public final class IpssAgentBridge {
      * {@code reload} re-parses the case first, because the run overwrites the held model's
      * generator P ({@code AclfNetSsaHelper} + the optimizer redispatch the cached network).
      * Writes {@code stem_DF_optadj_gen.csv} + {@code stem_DF_optadj_branch.csv}, or the
-     * {@code _DF_optadj_N1_} pair in the N-1 mode, under {@code absoluteResultsDir}; the reply's
+     * same {@code _DF_optadj_} pair for every mode, under {@code absoluteResultsDir}; the reply's
      * {@code genFile} / {@code branchFile} name the two files actually written.
      * <p>
      * This is the <em>base</em> run: it redispatches the cached base case even when a working copy

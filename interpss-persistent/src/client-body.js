@@ -407,9 +407,9 @@ return {
     // nothing and simply gets no contingency line. The base-case loading comes from the branch table
     // the row itself came from, so it shows wherever that table is the source -- and neither line
     // appears for a table without those columns.
-    // `extra.optAdjLoading` / `extra.optAdjN1Loading` are the same idea for the two OptAdj result
-    // tables (basecase and N-1), so each OptAdj line sits under the plain loading it redispatch was
-    // run against. Also Diagram-tab-only, also "when available".
+    // `extra.optAdjLoading` is the same idea for the OptAdj result table. Every mode writes that one
+    // pair (0.9.4), so there is a single line and its label names no mode — whichever run wrote the
+    // file is the one it reports. Also Diagram-tab-only, also "when available".
     function branchTooltip(r, extra) {
       if (!r) return 'Branch info'
       const isXfmr = r[12] === 'true'
@@ -428,13 +428,11 @@ return {
       const basecase = loadingText(r[24])
       const contingency = loadingText(extras.contingencyLoading)
       const optAdj = loadingText(extras.optAdjLoading)
-      const optAdjN1 = loadingText(extras.optAdjN1Loading)
-      if (basecase !== null || contingency !== null || optAdj !== null || optAdjN1 !== null) {
+      if (basecase !== null || contingency !== null || optAdj !== null) {
         lines.push('')
         if (basecase !== null) lines.push('Basecase Loading(%): ' + basecase)
-        if (optAdj !== null) lines.push('Basecase OptAdj Loading(%): ' + optAdj)
         if (contingency !== null) lines.push('Contingency Loading(%): ' + contingency)
-        if (optAdjN1 !== null) lines.push('Contingency OptAdj Loading(%): ' + optAdjN1)
+        if (optAdj !== null) lines.push('OptAdj Loading(%): ' + optAdj)
       }
       return lines.join('\n')
     }
@@ -910,10 +908,10 @@ return {
       Bus_flag_upper_limit: 1.1,
       Bus_flag_lower_limit: 0.9,
       Bus_flag_color: 'red',
-      Basecase_branch_flow_flag_percent: 80.0,
-      Basecase_branch_flow_flag_color: 'green',
-      Contingency_branch_flow_flag_percent: 100.0,
-      Contingency_branch_flow_flag_color: 'blue',
+      Branch_flow_heavy_flag_percent: 90.0,
+      Branch_flow_heavy_color: 'yellow',
+      Branch_flow_overlimit_flag_percent: 100.0,
+      Branch_flow_overlimit_color: 'red',
       Show_birdseye_view: true,
     }
     const DRAWIO_COLOR_RE = /^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([^)]*\)|hsla?\([^)]*\))$/i
@@ -924,19 +922,33 @@ return {
       { key: 'Bus_flag_upper_limit', label: 'Bus flag: upper limit (pu)', kind: 'number', min: 0.05, max: 5.0, step: 0.01 },
       { key: 'Bus_flag_lower_limit', label: 'Bus flag: lower limit (pu)', kind: 'number', min: 0.05, max: 5.0, step: 0.01 },
       { key: 'Bus_flag_color', label: 'Bus flag colour', kind: 'color' },
-      { key: 'Basecase_branch_flow_flag_percent', label: 'Base-case branch flow flag (%)', kind: 'number', min: 0, max: 1000, step: 1 },
-      { key: 'Basecase_branch_flow_flag_color', label: 'Base-case branch colour', kind: 'color' },
-      { key: 'Contingency_branch_flow_flag_percent', label: 'Contingency branch flow flag (%)', kind: 'number', min: 0, max: 1000, step: 1 },
-      { key: 'Contingency_branch_flow_flag_color', label: 'Contingency branch colour', kind: 'color' },
+      { key: 'Branch_flow_heavy_flag_percent', label: 'Branch flow heavy flag (%)', kind: 'number', min: 0, max: 1000, step: 1 },
+      { key: 'Branch_flow_heavy_color', label: 'Branch flow heavy colour', kind: 'color' },
+      { key: 'Branch_flow_overlimit_flag_percent', label: 'Branch flow overlimit flag (%)', kind: 'number', min: 0, max: 1000, step: 1 },
+      { key: 'Branch_flow_overlimit_color', label: 'Branch flow overlimit colour', kind: 'color' },
       { key: 'Show_birdseye_view', label: 'Show the birdseye view', kind: 'boolean' },
     ]
 
     // Server values pasted over the defaults, with every unknown key kept: the file is hand-editable
     // and a save must not throw away what the dialog does not show.
+    // The retired per-family keys (basecase / contingency) map onto the two severity levels, so a
+    // file written before 0.9.7 keeps the thresholds its author set. The old keys are dropped after
+    // the copy: the dialog and the sanitiser no longer know them.
+    const DRAWIO_RETIRED_FIELDS = [
+      ['Branch_flow_heavy_flag_percent', 'Basecase_branch_flow_flag_percent'],
+      ['Branch_flow_heavy_color', 'Basecase_branch_flow_flag_color'],
+      ['Branch_flow_overlimit_flag_percent', 'Contingency_branch_flow_flag_percent'],
+      ['Branch_flow_overlimit_color', 'Contingency_branch_flow_flag_color'],
+    ]
+
     function drawioNetConfig(raw) {
       const out = Object.assign({}, DRAWIO_NET_DEFAULTS)
       const src = raw !== null && raw !== undefined && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
       for (const key of Object.keys(src)) out[key] = src[key]
+      for (const pair of DRAWIO_RETIRED_FIELDS) {
+        if (src[pair[0]] === undefined && src[pair[1]] !== undefined) out[pair[0]] = src[pair[1]]
+        delete out[pair[1]]
+      }
       for (const field of DRAWIO_NET_FIELDS) {
         const value = out[field.key]
         if (field.kind === 'number') {
@@ -972,9 +984,11 @@ return {
     // 'contingency' -- the two families the dialog can filter on (0.6.32).
     function drawioLoadingThresholdText(config, which) {
       const cfg = drawioNetConfig(config)
+      // The severity bar each family's filter uses (0.9.7): base-case loading against the heavy
+      // threshold, contingency loading against the overlimit one.
       const pct = which === 'contingency'
-        ? cfg.Contingency_branch_flow_flag_percent
-        : cfg.Basecase_branch_flow_flag_percent
+        ? cfg.Branch_flow_overlimit_flag_percent
+        : cfg.Branch_flow_heavy_flag_percent
       return (which === 'contingency' ? 'contingency' : 'base-case') + ' loading \u2265 ' + pct + '%'
     }
 
@@ -1086,10 +1100,11 @@ return {
     }
 
     // The paint map the renderer takes: cell id -> colour. Bus flags come from the band in the
-    // config (via the same `drawioBusAlerts` the 0.6.18 annotation used), the two branch families
-    // from the flow tables, and a branch flagged by a contingency outranks one flagged by its base
-    // case. Buses and branches cannot collide -- a cell is either a bar/label or an edge/ring.
-    function drawioFlagPaint(nodes, edges, config, busAlerts, branchLoads, contingencyLoads) {
+    // config (via the same `drawioBusAlerts` the 0.6.18 annotation used); a branch is painted from
+    // its single worst loading across the base case, the contingency table and the OptAdj table
+    // (0.9.7), by two severity levels -- overlimit outranks heavy. Buses and branches cannot
+    // collide: a cell is either a bar/label or an edge/ring.
+    function drawioFlagPaint(nodes, edges, config, busAlerts, branchLoads) {
       const out = {}
       const cfg = config === null || config === undefined ? DRAWIO_NET_DEFAULTS : config
       if (Array.isArray(nodes) && busAlerts !== null && busAlerts !== undefined) {
@@ -1104,15 +1119,38 @@ return {
         const ends = drawioEdgeBusPair(e, edges, index)
         if (ends === null) continue
         const key = ends.slice().sort().join('|')
-        const contingency = contingencyLoads === null || contingencyLoads === undefined ? undefined : contingencyLoads[key]
-        const basecase = branchLoads === null || branchLoads === undefined ? undefined : branchLoads[key]
-        // The map holds every branch the tables mention; the thresholds decide what is painted, with
-        // a contingency flag outranking a base-case one.
-        if (contingency !== undefined && contingency >= cfg.Contingency_branch_flow_flag_percent) {
-          out[e.id] = cfg.Contingency_branch_flow_flag_color
-        } else if (basecase !== undefined && basecase >= cfg.Basecase_branch_flow_flag_percent) {
-          out[e.id] = cfg.Basecase_branch_flow_flag_color
+        const loading = branchLoads === null || branchLoads === undefined ? undefined : branchLoads[key]
+        // The map already holds the worst of the three sources; the two thresholds decide the
+        // severity, and overlimit wins where they overlap.
+        if (loading === undefined) continue
+        if (loading >= cfg.Branch_flow_overlimit_flag_percent) {
+          out[e.id] = cfg.Branch_flow_overlimit_color
+        } else if (loading >= cfg.Branch_flow_heavy_flag_percent) {
+          out[e.id] = cfg.Branch_flow_heavy_color
         }
+      }
+      return out
+    }
+
+    // The loading the drawing annotates a branch with: the larger of its base-case `Loading%` and
+    // the OptAdj `loadingAfterPct` the case's OptAdj table reports for the same pair (0.9.6). The
+    // OptAdj table only reaches the CopiedCase source (0.9.5), so the Basecase drawing is unchanged.
+    // A redispatch can leave a branch *worse* than its base case, and the flags and filters must
+    // follow the number the diagram actually describes, not only the pre-redispatch one.
+    function drawioMergedLoadings(base, optAdj) {
+      const hasBase = base !== null && base !== undefined
+      const hasOptAdj = optAdj !== null && optAdj !== undefined
+      if (!hasBase && !hasOptAdj) return null
+      if (!hasOptAdj) return base
+      if (!hasBase) return optAdj
+      const out = Object.assign({}, base)
+      for (const key of Object.keys(optAdj)) {
+        const next = optAdj[key]
+        const current = out[key]
+        const a = typeof current === 'number' && Number.isFinite(current) ? current : null
+        const b = typeof next === 'number' && Number.isFinite(next) ? next : null
+        if (b === null) continue
+        if (a === null || b > a) out[key] = b
       }
       return out
     }
@@ -1400,11 +1438,11 @@ return {
         if (!flow) return true
         if (flowBase) {
           const v = loadOf(branchLoads, key)
-          if (v === undefined || v < cfg.Basecase_branch_flow_flag_percent) return false
+          if (v === undefined || v < cfg.Branch_flow_heavy_flag_percent) return false
         }
         if (flowCont) {
           const v = loadOf(contingencyLoads, key)
-          if (v === undefined || v < cfg.Contingency_branch_flow_flag_percent) return false
+          if (v === undefined || v < cfg.Branch_flow_overlimit_flag_percent) return false
         }
         return true
       }
@@ -4042,12 +4080,10 @@ return {
       const [conFile, setConFile] = React.useState(null)
       const [branchLoads, setBranchLoads] = React.useState(null)
       const [conLoads, setConLoads] = React.useState(null)
-      // The two OptAdj result tables (`_DF_optadj_branch.csv`, `_DF_optadj_N1_branch.csv`), each an
-      // optional tooltip line: the file name the case's result folder declares, and its loading map.
+      // The OptAdj result table (`_DF_optadj_branch.csv`) — one file for every mode since 0.9.4 —
+      // as an optional tooltip line: the name the case's result folder declares, and its loading map.
       const [optAdjFile, setOptAdjFile] = React.useState(null)
-      const [optAdjN1File, setOptAdjN1File] = React.useState(null)
       const [optAdjLoads, setOptAdjLoads] = React.useState(null)
-      const [optAdjN1Loads, setOptAdjN1Loads] = React.useState(null)
       const canvasRef = React.useRef(null)
       const dragRef = React.useRef(null)
       // The gesture that is currently on the canvas. A press that travels more than a few pixels
@@ -4146,12 +4182,10 @@ return {
         setBusFile(null)
         setConFile(null)
         setOptAdjFile(null)
-        setOptAdjN1File(null)
         setBusAlerts(null)
         setBranchLoads(null)
         setConLoads(null)
         setOptAdjLoads(null)
-        setOptAdjN1Loads(null)
         setTip(null)
         setCopyDirAvailable(false)
         if (typeof caseInput !== 'string' || caseInput === '') return undefined
@@ -4172,8 +4206,6 @@ return {
             setConFile(con === undefined ? null : con)
             const opt = files.find((f) => String(f).indexOf('_DF_optadj_branch.csv') !== -1)
             setOptAdjFile(opt === undefined ? null : opt)
-            const optN1 = files.find((f) => String(f).indexOf('_DF_optadj_N1_branch.csv') !== -1)
-            setOptAdjN1File(optN1 === undefined ? null : optN1)
           },
           () => {},
         )
@@ -4333,29 +4365,6 @@ return {
         return () => { alive = false }
       }, [optAdjFile, resultDir])
 
-      // The N-1 pair: one row per (monitored branch, outage), so its max is the worst outage.
-      React.useEffect(() => {
-        if (optAdjN1File === null || resultDir === null) { setOptAdjN1Loads(null); return undefined }
-        let alive = true
-        const all = []
-        const page = (start, guard) => {
-          if (guard > 20) return
-          callRemote('readCsv', { path: resultDir + '/' + optAdjN1File, sessionId: sessionId, start: start, limit: 5000 }).then(
-            (res) => {
-              if (!alive) return
-              if (res === null || res === undefined || res.ok !== true) { setOptAdjN1Loads(null); return }
-              const rows = res.rows || []
-              for (const line of rows) all.push(line)
-              if (res.hasMore === true) { page(start + rows.length, guard + 1); return }
-              setOptAdjN1Loads(drawioOptAdjLoads(res.header, all))
-            },
-            () => { if (alive) setOptAdjN1Loads(null) },
-          )
-        }
-        page(0, 0)
-        return () => { alive = false }
-      }, [optAdjN1File, resultDir])
-
       // The preview's read: fetch the .drawio, decode it
       // (plain or compressed) and resolve element -> branch once, not on every repaint.
       // `diagramLoadSeq` drops a diagram the user has already switched away from.
@@ -4501,11 +4510,10 @@ return {
         const rows = data.branch === null || data.branch === undefined ? undefined : data.branch.get(key)
         const contingency = conLoads === null || conLoads === undefined ? null : conLoads[key]
         const optAdj = optAdjLoads === null || optAdjLoads === undefined ? null : optAdjLoads[key]
-        const optAdjN1 = optAdjN1Loads === null || optAdjN1Loads === undefined ? null : optAdjN1Loads[key]
         return rows === undefined || rows.length === 0
           ? drawioFallbackTip(drawioPairLabel(key), data.branch !== null)
           : rows.map((r) => branchTooltip(r, {
-            contingencyLoading: contingency, optAdjLoading: optAdj, optAdjN1Loading: optAdjN1,
+            contingencyLoading: contingency, optAdjLoading: optAdj,
           })).join('\n\n')
       }
 
@@ -4834,17 +4842,24 @@ return {
         for (const key of Object.keys(busMeta.ofBus)) names[key] = busMeta.ofBus[key].name
         return names
       })()
+      // What the flow filters measure a branch by: its base-case loading, raised to the OptAdj
+      // loading when the copy's table reports a worse one (0.9.6). The flags go one step further and
+      // also fold in the contingency table (0.9.7) -- one worst loading per branch, two severities.
+      // The toolbar's "no branch table yet" gating still reads `branchLoads`, which is about the ACLF
+      // table itself.
+      const effectiveBranchLoads = drawioMergedLoadings(branchLoads, optAdjLoads)
+      const flagLoads = drawioMergedLoadings(effectiveBranchLoads, conLoads)
       const searchHits = searchQuery === null || scene === null
         ? null : drawioSearchHits(searchQuery, scene.nodes, scene.edges, busNames)
       const filterHits = filterApplied === null || scene === null
         ? null : drawioFilterHidden(filterApplied, scene.nodes, scene.edges, busMeta, busAlerts, netConfig,
-          branchLoads, conLoads)
+          effectiveBranchLoads, conLoads)
       // Everything that colours a cell, merged here rather than in the renderer, so precedence is
       // one readable rule: the flags first (bus, then base case, then contingency -- the last wins
       // inside drawioFlagPaint), and the search blue over the top, because a search is the
       // deliberate act. The renderer only sees cell id -> colour.
       const flagPaint = scene === null
-        ? null : drawioFlagPaint(scene.nodes, scene.edges, netConfig, busAlerts, branchLoads, conLoads)
+        ? null : drawioFlagPaint(scene.nodes, scene.edges, netConfig, busAlerts, flagLoads)
       const paintMap = drawioMergedPaint(flagPaint, searchHits, DRAWIO_MATCH_FILL)
       // The status line's counts, per family, with the thresholds the config set.
       // Built once per scene (not per zoom): two path strings for the whole drawing, or null when
@@ -4875,13 +4890,13 @@ return {
         const buses = busAlerts === null ? 0 : Object.keys(busAlerts).length
         const above = (loads, threshold) => (loads === null || loads === undefined ? 0
           : Object.keys(loads).filter((k) => loads[k] >= threshold).length)
-        const base = above(branchLoads, netConfig.Basecase_branch_flow_flag_percent)
-        const cont = above(conLoads, netConfig.Contingency_branch_flow_flag_percent)
-        if (buses + base + cont === 0) return null
+        const heavy = above(flagLoads, netConfig.Branch_flow_heavy_flag_percent)
+        const over = above(flagLoads, netConfig.Branch_flow_overlimit_flag_percent)
+        if (buses + heavy + over === 0) return null
         const parts = []
         if (buses > 0) parts.push(buses + (buses === 1 ? ' bus ' : ' buses ') + netConfig.Bus_flag_lower_limit + '\u2013' + netConfig.Bus_flag_upper_limit + ' pu')
-        if (base > 0) parts.push(base + (base === 1 ? ' branch ' : ' branches ') + '\u2265' + netConfig.Basecase_branch_flow_flag_percent + '%')
-        if (cont > 0) parts.push(cont + ' contingency \u2265' + netConfig.Contingency_branch_flow_flag_percent + '%')
+        if (heavy > 0) parts.push(heavy + (heavy === 1 ? ' branch ' : ' branches ') + '\u2265' + netConfig.Branch_flow_heavy_flag_percent + '%')
+        if (over > 0) parts.push(over + ' over limit \u2265' + netConfig.Branch_flow_overlimit_flag_percent + '%')
         return 'flags: ' + parts.join(' \u00b7 ')
       })()
       // The dialog's own message previews the DRAFT, so changing Area or Zone updates it immediately
@@ -4889,7 +4904,7 @@ return {
       const draftHits = scene === null
         ? null : drawioFilterHidden({ area: filterArea, zone: filterZone, outOfBand: filterOutOfBand,
           basecaseLoading: filterBasecaseLoading, contingencyLoading: filterContingencyLoading },
-        scene.nodes, scene.edges, busMeta, busAlerts, netConfig, branchLoads, conLoads)
+        scene.nodes, scene.edges, busMeta, busAlerts, netConfig, effectiveBranchLoads, conLoads)
       const statusText = searchHits !== null
         ? (searchHits.nBus + searchHits.nBranch === 0
           ? 'no match'

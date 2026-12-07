@@ -350,13 +350,13 @@ named without `SsaResult` in the class name (e.g. `IEEE39_OptBasecase_Sparse_Sam
   `config/opt_adj_run.json` persisted per case beside `ca_run.json`. The mode is a call argument
   (CLI infers N-1 from a contingency path; the Host reads one from its argument, its
   `optAdjConfig` or the file and then infers the same way); the file carries thresholds, contingency input,
-  `sparseSenMatrix` and `threads`. Since 0.7.5 each mode writes its own result pair —
-  `_DF_optadj_gen.csv` / `_DF_optadj_branch.csv` for the basecase,
-  `_DF_optadj_N1_gen.csv` / `_DF_optadj_N1_branch.csv` for `genAdjCA_N-1` — so the two runs can share
-  one `result/` folder.
-- Since **0.7.7** the Diagram tab’s branch tooltip quotes those branch tables: **Basecase OptAdj
-  Loading(%)** from `_DF_optadj_branch.csv` and **Contingency OptAdj Loading(%)** from
-  `_DF_optadj_N1_branch.csv`, each the worst post-redispatch `loadingAfterPct` for that bus pair.
+  `sparseSenMatrix` and `threads`. **Every mode writes one pair** —
+  `_DF_optadj_gen.csv` / `_DF_optadj_branch.csv` — since 0.9.4 (0.7.5–0.9.3 used `_N1` and `_both`
+  infixes; see the release notes), so the file name identifies the case's OptAdj result and the last
+  run wins. The mode stays readable in the rows: an empty `outageBranchId` is a basecase entry.
+- Since **0.7.7** the Diagram tab’s branch tooltip quotes that branch table: one **OptAdj Loading(%)**
+  line (three lines — basecase, contingency and combined — before 0.9.4, when each mode still had its
+  own file), the worst post-redispatch `loadingAfterPct` for that bus pair.
   Absent files leave the plain ACLF/CA lines unchanged. (0.7.6 added the client wiring; 0.7.7
   opened Host `readCsv` to the OptAdj families so the lines can actually load.)
 - Related but different: voltage control via load Q is documented in

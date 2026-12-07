@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.9.0**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.9.7**.
 
 ## Tool surface
 
@@ -327,7 +327,7 @@ tool's contract.
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `case` | tab selection | The case to run, resolved like every other tool (`data/…`, `wspace/data/…`, an absolute path under `/wspace/data/`, or a preset label) |
-| `optAdjType` | `genAdjBaseCase` | `genAdjBaseCase` relieves pre-contingency (basecase) loading; `genAdjCA_N-1` relieves post-contingency loading for single branch outages |
+| `optAdjType` | `genAdjBaseCase` | `genAdjBaseCase` relieves pre-contingency (basecase) loading; `genAdjCA_N-1` relieves post-contingency loading for single branch outages; `genAdjBoth` scans both at one threshold and optimizes them together (`IEEE39_OptBoth_SsaResult_Sparse_Sample`) |
 | `scanLoadingThreshold` | `50` / `90` | Candidate-collection percentage (`0 < t <= 1000`): 50 in the basecase mode, 90 in the N-1 mode, when unset — the two samples' values |
 | `optAdjLoadingThreshold` | `100` | The percentage the optimizer enforces (`0 < t <= 1000`) |
 | `contingencyFile` | all N-1 outages | `genAdjCA_N-1` only: the contingency JSON, addressable exactly like the CA tool's `contingencyFile`. The basecase mode **rejects** it |
@@ -354,13 +354,13 @@ run of one file agree.
 **Mode-token compatibility.** The Java record renamed the N-1 token to `genAdjCA_N-1` in 0.7.8 (the
 0.7.4–0.7.7 spelling was `genAdjCaN_1`). The bridge accepts only the canonical token, so every Host
 half maps the retired spelling onto it wherever the mode is read — the argument, the `optAdjConfig`
-object or the file — before the call: both spellings produce the same `_DF_optadj_N1_` result pair.
+object or the file — before the call: both spellings run the same N-1 mode (and since 0.9.4 write the same result pair).
 The tool's own `optAdjType` argument advertises the canonical token only.
 
 | Result file | Columns |
 | --- | --- |
-| `<stem>_DF_optadj_gen.csv` (basecase) / `<stem>_DF_optadj_N1_gen.csv` (`genAdjCA_N-1`) | `genName,genP,adjP,limitMax,limitMin` — one row per generator the optimizer reported on, largest `adjP` first, in **MW** (the optimizer's own unit: a `[0, 7] pu` limit appears as `limitMax = 700`) |
-| `<stem>_DF_optadj_branch.csv` (basecase) / `<stem>_DF_optadj_N1_branch.csv` (`genAdjCA_N-1`) | `branchId,outageBranchId,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct` — one row per scanned entry, before **and** after; `outageBranchId` is empty in basecase mode |
+| `<stem>_DF_optadj_gen.csv` | `genName,genP,adjP,limitMax,limitMin` — one row per generator the optimizer reported on, largest `adjP` first, in **MW** (the optimizer's own unit: a `[0, 7] pu` limit appears as `limitMax = 700`) |
+| `<stem>_DF_optadj_branch.csv` | `branchId,outageBranchId,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct` — one row per scanned entry, before **and** after; `outageBranchId` is empty for a basecase entry and names the outage for an N-1 pair, so a combined run carries both kinds of row |
 
 **Base and copy are explicit (0.8.46).** A default run is the *base* run: it redispatches the cached
 base case even when a working copy exists, and leaves that copy untouched — the OptAdj counterpart of
@@ -371,6 +371,21 @@ base case even when a working copy exists, and leaves that copy untouched — th
 the combination with `reload` is refused with the reason (a reload replaces the base and clears the
 copy). The copy variant has no CLI path — `IpssCmd optadj` parses the case in its own JVM and holds no
 working copy — so it needs the in-process bridge.
+
+**One result pair for every mode (0.9.4).** `genAdjBaseCase`, `genAdjCA_N-1` and `genAdjBoth` all write
+`<stem>_DF_optadj_gen.csv` / `<stem>_DF_optadj_branch.csv`, so a file name says "this case's OptAdj
+result" and nothing else. The trade-off is that the **last run of a case wins** — re-run the mode you
+want to read before opening the tables. The mode stays visible in the rows (an empty `outageBranchId`
+is a basecase entry, a named one an N-1 pair, a combined run carries both).
+
+**Combined basecase + N-1 (0.9.1).** `optAdjType: "genAdjBoth"` is
+`IEEE39_OptBoth_SsaResult_Sparse_Sample`: one `baseCaseScan` and one `contingencyScan` at the same
+threshold (default **90 %** for both, the sample's `OptAdjRunConfig(90.0, 100.0)`), merged with
+`new SsaResultContainer(base, n1)` and optimized as a single constraint set by
+`AclfNetContigencyOptimizer`, then re-checked per family (`calBaseCaseLoading` for the base entries,
+`contingencyScan` for the outage pairs). The pair lands under the `_both` infix, so all three modes can
+share one `result/` folder. Pass `scanLoadingThreshold` to widen the basecase side — the single value
+applies to both scans.
 
 **Applying the redispatch (0.8.47).** The LP's `adjP` otherwise lives only in the two CSVs: the
 runner reports the move and leaves the model's schedule alone. `applyAndSolve: true` closes that gap —
@@ -907,6 +922,13 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.8.46 | **OptAdj can redispatch the working copy.** `interpss_case_optadj` gains `onCopy`: the run drives the new `IpssAgentBridge.runOptAdjOnCopy`, which calls `OptAdjRunner.runOnNet` on `aclfNetCopy` and writes the quad under `result/copied` with the `<stem>_copy` stem (`<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv`, `_N1` infix included), so a what-if redispatch leaves the stored case and its `result/` files alone. The default becomes the *base* run explicitly — `targetBaseNet`, the OptAdj counterpart of `runAclfOnBase` — so a copy in the repository is no longer redispatched by a plain call; `onCopy` with `reload` is refused (a reload replaces the base and clears the copy), and the copy variant has no CLI fallback because `IpssCmd optadj` holds no working copy. `checkResult`'s copy file list gains the four `_copy_DF_optadj_*` names so the Diagram tab's CopiedCase tooltip can read them, and the bridge reply is now built by one `optAdjJson` helper shared by both entry points. Host + Java changed, so install the tarball and restart the app; the client half is unchanged. 428 checks |
 | 0.8.47 | **OptAdj can apply the redispatch and solve it.** `interpss_case_optadj` gains `applyAndSolve`: the run writes each reported generator's `adjP` back onto the redispatch target (`OptAdjRunner.runOnNet(..., applyToNet)` sets `genP + adjP` in pu on the MVA base, reactive part untouched) and then solves that net in AC, so the adjusted operating point reaches the held model instead of living only in the two CSVs. Two distinct bridge entry points carry it — `runOptAdjAndSolve` (base) and `runOptAdjOnCopyAndSolve` (copy) — both delegating to one private `runOptAdjOn` with the four public methods, and the ACLF tables land in the run's own folder (`result/`, or `result/copied/` with the `<stem>_copy` stem) beside the OptAdj pair; the reply adds `aclfRan` / `aclfConverged` and the card a convergence line. The apply flag is explicit, not implied by the ACLF config path, so a case without `config/aclf_run.json` can still ask for it. Host + Java changed, so install the tarball and restart the app. 429 checks |
 | 0.9.0 | **Release milestone: the OptAdj base/copy + apply-and-solve line.** Version-only bump over **0.8.47** — the behaviour shipped in **0.8.46** (`onCopy`: redispatch the working copy, results in `result/copied`) and **0.8.47** (`applyAndSolve`: write `genP + adjP` back onto the redispatch target and solve it in AC). No Host, client or Java change beyond the version: the three tarballs' code is identical, so this release exists to name the line and re-sync the skill texts (`ipss-adj-optgenp` now states the copy-before-every-`onCopy`-call rule; its frontmatter is repaired after an editor turned `name:` into a heading, which had silently dropped the skill from the catalog). 429 checks |
+| 0.9.1 | **OptAdj gains the combined basecase + N-1 mode.** `optAdjType: "genAdjBoth"` is `IEEE39_OptBoth_SsaResult_Sparse_Sample`: one `baseCaseScan` and one `contingencyScan` at the same threshold (default 90, the sample's `OptAdjRunConfig(90.0, 100.0)`), merged with `new SsaResultContainer(base, n1)`, optimized as one constraint set by `AclfNetContigencyOptimizer`, then re-checked per family (`calBaseCaseLoading` / `contingencyScan`). `OptAdjRunConfig` gains `GEN_ADJ_BOTH` (third entry in `TYPES`, so `parseType` accepts it) and routes its scan default to 90; `OptAdjRunner.overLimitInfo` now concatenates both families and `branchFrame` keeps the outage column, so the `_both` branch table carries basecase rows (empty `outageBranchId`) *and* outage rows. Results go to `<stem>_DF_optadj_both_gen.csv` / `_both_branch.csv`, mirrored by the Host's `optAdjResultNames`, listed by `checkResult` (base and copy), accepted by the `readCsv` allow-list, and resolved by the client explorer via a third kind suffix — so all three modes coexist in one folder. Host + Java changed, so install the tarball and restart the app. 430 checks |
+| 0.9.2 | **The Diagram tooltip shows the combined OptAdj line.** The third OptAdj result table is read the same way as the other two: the tab detects `<stem>_DF_optadj_both_branch.csv` from `checkResult`, pages it through `readCsv`, and folds it into a per-branch max with the shared `drawioOptAdjLoads` helper — the merged table needs no special case because the helper ignores the outage column, so the line is the worst of the basecase and N-1 rows. New tooltip line **`Basecase+N-1 OptAdj Loading(%):`**, after the basecase and contingency OptAdj lines. Client only (`src/client-body.js` → `lib/client.js`), so install the tarball and reload the page. 431 checks |
+| 0.9.3 | **The OptAdj card labels a combined run correctly.** A `genAdjBoth` run printed `Inputs: basecase (no contingencies)` and omitted the outage count, because the card derived both from `optAdjType === 'genAdjCA_N-1'` only. It now treats the combined mode like N-1 for those two fields — `basecase + all N-1 outages` (or `<file> + basecase` for a custom set) and the contingency count — so the card matches the run. Host only. 432 checks |
+| 0.9.4 | **One OptAdj result pair for every mode.** `genAdjBaseCase`, `genAdjCA_N-1` and `genAdjBoth` now all write `<stem>_DF_optadj_gen.csv` / `<stem>_DF_optadj_branch.csv`; the `_N1` (0.7.5) and `_both` (0.9.1) infixes are retired, so a file name says "this case's OptAdj result" and the **last run wins** (the mode stays readable in the rows: an empty `outageBranchId` is a basecase entry). Consequence: the Diagram tooltip's three OptAdj lines collapse into one **`OptAdj Loading(%)`** line — with a single file there is no way to label it by mode — and `kindFileSuffixes` is back to the bare `_DF_<kind>.csv` rule. `checkResult` lists the one pair, `readCsv` allows the one family, and `OptAdjRunner`'s suffix is a constant. Orphaned `_N1_` / `_both_` files in existing result folders were removed (re-run the mode you want). Host + client + Java changed, so install the tarball, restart the app and reload the page. 432 checks |
+| 0.9.5 | **The Basecase diagram no longer shows the OptAdj line.** `checkResult`'s base file list drops `<stem>_DF_optadj_branch.csv` / `_gen.csv`, so the Diagram tab's Basecase source has no OptAdj table to read and the tooltip keeps just `Basecase Loading(%)` and `Contingency Loading(%)`; the copy list still names `<stem>_copy_DF_optadj_*`, so **CopiedCase** is where the `OptAdj Loading(%)` line appears. The OptAdj card is unaffected — its explorer reads the tool reply, not `checkResult`. Host only, so install the tarball and reload the page. 432 checks |
+| 0.9.6 | **The CopiedCase diagram colours a branch by its worst base-case/OptAdj loading.** A redispatch can leave a branch above its pre-redispatch loading, and the flags/filters previously measured only the ACLF `Loading%` — the IEEE 39 combined run leaves `BUS-22 → BUS-21` at 74.5 % base but **113.8 %** post-redispatch, so the branch drew unpainted. New pure `drawioMergedLoadings(base, optAdj)` takes the larger of the two per pair; the flag paint, the `flags: N branches ≥x%` count and both flow filters consume it, while the toolbar's "no branch table yet" gating still reads the raw ACLF map. Basecase is unaffected (its source never carries an OptAdj table since 0.9.5). Client only, so install the tarball and reload the page. 433 checks |
+| 0.9.7 | **Branch flags became two severity levels over one merged loading.** The gear dialog's per-source pair (`Basecase_branch_flow_flag_percent` / `Contingency_branch_flow_flag_percent`, green/blue) is replaced by **`Branch_flow_heavy_flag_percent` / `_color`** (90, yellow) and **`Branch_flow_overlimit_flag_percent` / `_color`** (100, red). A branch is painted from its worst loading across the base-case `Loading%`, the CA table and the OptAdj `loadingAfterPct` (0.9.6 merged the first two; contingency joins them here), overlimit outranking heavy. The retired keys migrate onto the new ones on both halves — current key wins, the old one is then dropped — so a hand-edited file keeps its numbers. The dialog's two flow filters now quote heavy (base-case) and overlimit (contingency), and the status line counts each severity. `config/net_diagram.json` in this workspace was rewritten to the new keys. Host + client, so install the tarball and reload the page. 434 checks |
 
 ## Troubleshooting
 

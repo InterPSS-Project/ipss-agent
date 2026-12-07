@@ -13,9 +13,11 @@ import com.google.gson.Gson;
  * {@code config/opt_adj_run.json} under the case folder (the same directory as
  * {@code config/aclf_run.json} and {@code config/ca_run.json}).
  * <p>
- * The mode ({@code genAdjBaseCase} / {@code genAdjCA_N-1}) is <em>not</em> a config-file
- * key — the caller passes it to {@code OptAdjRunner} / the bridge. A leftover
- * {@code optAdjType} in an older file is ignored.
+ * The mode ({@code genAdjBaseCase} / {@code genAdjCA_N-1} / {@code genAdjBoth}) is <em>not</em> a
+ * config-file key — the caller passes it to {@code OptAdjRunner} / the bridge. A leftover
+ * {@code optAdjType} in an older file is ignored. {@code genAdjBoth} is the
+ * {@code IEEE39_OptBoth_SsaResult_Sparse_Sample} mode: one scan over the basecase and one over the
+ * N-1 set, optimized together against both constraint families.
  *
  * <pre>
  * {
@@ -46,9 +48,11 @@ public record OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingT
 
     public static final String GEN_ADJ_BASE_CASE = "genAdjBaseCase";
     public static final String GEN_ADJ_CA_N1 = "genAdjCA_N-1";
+    /** Basecase + N-1 together — the {@code IEEE39_OptBoth_SsaResult_Sparse_Sample} mode. */
+    public static final String GEN_ADJ_BOTH = "genAdjBoth";
 
-    /** The two documented modes, in the order the tool and the runner name them. */
-    public static final List<String> TYPES = List.of(GEN_ADJ_BASE_CASE, GEN_ADJ_CA_N1);
+    /** The three documented modes, in the order the tool and the runner name them. */
+    public static final List<String> TYPES = List.of(GEN_ADJ_BASE_CASE, GEN_ADJ_CA_N1, GEN_ADJ_BOTH);
 
     public static final String ALL = "all";
     public static final String CUSTOM = "custom";
@@ -120,15 +124,24 @@ public record OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingT
         return GEN_ADJ_CA_N1.equals(optAdjType);
     }
 
+    /** Whether {@code optAdjType} optimizes the basecase and the N-1 set together. */
+    public static boolean isBoth(String optAdjType) {
+        return GEN_ADJ_BOTH.equals(optAdjType);
+    }
+
     /**
      * The candidate-collection percentage; unset follows the mode (50 % basecase, 90 % N-1).
+     * {@code genAdjBoth} uses the N-1 default for <em>both</em> scans, exactly as
+     * {@code IEEE39_OptBoth_SsaResult_Sparse_Sample} builds one {@code OptAdjRunConfig(90.0, 100.0)}
+     * and scans the basecase and the contingencies with it; pass an explicit
+     * {@code scanLoadingThreshold} to widen the basecase side.
      * {@code optAdjType} is the resolved mode from {@link #parseType}.
      */
     public double scanLoadingThresholdOrDefault(String optAdjType) {
         if (scanLoadingThreshold != null) {
             return scanLoadingThreshold;
         }
-        return isCaN1(optAdjType) ? DEFAULT_SCAN_CA_N1 : DEFAULT_SCAN_BASE_CASE;
+        return (isCaN1(optAdjType) || isBoth(optAdjType)) ? DEFAULT_SCAN_CA_N1 : DEFAULT_SCAN_BASE_CASE;
     }
 
     /** The percentage the optimizer enforces; unset is the samples' 100 %. */

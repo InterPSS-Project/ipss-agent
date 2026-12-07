@@ -118,14 +118,12 @@ class OptAdjRunnerTest {
         assertThat(summary.contingencies()).isEqualTo(45);
         assertThat(summary.scanned()).isPositive();
         assertThat(summary.overLimitAfter()).isLessThanOrEqualTo(summary.overLimitBefore());
-        // The N-1 mode carries the `N1` infix in both names (0.7.5), so it cannot overwrite a
-        // basecase pair in the same result folder.
-        assertThat(summary.genCsv()).isEqualTo(stem + "_DF_optadj_N1_gen.csv");
-        assertThat(summary.branchCsv()).isEqualTo(stem + "_DF_optadj_N1_branch.csv");
+        // One pair for every mode (0.9.4): the N-1 run writes the same names a basecase run would,
+        // so the last run of a case wins rather than accumulating mode-infixed pairs.
+        assertThat(summary.genCsv()).isEqualTo(stem + "_DF_optadj_gen.csv");
+        assertThat(summary.branchCsv()).isEqualTo(stem + "_DF_optadj_branch.csv");
         assertThat(resultsDir.resolve(summary.branchCsv())).exists().content().isNotEmpty();
         assertThat(resultsDir.resolve(summary.genCsv())).exists().content().isNotEmpty();
-        assertThat(resultsDir.resolve(stem + "_DF_optadj_gen.csv")).doesNotExist();
-        assertThat(resultsDir.resolve(stem + "_DF_optadj_branch.csv")).doesNotExist();
 
         System.out.println(summary);
     }
