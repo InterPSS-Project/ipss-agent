@@ -283,7 +283,9 @@ Worked example (IEEE 39 basecase, 50 %/100 %): 20 rows, 2 at/above 100 % after �
 
 ### Replying after a run
 
-Reply with **two tables** — the before/after overload card, then the generator adjustments. The tool
+Reply with **two tables** — the before/after overload card, then the generator adjustments.
+Label the after-column **`After`** — no solver qualifier in the header; the prose under the
+table carries the DCLF-versus-AC distinction when it matters. The tool
 card carries the counts, so the reply does not restate them.
 
 ```
