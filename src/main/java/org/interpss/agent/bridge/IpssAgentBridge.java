@@ -102,6 +102,7 @@ public final class IpssAgentBridge {
             AclfRunner.runOnNet(net, absoluteConfigPath, resultsDir, stem);
             JsonObject o = new JsonObject();
             o.addProperty("ok", true);
+            o.addProperty("net", activeNetLabel());
             o.addProperty("converged", net.isLfConverged());
             o.addProperty("networkInfo", IpssNetworkInfo.format(net));
             return GSON.toJson(o);
@@ -357,6 +358,7 @@ public final class IpssAgentBridge {
             o.addProperty("format", format);
             o.addProperty("input", absoluteCasePath);
             o.addProperty("contingencyFile", stem + "_DF_contingency.csv");
+            o.addProperty("net", activeNetLabel());
             o.addProperty("caSummary", summary.toString());
             return GSON.toJson(o);
         } catch (Exception e) {
@@ -641,6 +643,16 @@ public final class IpssAgentBridge {
     private AclfNetwork activeNet() {
         AclfNetwork copy = repo.getAclfNetCopy();
         return copy != null ? copy : repo.getAclfNetBase();
+    }
+
+    /**
+     * Which net the cached-case tools acted on: the working copy when one exists (that is what
+     * {@link #activeNet()} returns), otherwise the base case (0.9.16). The reply carries it because a
+     * copy that has been redispatched or solved is a different operating point, and a caller
+     * comparing a CA run with an OptAdj "before" column must know which one it is looking at.
+     */
+    private String activeNetLabel() {
+        return repo.getAclfNetCopy() != null ? "copy" : "base";
     }
 
     /** Package-visible for tests: whether a working copy is active. */

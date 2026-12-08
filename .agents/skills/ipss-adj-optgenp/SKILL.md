@@ -130,6 +130,12 @@ inherit the dispatch an earlier `applyAndSolve` run applied. If one run must bui
 adjusted dispatch, that is a deliberate chain — say so, and treat the second run's "before" numbers
 as the first run's "after" state.
 
+Because of that refresh, the `Before` column is always the **pristine** operating point, while a CA run
+in the same session screens the *working copy* — which still carries the earlier redispatch and its AC
+solve. The two then differ by one dispatch (Texas 2K: `Bus3101→Bus3104` 180.30 % before the run vs
+102.44 % when CA screens the redispatched copy). Reload the case before the CA to compare like with
+like, and read the CA card's `screened:` label (0.9.16) to know which net it used.
+
 ### Step 3 — redispatch (default: basecase + N-1 together, `genAdjBoth`)
 
 ```

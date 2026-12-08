@@ -4487,7 +4487,11 @@ function runCaTool(ctx) {
                 ' (source: ' + String(value.source || '') + ')',
               'Threshold ' + amount(value.threshold) + '% \u00b7 ' + amount(value.contingencies) +
                 ' contingencies \u00b7 ' + amount(value.monitoredBranches) + ' monitored branches \u00b7 ' +
-                amount(value.overloads) + ' overload rows',
+                amount(value.overloads) + ' overload rows' +
+                // The screened surface (0.9.16): a working copy may carry a redispatch or an AC
+                // solve, so the same case can read differently from the base case.
+                (value.net === 'copy' ? ' \u00b7 screened: working copy'
+                  : value.net === 'base' ? ' \u00b7 screened: base case' : ''),
               'Inputs: ' + inputs.join(' \u00b7 '),
               'Results: wspace/' + String(value.resultDir || '') + ' (' + String(value.contingencyCsv || '') + ')',
             ].join('\n'),
@@ -4617,6 +4621,10 @@ function runCaTool(ctx) {
             : stem + '_DF_contingency.csv',
           caSummary: summary,
         }
+        // Which net the bridge screened: 'copy' when a working copy exists (it may carry a
+        // redispatch or an AC solve), 'base' otherwise. Without it a CA number cannot be compared
+        // with an OptAdj 'before' column, which is always measured on a fresh copy of the base.
+        if (typeof parsed.net === 'string') value.net = parsed.net
         if (caConfig.contingencyFile !== null) value.contingencyFile = caConfig.contingencyFile
         if (caConfig.monitoredBranchFile !== null) value.monitoredBranchFile = caConfig.monitoredBranchFile
         const numbers = parseCaSummary(summary)

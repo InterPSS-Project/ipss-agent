@@ -3131,6 +3131,20 @@ check('the OptAdj config carries the monitor pair and limits the scan to it',
 // dialog picks the engine, and `solutionMethod` went back to being a Dclf-only solver knob.
 // 0.9.15 rolled the CA Method engine selection back out: one engine again, no config key, no dialog
 // control. The pins below fail if any half of the removed feature reappears on its own.
+// 0.9.16: the CA reply says which net it screened. Without it a CA number cannot be compared with
+// an OptAdj "before" column, which is always measured on a fresh copy of the pristine base.
+check('the CA reply and card name the net that was screened',
+  (function () {
+    const bridge = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'));
+    const host = rd(LIB_HOST);
+    return bridge.indexOf('private String activeNetLabel()') >= 0
+      && bridge.indexOf('return repo.getAclfNetCopy() != null ? "copy" : "base";') >= 0
+      && bridge.indexOf('o.addProperty("net", activeNetLabel());') >= 0
+      && host.indexOf('value.net = parsed.net') >= 0
+      && host.indexOf("screened: working copy") >= 0
+      && host.indexOf("screened: base case") >= 0;
+  })());
+
 check('the CA Method engine selection stays rolled back',
   (function () {
     const caRun = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'ContingencyRunner.java'));

@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.9.15**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.9.16**.
 
 ## Tool surface
 
@@ -293,6 +293,11 @@ Behaviour and caveats:
 - The dialog's over-loading threshold field is right-justified, 64 px wide (0.9.13).
 - The runner solves its **own DC load flow**, so the case only has to be loaded — not solved — and a
   prior `interpss_run_aclf` does not change the result. It is screening, not an AC assessment.
+- **It screens the bridge's active net (0.9.16):** the working copy when one exists, otherwise the
+  base case. A copy that carries a redispatch or an AC solve has different injections, so the same
+  branch/outage reads differently there; the reply's `net` field (`copy` / `base`) and the card's
+  `screened:` label say which. An OptAdj `Before` column is always measured on a fresh copy of the
+  base, so reload before a CA when the two must be compared.
 - **Overload detection compares post-contingency flow against a branch rating** (`LimMvaA`/
   `LimMvaB`/`LimMvaC`, selected by `ratingProvider`). A case whose branch table carries no ratings
   reports **0 overloads at any threshold** — the `ieee39.ieee` fixture is one until its
@@ -941,7 +946,8 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.9.14 | **Added, then removed in 0.9.15: a CA Method engine selector.** It shipped a `caMethod` key (`dclf` / `lodf`), a second CA backend built on `AclfNetSsaHelper.contingencyScan`, dialog radios and a reply field. Both engines evaluate outage distribution factors on one base-case DC solution and measured identically (Texas 2K at 90 %: 53 rows, `Bus3101→Bus3104` 180.30 %), so the extra key and UI earned nothing; 0.9.15 took them back out. |
 
 | 0.9.15 | **Rolled back the CA Method engine selection.** `config/ca_run.json` has no `caMethod` key again (18 keys: the five case-input keys plus the thirteen solver knobs), the Host drops the key, its validation and the CA reply's `caMethod` field, the Java runner keeps `ParallelDclfContingencyAnalyzer` only (`createContingencyAnalysisAlgorithm(net)`; the `AclfNetSsaHelper` path, `runLodfOnNet` and the SSA CSV adapter are gone), and the **Run Contingency Analysis** dialog shows no `CA Method` row. Kept from 0.9.13: the 64 px, right-justified threshold field. A stale `caMethod` left in a saved `ca_run.json` is ignored (unknown keys fall through to the defaults), and passing `caMethod` in the tool's `caConfig` is rejected with the known-key list. A guard pin now fails if any half of the removed feature returns. 441 checks |
-## Troubleshooting
+
+| 0.9.16 | **CA and ACLF say which net they acted on, and the OptAdj/CA mismatch is documented.** The bridge's CA and ACLF replies gain `net` (`copy` when a working copy exists, else `base`), the CA card prints `screened: working copy / base case`, and the CA/OptAdj docs spell out the trap: CA screens the *copy*, which may carry an earlier redispatch and its AC solve, while OptAdj's `Before` column is always measured on a fresh copy of the pristine base — Texas 2K reads `Bus3101→Bus3104` 180.30 % before a redispatch and 102.44 % when CA screens the redispatched copy, and the two agree exactly (180.30 %) once the case is reloaded. 441 checks |## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
