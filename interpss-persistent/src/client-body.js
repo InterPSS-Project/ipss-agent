@@ -3903,7 +3903,9 @@ return {
               value: caForm.overloadThreshold,
               onChange: (e) => setCaThreshold(e.target.value),
               title: 'A monitored branch whose post-contingency loading reaches this percentage is reported',
-              style: { width: '92px', padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', textAlign: 'center' },
+              // Right-justified and narrow: the value is a short percentage, and a right-aligned
+              // number keeps the digits under the label's eye (0.9.13).
+              style: { width: '64px', padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', textAlign: 'right' },
             }),
           ) : null,
           caCase !== null ? React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', marginBottom: '14px' } }, 'Case: ' + caCase.displayName) : null,

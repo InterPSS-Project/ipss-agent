@@ -296,8 +296,8 @@ Basecase redispatch ran (scan 50 %, enforce 100 %) — the two basecase overload
 
 | Branch | Rating | Before | After |
 |---|---|---|---|
-| BUS-29 → BUS-38 | 800 MVA | −827.2 MW (103.41 %) | **100.02 %** |
-| BUS-22 → BUS-21 | 600 MVA | 606.5 MW (101.08 %) | **100.01 %** |
+| BUS-29 → BUS-38 | 800 MVA | 103.41 % (−827.2 MW) | **100.02 %** (800.2 MW) |
+| BUS-22 → BUS-21 | 600 MVA | 101.08 % (606.5 MW) | **100.01 %** (600.1 MW) |
 
 Adjustments (3 of 10 control generators moved):
 
@@ -309,13 +309,14 @@ Adjustments (3 of 10 control generators moved):
 ```
 
 That example is the IEEE 39 basecase run verbatim, read off `ieee39_DF_optadj_branch.csv` and
-`ieee39_DF_optadj_gen.csv`. In basecase mode the Before MW equals the CSV's `baseFlowMW`; in N-1 mode
+`ieee39_DF_optadj_gen.csv`. Both cells read percentage-then-MW; in basecase mode the Before MW equals
+the CSV's `baseFlowMW`; in N-1 mode
 it does **not**, and the card takes the flow the outage produces instead:
 
 | Branch | Rating | Before | After |
 |---|---|---|---|
-| BUS-24 → BUS-23 (outage BUS-22 → BUS-21) | 690 MVA | −958.1 MW (138.85 %) | **125.25 %** |
-| BUS-22 → BUS-21 (outage BUS-24 → BUS-23) | 690 MVA | 958.1 MW (138.85 %) | **113.79 %** |
+| BUS-24 → BUS-23 (outage BUS-22 → BUS-21) | 690 MVA | 138.85 % (−958.1 MW) | **125.25 %** (864.2 MW) |
+| BUS-22 → BUS-21 (outage BUS-24 → BUS-23) | 690 MVA | 138.85 % (958.1 MW) | **113.79 %** (785.2 MW) |
 
 `baseFlowMW` for those two rows is only −351.6 / 606.5 MW — the pre-outage flow, which pairs with no
 percentage on the card.
@@ -327,12 +328,14 @@ percentage on the card.
 - **Branch** — `branchId`, rendered with `→` instead of `->`; in N-1 mode append the outage that
 produced the row (`BUS-24 → BUS-23 (outage BUS-22 → BUS-21)`);
 - **Rating** — `limitMW` in MVA, the basis the scan measured against;
-- **Before** — the flow behind `loadingBeforePct`, i.e. `loadingBeforePct × limitMW / 100`, shown with
-`(loadingBeforePct %)`. **Never** use `baseFlowMW` here in N-1 mode: it is the pre-contingency flow
-and is typically far smaller than the post-contingency flow the percentage describes (the CA file's
-`PostFlowMW`, or `baseFlowMW`'s sign, gives the direction);
-- **After** — `loadingAfterPct` in **bold**, with `loadingAfterPct × limitMW / 100` appended when the
-ranking needs the MW. Do not read `shiftedFlowMWAfter` (always `0.0`).
+- **Before** — same shape as After (0.9.16): the percentage first, the flow in parentheses —
+`loadingBeforePct %` (`loadingBeforePct × limitMW / 100` MW). Leave the Before percentage **unbolded**
+so the bold After figure stays the outcome to read. **Never** use `baseFlowMW` for that MW in N-1 mode:
+it is the pre-contingency flow and is typically far smaller than the post-contingency flow the
+percentage describes (the CA file's `PostFlowMW`, or `baseFlowMW`'s sign, gives the direction);
+- **After** — `loadingAfterPct` in **bold**, then the flow in parentheses:
+`**loadingAfterPct %**` (`loadingAfterPct × limitMW / 100` MW) — the same cell shape as Before, so the
+two columns line up. Do not read `shiftedFlowMWAfter` (always `0.0`).
 
 A row sitting *on* the threshold (`100.02 %`, `100.01 %`) is the LP boundary, not a violation: say so
 rather than calling it an overload. When `overLimitAfter` is 0, say the overloads cleared and carry the

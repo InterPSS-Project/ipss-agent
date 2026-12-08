@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.9.12**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.9.15**.
 
 ## Tool surface
 
@@ -290,6 +290,7 @@ branches monitored` when the defaults applied) and the CSV path. `caSummary` car
 
 Behaviour and caveats:
 
+- The dialog's over-loading threshold field is right-justified, 64 px wide (0.9.13).
 - The runner solves its **own DC load flow**, so the case only has to be loaded — not solved — and a
   prior `interpss_run_aclf` does not change the result. It is screening, not an AC assessment.
 - **Overload detection compares post-contingency flow against a branch rating** (`LimMvaA`/
@@ -936,7 +937,10 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.9.10 | **The OptAdj tooltip names the family of the row it reports.** The card's branch table gained a `loadingType` column (`Basecase` / `N-1`) written by the runner, and the Diagram tooltip now reads it: `OptAdj Basecase Loading(%): …` or `OptAdj N-1 Loading(%): …` instead of one mode-blind label. The map keeps the type of the row that WON the worst `loadingAfterPct`, so a combined run's mixed table labels each branch correctly; a file written before the column falls back to plain `OptAdj Loading(%): `. Java (the column) + client (the label), so install the tarball, restart the app for the runner and reload the page. 437 checks |
 | 0.9.11 | **The OptAdj run config carries the CA table's monitor pair.** `opt_adj_run.json` gains `monitorMode` (`all` / `custom`) and `monitoredBranchFile`, so a run can watch a named subset of branches instead of all 3220 of a 2K-bus case. `custom` narrows **both** what the scan collects and what the LP constrains: the N-1 family goes through the library's monitored-set `contingencyScan(contList, monitoredIds, threshold)`, the basecase family (no such overload) is filtered on its result, and the branch CSV then lists only monitored entries. The Host validates the pair exactly like the contingency pair — `custom` with no readable file is refused — and the bridge resolves the `data/…` path against the wspace root, so the file's spelling matches `ca_run.json`'s. The Texas 2K fixture's `opt_adj_run.json` now names its 1308-branch monitor file. Java + Host changed, so install the tarball, **restart the app** and reload the page. 437 checks |
 | 0.9.12 | **A new OptAdj config opens with the CA config's monitor pair.** `resolveOptAdjRunConfig` now seeds `monitorMode` / `monitoredBranchFile` from the case's `config/ca_run.json` whenever `opt_adj_run.json` does not name them (and when that file is absent altogether), so a case that already screens a named branch set redispatches against the same set instead of all 3220 branches. Only an ABSENT key is seeded: `monitorMode: "all"` in `opt_adj_run.json` is an explicit opt-out and survives, and an explicit `monitoredBranchFile` beats the CA one. `DEFAULT_OPTADJ_CONFIG` leaves both null on purpose, so the resolver can tell "not set" from "set to all". Host only, so install the tarball and reload the page — the Java side from 0.9.11 already honors the pair. 439 checks |
+| 0.9.13 | **The CA dialog's threshold is right-justified and narrow.** The over-loading field is 64 px wide with right-aligned digits, so a short percentage reads as a number instead of a text box. Client only; reload the page. |
+| 0.9.14 | **Added, then removed in 0.9.15: a CA Method engine selector.** It shipped a `caMethod` key (`dclf` / `lodf`), a second CA backend built on `AclfNetSsaHelper.contingencyScan`, dialog radios and a reply field. Both engines evaluate outage distribution factors on one base-case DC solution and measured identically (Texas 2K at 90 %: 53 rows, `Bus3101→Bus3104` 180.30 %), so the extra key and UI earned nothing; 0.9.15 took them back out. |
 
+| 0.9.15 | **Rolled back the CA Method engine selection.** `config/ca_run.json` has no `caMethod` key again (18 keys: the five case-input keys plus the thirteen solver knobs), the Host drops the key, its validation and the CA reply's `caMethod` field, the Java runner keeps `ParallelDclfContingencyAnalyzer` only (`createContingencyAnalysisAlgorithm(net)`; the `AclfNetSsaHelper` path, `runLodfOnNet` and the SSA CSV adapter are gone), and the **Run Contingency Analysis** dialog shows no `CA Method` row. Kept from 0.9.13: the 64 px, right-justified threshold field. A stale `caMethod` left in a saved `ca_run.json` is ignored (unknown keys fall through to the defaults), and passing `caMethod` in the tool's `caConfig` is rejected with the known-key list. A guard pin now fails if any half of the removed feature returns. 441 checks |
 ## Troubleshooting
 
 | Symptom | Fix |

@@ -670,6 +670,20 @@ check('the OptAdj card labels a combined run\'s inputs and contingency count',
   rd(LIB_HOST).indexOf("const both = canonicalOptAdjType(mode) === 'genAdjBoth'") >= 0
   && rd(LIB_HOST).indexOf("'basecase + all N-1 outages'") >= 0
   && rd(LIB_HOST).indexOf("(n1 || both ? ' \\u00b7 ' + num(value.contingencies) + ' contingencies' : '')") >= 0);
+// 0.9.13: the CA dialog's threshold is a narrow, right-justified number, and the method that used
+// to hide in the advanced panel is a visible Dclf / LODF pair on the same row — one control for
+// `solutionMethod`, which is what the run writes back to config/ca_run.json.
+check('the CA dialog right-justifies its threshold in a narrow field',
+  (function () {
+    const src = rd(LIB_CLIENT);
+    return src.indexOf("'Over Loading Threshold(%):'") >= 0
+      && src.indexOf("width: '64px'") >= 0
+      && src.indexOf('textAlign: \'right\'') >= 0
+      // the threshold row is the whole row: no engine pair beside it
+      && src.indexOf("'CA Method:'") < 0
+      && src.indexOf('caMethodRadio') < 0;
+  })());
+
 check('the Diagram tooltip shows one OptAdj loading line, labelled by the row\'s family',
   rd(LIB_CLIENT).indexOf("'OptAdj ' + (optAdjType === null ? '' : optAdjType + ' ') + 'Loading(%): '") >= 0
   && rd(LIB_CLIENT).indexOf("function drawioOptAdjEntries(header, rows)") >= 0
@@ -2915,6 +2929,7 @@ const hostCaDefaults = (path) => {
 };
 const libDefaults = hostCaDefaults(LIB_HOST);
 const clientKeys = api.CA_SOLVER_FIELDS.map((f) => f.key);
+// 0.9.14 adds the engine (`caMethod`) beside the two case-input pairs: six case-input keys.
 check('the CA config has the five case-input keys plus the thirteen solver knobs',
   libDefaults !== null && Object.keys(libDefaults).length === 18
   && clientKeys.length === 13 && Object.keys(clientKeys.reduce((a, k) => (a[k] = 1, a), {})).length === 13,
@@ -3109,6 +3124,26 @@ check('the OptAdj config carries the monitor pair and limits the scan to it',
       // the Host validates the pair exactly like the contingency pair
       && rd(LIB_HOST).indexOf("monitorMode: 'all'") >= 0
       && rd(LIB_HOST).indexOf("monitorMode is 'custom' but no monitoredBranchFile is set") >= 0;
+  })());
+
+// 0.9.14: the two engines are real. `dclf` is the per-outage re-solve; `lodf` is the same
+// sensitivity scan the OptAdj run uses, so the two tools report the same post-outage loading. The
+// dialog picks the engine, and `solutionMethod` went back to being a Dclf-only solver knob.
+// 0.9.15 rolled the CA Method engine selection back out: one engine again, no config key, no dialog
+// control. The pins below fail if any half of the removed feature reappears on its own.
+check('the CA Method engine selection stays rolled back',
+  (function () {
+    const caRun = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'ContingencyRunner.java'));
+    const cfg = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'config', 'CaRunConfig.java'));
+    const host = rd(LIB_HOST);
+    const client = rd(LIB_CLIENT);
+    return cfg.indexOf('caMethod') < 0
+      && cfg.indexOf('CA_METHOD') < 0
+      && caRun.indexOf('lodfMethod') < 0
+      && caRun.indexOf('contingencyScan') < 0
+      && caRun.indexOf('AclfNetSsaHelper') < 0
+      && host.indexOf('caMethod') < 0
+      && client.indexOf('caMethod') < 0;
   })());
 
 check('the Java OptAdj runner names its two CSVs with one pair for every mode',
