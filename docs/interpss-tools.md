@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.9.10**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.9.12**.
 
 ## Tool surface
 
@@ -339,10 +339,12 @@ tool's contract.
 The run configuration resolves most-specific-first: `optAdjConfig` → the scalar file-key arguments →
 the case folder's `config/opt_adj_run.json` → the built-in defaults. There is no filename
 discovery (unlike CA): only the N-1 mode reads a contingency file, and it must be named. The file
-carries **six** keys: `scanLoadingThreshold`, `optAdjLoadingThreshold`, `contingencyMode`
-(`all` \| `custom`), `contingencyFile`, `sparseSenMatrix` (boolean, default `true` = sparse
-sensitivities; `false` selects the dense path) and `threads` (`0` = one SSA worker per available
-processor).
+carries **eight** keys: `scanLoadingThreshold`, `optAdjLoadingThreshold`, `contingencyMode`
+(`all` \| `custom`), `contingencyFile`, `monitorMode` (`all` \| `custom`), `monitoredBranchFile`,
+`sparseSenMatrix` (boolean, default `true` = sparse sensitivities; `false` selects the dense path)
+and `threads` (`0` = one SSA worker per available processor).
+
+The monitor pair (`monitorMode` / `monitoredBranchFile`, 0.9.11) restricts **which branches the scan and the LP watch**: `all` keeps every branch in the case, `custom` names a monitored-branch JSON (wspace-relative, exactly the CA table's file) and only those branches become constraints and rows of the result pair. A `custom` mode with no readable file is refused, like the contingency pair. **The pair opens from the case's `ca_run.json`**: when `opt_adj_run.json` does not name it, the CA config's `monitorMode` / `monitoredBranchFile` are copied in, so a case that already screens a named branch set redispatches against that same set; an explicit value in `opt_adj_run.json` always wins, so `monitorMode: "all"` stays an opt-out.
 
 `optAdjType` is **not** one of those keys — since 0.7.11 the Java record reads six and the mode
 travels as its own argument to the bridge, so the payload the Host sends never contains it. The Host
@@ -932,6 +934,8 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.9.8 | **The result tables print percentages and power magnitudes to two decimals.** The card explorer and the tab's CSV/bus tables rendered the CSV text as it stands, so `loadingBeforePct` read `103.4056` and `baseFlowMW` read `-827.2444`. New pure `formatCellText(value, column)` picks the formatting from the COLUMN NAME — a column matching `%`, `pct`, `percent`, `mw` or `mva` prints `n.toFixed(2)` (`103.41`, `-827.24`, `0.00`); every other numeric column keeps `formatValue`'s four-decimal trim and non-numeric cells pass through, so pu values, ids and flags are unchanged. Used by the card's table (which now passes the column) and by both shared renderers. Client only, so install the tarball and reload the page. 435 checks |
 | 0.9.9 | **The OptAdj gen table is formatted too.** 0.9.8 decided the format from the column name, and the gen table's headers carry no unit — `genName, genP, adjP, limitMax, limitMin` — so `adjP` still printed `31.9089`. Those four names are now an explicit MW set in `formatCellText`, matched **case-sensitively** so the bus table's per-unit `GenP`/`GenQ` keep their decimals. Client only, so install the tarball and reload the page. 435 checks |
 | 0.9.10 | **The OptAdj tooltip names the family of the row it reports.** The card's branch table gained a `loadingType` column (`Basecase` / `N-1`) written by the runner, and the Diagram tooltip now reads it: `OptAdj Basecase Loading(%): …` or `OptAdj N-1 Loading(%): …` instead of one mode-blind label. The map keeps the type of the row that WON the worst `loadingAfterPct`, so a combined run's mixed table labels each branch correctly; a file written before the column falls back to plain `OptAdj Loading(%): `. Java (the column) + client (the label), so install the tarball, restart the app for the runner and reload the page. 437 checks |
+| 0.9.11 | **The OptAdj run config carries the CA table's monitor pair.** `opt_adj_run.json` gains `monitorMode` (`all` / `custom`) and `monitoredBranchFile`, so a run can watch a named subset of branches instead of all 3220 of a 2K-bus case. `custom` narrows **both** what the scan collects and what the LP constrains: the N-1 family goes through the library's monitored-set `contingencyScan(contList, monitoredIds, threshold)`, the basecase family (no such overload) is filtered on its result, and the branch CSV then lists only monitored entries. The Host validates the pair exactly like the contingency pair — `custom` with no readable file is refused — and the bridge resolves the `data/…` path against the wspace root, so the file's spelling matches `ca_run.json`'s. The Texas 2K fixture's `opt_adj_run.json` now names its 1308-branch monitor file. Java + Host changed, so install the tarball, **restart the app** and reload the page. 437 checks |
+| 0.9.12 | **A new OptAdj config opens with the CA config's monitor pair.** `resolveOptAdjRunConfig` now seeds `monitorMode` / `monitoredBranchFile` from the case's `config/ca_run.json` whenever `opt_adj_run.json` does not name them (and when that file is absent altogether), so a case that already screens a named branch set redispatches against the same set instead of all 3220 branches. Only an ABSENT key is seeded: `monitorMode: "all"` in `opt_adj_run.json` is an explicit opt-out and survives, and an explicit `monitoredBranchFile` beats the CA one. `DEFAULT_OPTADJ_CONFIG` leaves both null on purpose, so the resolver can tell "not set" from "set to all". Host only, so install the tarball and reload the page — the Java side from 0.9.11 already honors the pair. 439 checks |
 
 ## Troubleshooting
 

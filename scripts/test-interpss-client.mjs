@@ -3022,8 +3022,8 @@ const hostOptAdjDefaults = (path) => {
   return out;
 };
 const optAdjLibDefaults = hostOptAdjDefaults(LIB_HOST);
-check('the six OptAdj file keys are the Host\'s',
-  optAdjLibDefaults !== null && Object.keys(optAdjLibDefaults).length === 6
+check('the OptAdj file keys are the Host\'s (eight since the monitor pair)',
+  optAdjLibDefaults !== null && Object.keys(optAdjLibDefaults).length === 8
   && !Object.prototype.hasOwnProperty.call(optAdjLibDefaults, 'optAdjType'),
   optAdjLibDefaults === null ? 'no DEFAULT_OPTADJ_CONFIG' : Object.keys(optAdjLibDefaults).join(', '));
 check('the Java OptAdj defaults and mode tokens are the Host\'s',
@@ -3089,6 +3089,26 @@ check('the OptAdj branch table carries loadingType right after the outage column
       // the loader reads by header NAME, so an added column cannot shift the pair keys
       && api.drawioOptAdjLoads('branchId,outageBranchId,loadingType,loadingAfterPct',
         ['Bus1->Bus2(1),,Basecase,77.5'])['bus1|bus2'] === 77.5;
+  })());
+
+// 0.9.11: the OptAdj config carries the CA table's monitor pair, and the run honors it — the scan
+// and the LP watch only the branches the file lists. Java resolves it against the wspace root,
+// because the config stores a `data/…` path.
+check('the OptAdj config carries the monitor pair and limits the scan to it',
+  (function () {
+    const cfg = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'config', 'OptAdjRunConfig.java'));
+    const run = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'));
+    const bridge = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'));
+    return cfg.indexOf('String monitorMode, String monitoredBranchFile') >= 0
+      && cfg.indexOf('public boolean monitorIsCustom()') >= 0
+      && cfg.indexOf('public String monitoredBranchInput()') >= 0
+      && run.indexOf('contingencyScan(contList, monitoredIds, scanThreshold)') >= 0
+      && run.indexOf('limitToMonitored(ssaHelper.baseCaseScan(scanThreshold)') >= 0
+      && run.indexOf('if (cfg.monitorIsCustom())') >= 0
+      && bridge.indexOf('resolveWspacePath(config.monitoredBranchInput()') >= 0
+      // the Host validates the pair exactly like the contingency pair
+      && rd(LIB_HOST).indexOf("monitorMode: 'all'") >= 0
+      && rd(LIB_HOST).indexOf("monitorMode is 'custom' but no monitoredBranchFile is set") >= 0;
   })());
 
 check('the Java OptAdj runner names its two CSVs with one pair for every mode',
@@ -3173,6 +3193,49 @@ const optAdjScopeFn = (path) => {
       Object.keys(defaults), 'genAdjBaseCase');
   } catch (e) { return null; }
 };
+// 0.9.11: a new case's opt_adj_run.json opens with the CA config's monitor pair, so a case that
+// already screens a named branch set redispatches against that same set. Only an ABSENT key is
+// seeded — an explicit `monitorMode: 'all'` is an opt-out and must survive.
+const seedMonitorRunner = (() => {
+  const src = rd(LIB_HOST);
+  const at = src.indexOf('async function seedMonitorFromCa(');
+  if (at < 0) return null;
+  let depth = 0; let end = -1;
+  for (let i = src.indexOf('{', at); i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
+  }
+  if (end < 0) return null;
+  const fnText = src.slice(at, end);
+  try {
+    // `caConfigPath` lives outside the extracted body, so the harness supplies its own.
+    return (ctx, config) => new Function('ctx', 'config', 'return (async () => {' + fnText +
+      '\nconst caConfigPath = (root, parent) => "/r/wspace/" + parent + "/config/ca_run.json";' +
+      '\nreturn await seedMonitorFromCa(ctx, "/r", "data/c", config);})()')(ctx, config);
+  } catch (e) { return null; }
+})();
+const caText = (mode, file) => JSON.stringify({ monitorMode: mode, monitoredBranchFile: file });
+const fakeCtx = (text) => ({
+  get: (name) => (name !== 'fs' ? undefined : {
+    resolve: async (p) => p,
+    readText: async () => { if (text === null) throw new Error('missing'); return text; },
+  }),
+});
+check('a new OptAdj config opens with the monitor pair copied from ca_run.json',
+  seedMonitorRunner !== null && seedMonitorRunner !== undefined
+    && (await seedMonitorRunner(fakeCtx(caText('custom', 'data/psse/mon.json')), {}))
+      .monitorMode === 'custom'
+    && (await seedMonitorRunner(fakeCtx(caText('custom', 'data/psse/mon.json')), {}))
+      .monitoredBranchFile === 'data/psse/mon.json'
+    // an explicit opt-out survives, and an explicit custom file wins over the CA one
+    && (await seedMonitorRunner(fakeCtx(caText('custom', 'data/psse/mon.json')),
+      { monitorMode: 'all', monitoredBranchFile: null })).monitorMode === 'all'
+    && (await seedMonitorRunner(fakeCtx(caText('custom', 'data/psse/mon.json')),
+      { monitorMode: 'custom', monitoredBranchFile: 'data/other.json' })).monitoredBranchFile === 'data/other.json'
+    // no CA file, or a CA that watches everything: nothing to seed
+    && (await seedMonitorRunner(fakeCtx(null), {})).monitorMode === undefined
+    && (await seedMonitorRunner(fakeCtx(caText('all', null)), {})).monitorMode === undefined);
+
 const optAdjScopes = [LIB_HOST].map(optAdjScopeFn);
 const optAdjHostFns = optAdjScopes.map((scope) => (scope === null ? null : scope.optAdjResultNames));
 const optAdjNamesOf = (fn, type) => {
@@ -3219,12 +3282,13 @@ check('the Java mode is a call argument, not a record field',
 const optAdjPayloadOf = (scope, config, type) => {
   try { return scope === null ? null : scope.optAdjConfigPayload(config, type); } catch (e) { return null; }
 };
-check('the host sends the six Java file keys and no mode',
+check('the host sends the eight Java file keys and no mode',
   optAdjScopes.every((scope) => {
     const payload = optAdjPayloadOf(scope, { scanLoadingThreshold: null, contingencyFile: null }, 'genAdjCA_N-1');
     if (payload === null) return false;
     const keys = Object.keys(payload).sort().join(',');
-    return keys === 'contingencyFile,contingencyMode,optAdjLoadingThreshold,scanLoadingThreshold,sparseSenMatrix,threads'
+    return keys === 'contingencyFile,contingencyMode,monitorMode,monitoredBranchFile,'
+        + 'optAdjLoadingThreshold,scanLoadingThreshold,sparseSenMatrix,threads'
       && payload.optAdjType === undefined
       && payload.scanLoadingThreshold === 90
       && optAdjPayloadOf(scope, { scanLoadingThreshold: null }, 'genAdjCaN_1').scanLoadingThreshold === 90

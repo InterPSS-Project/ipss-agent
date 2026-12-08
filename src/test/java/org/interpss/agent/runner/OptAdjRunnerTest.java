@@ -66,6 +66,46 @@ class OptAdjRunnerTest {
                 .hasMessageContaining("no rating MVA 1");
     }
 
+    /**
+     * 0.9.11: a monitored-branch file narrows the run to the branches it lists — both what the LP
+     * constrains and what the branch CSV reports.
+     */
+    @Test
+    void runOnNet_monitoredBranchFileNarrowsTheScannedSet() throws Exception {
+        AclfNetwork net = load();
+        applyFixture(net);
+        Path monitor = tempDir.resolve("monitored.json");
+        // The reader dereferences from_bus / to_bus / circuit / base_kv, so every row carries them.
+        Files.writeString(monitor, "{\"monitored_branches\":["
+                + "{\"from_bus\":\"Bus6\",\"to_bus\":\"Bus5\",\"circuit\":\"1\","
+                + "\"from_bus_area\":\"1\",\"to_bus_area\":\"1\",\"base_kv\":230.0,"
+                + "\"pre_contingency_flow_mw\":0.0},"
+                + "{\"from_bus\":\"Bus22\",\"to_bus\":\"Bus21\",\"circuit\":\"1\","
+                + "\"from_bus_area\":\"1\",\"to_bus_area\":\"1\",\"base_kv\":230.0,"
+                + "\"pre_contingency_flow_mw\":0.0}"
+                + "]}");
+
+        OptAdjRunner.OptAdjSummary all = OptAdjRunner.runOnNet(net, tempDir.resolve("all"), stem, null,
+                OptAdjRunConfig.GEN_ADJ_BASE_CASE, basecase());
+        OptAdjRunner.OptAdjSummary narrowed = OptAdjRunner.runOnNet(net, tempDir.resolve("narrowed"), stem,
+                null, monitor, OptAdjRunConfig.GEN_ADJ_BASE_CASE, monitored());
+
+        assertThat(narrowed.scanned()).isPositive().isLessThan(all.scanned());
+        String csv = Files.readString(tempDir.resolve("narrowed").resolve(narrowed.branchCsv()));
+        for (String line : csv.split("\\R")) {
+            if (line.isBlank() || line.startsWith("branchId")) {
+                continue;
+            }
+            assertThat(line).containsAnyOf("Bus6->Bus5(1)", "Bus22->Bus21(1)");
+        }
+    }
+
+    private static OptAdjRunConfig monitored() {
+        return OptAdjRunConfig.fromJson(
+                "{\"scanLoadingThreshold\":50,\"optAdjLoadingThreshold\":100,"
+                        + "\"monitorMode\":\"custom\",\"monitoredBranchFile\":\"monitored.json\"}", "test");
+    }
+
     @Test
     void runOnNet_basecaseRedispatchesAndWritesBothCsvs() throws Exception {
         AclfNetwork net = load();

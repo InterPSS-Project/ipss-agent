@@ -6,9 +6,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.commons.math3.complex.Complex;
 import org.dflib.DataFrame;
@@ -20,6 +22,7 @@ import org.interpss.agent.util.ProjectPaths;
 import org.interpss.plugin.contingency.definition.BranchContingencyRecord;
 import org.interpss.plugin.contingency.util.ContingencyFileUtil;
 import org.interpss.plugin.contingency.util.DclfContingencyHelper;
+import com.interpss.monitor.definition.MonitoredBranchRecord;
 
 import com.interpss.core.aclf.AclfBranch;
 import com.interpss.core.aclf.AclfGen;
@@ -95,7 +98,19 @@ public final class OptAdjRunner {
      */
     public static OptAdjSummary runOnNet(AclfNetwork net, Path resultsDir, String stem,
             Path contPath, String optAdjType, OptAdjRunConfig config) throws Exception {
-        return runOnNet(net, resultsDir, stem, contPath, optAdjType, config, false);
+        return runOnNet(net, resultsDir, stem, contPath, null, optAdjType, config, false);
+    }
+
+    /**
+     * As above with an explicit monitored-branch file: when the config's {@code monitorMode} is
+     * {@code custom}, only the branches that file lists are scanned, constrained and written to the
+     * result pair (0.9.11). A null {@code monitorPath} means "every branch in the case", which is
+     * what a run without the pair has always done.
+     */
+    public static OptAdjSummary runOnNet(AclfNetwork net, Path resultsDir, String stem,
+            Path contPath, Path monitorPath, String optAdjType, OptAdjRunConfig config)
+            throws Exception {
+        return runOnNet(net, resultsDir, stem, contPath, monitorPath, optAdjType, config, false);
     }
 
     /**
@@ -108,6 +123,13 @@ public final class OptAdjRunner {
      */
     public static OptAdjSummary runOnNet(AclfNetwork net, Path resultsDir, String stem,
             Path contPath, String optAdjType, OptAdjRunConfig config, boolean applyToNet) throws Exception {
+        return runOnNet(net, resultsDir, stem, contPath, null, optAdjType, config, applyToNet);
+    }
+
+    /** The full form: contingency input, monitored-branch input, mode, config, apply flag. */
+    public static OptAdjSummary runOnNet(AclfNetwork net, Path resultsDir, String stem,
+            Path contPath, Path monitorPath, String optAdjType, OptAdjRunConfig config,
+            boolean applyToNet) throws Exception {
         OptAdjRunConfig cfg = config == null ? OptAdjRunConfig.DEFAULT : config;
         String type = OptAdjRunConfig.parseType(optAdjType, "optAdjType");
         boolean caN1 = OptAdjRunConfig.isCaN1(type);
@@ -152,6 +174,21 @@ public final class OptAdjRunner {
                     : ContingencyRunner.n1BranchOutageList(algo);
         }
 
+        // Which branches the scan and the LP watch (the CA table's monitor pair). `custom` narrows
+        // the constraint set to the named branches; `all` keeps the whole case.
+        Set<String> monitoredIds = null;
+        if (cfg.monitorIsCustom()) {
+            if (monitorPath == null) {
+                throw new IllegalStateException("monitorMode is 'custom' but no monitoredBranchFile"
+                        + " is set — name the monitored-branch JSON, or set monitorMode 'all'");
+            }
+            monitoredIds = monitoredBranchIds(monitorPath);
+            if (monitoredIds.isEmpty()) {
+                throw new IllegalStateException("the monitored-branch file lists no branch: "
+                        + monitorPath);
+            }
+        }
+
         AclfNetSsaHelper ssaHelper = new AclfNetSsaHelper(algo, cfg.threadsOrDefault());
         double scanThreshold = cfg.scanLoadingThresholdOrDefault(type);
         double optAdjThreshold = cfg.optAdjLoadingThresholdOrDefault();
@@ -159,13 +196,18 @@ public final class OptAdjRunner {
         if (both) {
             // The sample's shape: one basecase scan plus one N-1 scan at the same threshold, then a
             // combined container so the optimizer sees both constraint families at once.
-            SsaResultContainer baseScan = ssaHelper.baseCaseScan(scanThreshold);
-            SsaResultContainer n1Scan = ssaHelper.contingencyScan(contList, scanThreshold);
-            scanned = new SsaResultContainer(baseScan, n1Scan);
-        } else {
-            scanned = caN1
+            SsaResultContainer baseScan = limitToMonitored(ssaHelper.baseCaseScan(scanThreshold),
+                    monitoredIds);
+            SsaResultContainer n1Scan = monitoredIds == null
                     ? ssaHelper.contingencyScan(contList, scanThreshold)
-                    : ssaHelper.baseCaseScan(scanThreshold);
+                    : ssaHelper.contingencyScan(contList, monitoredIds, scanThreshold);
+            scanned = new SsaResultContainer(baseScan, n1Scan);
+        } else if (caN1) {
+            scanned = monitoredIds == null
+                    ? ssaHelper.contingencyScan(contList, scanThreshold)
+                    : ssaHelper.contingencyScan(contList, monitoredIds, scanThreshold);
+        } else {
+            scanned = limitToMonitored(ssaHelper.baseCaseScan(scanThreshold), monitoredIds);
         }
         List<SsaBranchOverLimitInfo> before = overLimitInfo(scanned, caN1, both);
         requireFiniteLoadings(before);
@@ -270,6 +312,7 @@ public final class OptAdjRunner {
         if (explicitCont != null) {
             config = new OptAdjRunConfig(config.scanLoadingThreshold(),
                     config.optAdjLoadingThreshold(), OptAdjRunConfig.CUSTOM, cli.contFile(),
+                    config.monitorMode(), config.monitoredBranchFile(),
                     config.sparseSenMatrix(), config.threads());
             contPath = explicitCont;
         } else {
@@ -311,6 +354,47 @@ public final class OptAdjRunner {
         }
         List<SsaBranchOverLimitInfo> list = caN1 ? container.getCaOverLimitInfo() : container.getBaseOverLimitInfo();
         return list == null ? new ArrayList<>() : list;
+    }
+
+    /** The ids in a monitored-branch JSON, read the way the CA runner reads that file. */
+    private static Set<String> monitoredBranchIds(Path monitorPath) throws Exception {
+        List<MonitoredBranchRecord> records;
+        try {
+            records = ContingencyFileUtil.importMonitoredBranchRecordsFromJson(monitorPath.toFile());
+        } catch (RuntimeException e) {
+            // The reader needs from_bus / to_bus / circuit / base_kv per row; say which file is
+            // unusable instead of letting its NPE escape.
+            throw new IllegalStateException("the monitored-branch file is unusable (" + monitorPath
+                    + "): " + e.getMessage(), e);
+        }
+        Set<String> ids = new HashSet<>();
+        for (MonitoredBranchRecord record : records) {
+            if (record.getBranchId() != null && !record.getBranchId().isBlank()) {
+                ids.add(record.getBranchId().trim());
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * The basecase scan's container narrowed to the monitored branches. The library's basecase scan
+     * has no monitored-set overload (the N-1 scan does), so the filter runs on its result: only an
+     * entry whose monitored branch is in the set can become a constraint or a row.
+     */
+    private static SsaResultContainer limitToMonitored(SsaResultContainer scan, Set<String> monitoredIds) {
+        if (monitoredIds == null) {
+            return scan;
+        }
+        List<SsaBranchOverLimitInfo> kept = new ArrayList<>();
+        for (SsaBranchOverLimitInfo entry : scan.getBaseOverLimitInfo()) {
+            if (monitoredIds.contains(entry.getOverLimitBranchId())) {
+                kept.add(entry);
+            }
+        }
+        SsaResultContainer out = new SsaResultContainer();
+        out.getBaseOverLimitInfo().addAll(kept);
+        out.getCaOverLimitInfo();
+        return out;
     }
 
     /** One scanned entry as a key: monitored branch plus (N-1) the outage it belongs to. */

@@ -300,8 +300,12 @@ public final class IpssAgentBridge {
         try {
             Path resultsDir = Paths.get(absoluteResultsDir);
             Files.createDirectories(resultsDir);
+            // The monitor pair travels in the config (0.9.11), and its file is wspace-relative like
+            // `contingencyFile` — resolve it against the wspace root that holds this case.
+            Path monitorPath = optionalPath(resolveWspacePath(config.monitoredBranchInput(),
+                    absoluteCasePath));
             OptAdjRunner.OptAdjSummary summary = OptAdjRunner.runOnNet(net, resultsDir, stem,
-                    optionalPath(absoluteContPath), type, config, applyAndSolve);
+                    optionalPath(absoluteContPath), monitorPath, type, config, applyAndSolve);
             JsonObject o = optAdjJson(format, absoluteCasePath, summary);
             if (applyAndSolve) {
                 AclfRunner.runOnNet(net, absoluteAclfConfigPath, resultsDir, stem);
@@ -361,6 +365,28 @@ public final class IpssAgentBridge {
     }
 
     /** Null or blank string → null Path (defaults in ContingencyRunner). */
+    /**
+     * A {@code data/…}-style path from a case config, resolved against the {@code wspace} root that
+     * holds the case ({@code <root>/wspace/<case>}). An absolute path, or one that cannot be traced
+     * back to a {@code wspace} directory, is returned unchanged.
+     */
+    private static String resolveWspacePath(String relative, String absoluteCasePath) {
+        if (relative == null || relative.isBlank()) {
+            return null;
+        }
+        Path candidate = Paths.get(relative);
+        if (candidate.isAbsolute()) {
+            return candidate.normalize().toString();
+        }
+        Path dir = Paths.get(absoluteCasePath).toAbsolutePath().normalize().getParent();
+        for (Path p = dir; p != null; p = p.getParent()) {
+            if (p.getFileName() != null && "wspace".equals(p.getFileName().toString())) {
+                return p.resolve(relative).normalize().toString();
+            }
+        }
+        return relative;
+    }
+
     private static Path optionalPath(String absolutePath) {
         if (absolutePath == null || absolutePath.isBlank()) {
             return null;

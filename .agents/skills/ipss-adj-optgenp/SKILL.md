@@ -54,9 +54,12 @@ files name it there) → a contingency file means N-1, otherwise basecase**, the
 makes. There is no filename discovery (unlike CA): only the N-1 mode reads a contingency file, and it
 must be named.
 
-The file has **six** keys: `scanLoadingThreshold`, `optAdjLoadingThreshold`, `contingencyMode`
-(`all`  `custom`), `contingencyFile`, `sparseSenMatrix` (boolean, `true` = sparse sensitivities, the
-default; `false` selects the dense path) and `threads` (`0` = one SSA worker per available processor).
+The file has **eight** keys: `scanLoadingThreshold`, `optAdjLoadingThreshold`, `contingencyMode`
+(`all`  `custom`), `contingencyFile`, `monitorMode` (`all`  `custom`), `monitoredBranchFile`,
+`sparseSenMatrix` (boolean, `true` = sparse sensitivities, the default; `false` selects the dense
+path) and `threads` (`0` = one SSA worker per available processor).
+
+The monitor pair (`monitorMode` / `monitoredBranchFile`, 0.9.11) restricts **which branches the scan and the LP watch**: `all` keeps every branch in the case, `custom` names a monitored-branch JSON (wspace-relative, exactly the CA table's file) and only those branches become constraints and rows of the result pair. A `custom` mode with no readable file is refused, like the contingency pair. When `opt_adj_run.json` does not name the pair, it is **copied from the case's `ca_run.json`** at run time, so the redispatch watches the same branches the CA screens do; an explicit value (including `"all"`) in `opt_adj_run.json` always wins.
 
 **The N-1 mode token changed in 0.7.8.** The Java record renamed `genAdjCaN_1` to `genAdjCA_N-1`, and
 the bridge now accepts the canonical token only. The Host maps the retired spelling wherever it reads
@@ -298,7 +301,7 @@ Basecase redispatch ran (scan 50 %, enforce 100 %) — the two basecase overload
 
 Adjustments (3 of 10 control generators moved):
 
-| Generator | Scheduled | AdjP | Limit |
+| Generator | Scheduled | AdjGenP | Limit |
 |---|---|---|---|
 | Bus30-G1 | 250.0 MW | **+37.28 MW** | max 700 |
 | Bus38-G1 | 830.0 MW | **−27.25 MW** | max 830 (already at its cap) |
@@ -340,7 +343,10 @@ peak before → after in the lead line; the table then shows the worst few rows 
 
 - **Generator** — `genName`;
 - **Scheduled** — `genP` in MW — the pre-adjustment schedule, not the post-run value;
-- **AdjP** — `adjP` in MW, in **bold** with an explicit `+` on increases; the column sums to ~0;
+- **AdjGenP** — the CSV's `adjP` column, in MW, in **bold** with an explicit `+` on increases;
+  the column sums to ~0. The reply header is `AdjGenP`; the file's column stays `adjP`.
+- **Redispatched** — optional, `genP + adjP` in MW: the setpoint the run leaves behind. Label it
+  `Redispatched`, never `Applied` or `New`;
 - **Limit** — `max <limitMax>` (add `min <limitMin>` only when it is non-zero and binding), with
 `(already at its cap)` when `genP == limitMax` — that is what explains a residual overload.
 

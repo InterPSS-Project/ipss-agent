@@ -704,7 +704,9 @@ const DEFAULT_ACLF_CONFIG = {
 const DEFAULT_CA_CONFIG = {
   contingencyMode: 'all',
   contingencyFile: null,
-  monitorMode: 'all',
+  // Deliberately absent until the run resolves: `resolveOptAdjRunConfig` seeds both from the case's
+  // config/ca_run.json when opt_adj_run.json does not name them, and an explicit value always wins.
+  monitorMode: null,
   monitoredBranchFile: null,
   // Violation-check loading (%): a monitored branch at or above it after a contingency
   // lands in the result CSV. The CA dialog's field, the tool's `overloadThreshold` and
@@ -780,6 +782,11 @@ const DEFAULT_OPTADJ_CONFIG = {
   optAdjLoadingThreshold: 100,
   contingencyMode: 'all',
   contingencyFile: null,
+  // Which branches the scan and the LP watch (0.9.11) — the CA table's monitor pair. `all` keeps
+  // every branch in the case; `custom` names a monitored-branch JSON (wspace-relative, like the
+  // contingency file) and only those branches become constraints and rows.
+  monitorMode: 'all',
+  monitoredBranchFile: null,
   // The optimizer's sensitivity path: true = sparse, false = dense. Java defaults to the same true,
   // which is what its runner hard-coded before the knob, so an absent key changes no result.
   sparseSenMatrix: true,
@@ -798,8 +805,8 @@ const OPTADJ_DEFAULT_TYPE = 'genAdjBaseCase'
 // the N-1 default.
 const OPTADJ_SCAN_DEFAULTS = { genAdjBaseCase: 50, 'genAdjCA_N-1': 90, genAdjBoth: 90 }
 const OPTADJ_LEGACY_TYPES = { genAdjCaN_1: 'genAdjCA_N-1' }
-// The six keys the Java record reads from `config/opt_adj_run.json` — exactly what the payload
-// carries (0.7.11).
+// The keys the Java record reads from `config/opt_adj_run.json` — exactly what the payload carries
+// (0.7.11; the monitor pair joined them in 0.9.11).
 const OPTADJ_CONFIG_KEYS = Object.keys(DEFAULT_OPTADJ_CONFIG)
 // The mode is not a Java file key: it travels as its own bridge argument. The Host still honors an
 // `optAdjType` in the config file or in `optAdjConfig` (0.7.4-0.7.10 files name it), so it is an
@@ -1219,6 +1226,28 @@ async function validateOptAdjConfig(ctx, root, value, requireFiles) {
     }
     out.contingencyFile = rel
   }
+
+  // The monitored-branch pair (0.9.11), validated exactly like the contingency pair: `custom` needs
+  // a readable file, `all` clears it so a leftover path cannot narrow a run by accident.
+  const rawMonitor = value.monitorMode
+  if (rawMonitor !== undefined && rawMonitor !== null && rawMonitor !== ''
+    && rawMonitor !== 'all' && rawMonitor !== 'custom') {
+    return { ok: false, error: "monitorMode must be 'all' or 'custom' (got " + JSON.stringify(rawMonitor) + ')' }
+  }
+  const monitorMode = rawMonitor === 'custom' ? 'custom' : 'all'
+  out.monitorMode = monitorMode
+  if (monitorMode === 'custom') {
+    const rel = typeof value.monitoredBranchFile === 'string' ? value.monitoredBranchFile.trim() : ''
+    if (rel === '') {
+      return { ok: false, error: "monitorMode is 'custom' but no monitoredBranchFile is set" }
+    }
+    const check = await caEntryCheck(ctx, root, rel)
+    if (!check.ok) return { ok: false, error: 'monitoredBranchFile: ' + check.error }
+    if (requireFiles && !check.exists) {
+      return { ok: false, error: 'monitoredBranchFile not found: ' + rel }
+    }
+    out.monitoredBranchFile = rel
+  }
   return { ok: true, config: out }
 }
 
@@ -1244,12 +1273,49 @@ async function resolveOptAdjRunConfig(ctx, root, parent, explicit) {
       } catch (e) {
         return { ok: false, error: optAdjConfigRel(parent) + ' is not valid JSON' }
       }
-      const validated = await validateOptAdjConfig(ctx, root, parsed, true)
+      const seeded = await seedMonitorFromCa(ctx, root, parent, parsed)
+      const validated = await validateOptAdjConfig(ctx, root, seeded, true)
       if (!validated.ok) return { ok: false, error: validated.error }
       return { ok: true, config: validated.config, source: 'case' }
     }
   }
-  return { ok: true, config: Object.assign({}, DEFAULT_OPTADJ_CONFIG), source: 'default' }
+  // No opt_adj_run.json yet: the monitor pair still comes from the CA config, so a fresh case
+  // watches the same branches its CA screens do (0.9.11).
+  const seededDefault = await seedMonitorFromCa(ctx, root, parent, Object.assign({}, DEFAULT_OPTADJ_CONFIG))
+  const validatedDefault = await validateOptAdjConfig(ctx, root, seededDefault, true)
+  if (!validatedDefault.ok) return { ok: false, error: validatedDefault.error }
+  return { ok: true, config: validatedDefault.config, source: 'default' }
+}
+
+/**
+ * The monitor pair's opening value comes from the case's `config/ca_run.json` (0.9.11): a case that
+ * already screens a named branch set should redispatch against that same set, not silently against
+ * every branch. Only an ABSENT key is seeded — an explicit `monitorMode` / `monitoredBranchFile` in
+ * `opt_adj_run.json` always wins, so a case that opted out stays opted out.
+ */
+async function seedMonitorFromCa(ctx, root, parent, config) {
+  const out = Object.assign({}, config)
+  if (out.monitorMode !== undefined && out.monitorMode !== null
+    && out.monitoredBranchFile !== undefined && out.monitoredBranchFile !== null) {
+    return out
+  }
+  const fs = ctx.get('fs')
+  if (fs === undefined) return out
+  let caParsed = null
+  try {
+    caParsed = JSON.parse(await fs.readText(await fs.resolve(caConfigPath(root, parent))))
+  } catch (e) {
+    return out
+  }
+  if (caParsed === null || typeof caParsed !== 'object' || Array.isArray(caParsed)) return out
+  const rawMode = caParsed.monitorMode
+  const rawFile = caParsed.monitoredBranchFile
+  if (rawMode !== 'custom' || typeof rawFile !== 'string' || rawFile.trim() === '') return out
+  if (out.monitorMode === undefined || out.monitorMode === null) out.monitorMode = 'custom'
+  if (out.monitoredBranchFile === undefined || out.monitoredBranchFile === null) {
+    out.monitoredBranchFile = rawFile.trim()
+  }
+  return out
 }
 
 async function scanCases(fs, dirTarget, relDir, out) {

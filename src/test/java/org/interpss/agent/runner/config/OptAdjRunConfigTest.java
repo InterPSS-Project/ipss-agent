@@ -25,6 +25,27 @@ class OptAdjRunConfigTest {
         assertThat(config.sparseSenMatrixOrDefault()).isTrue();
         assertThat(config.contingencyIsCustom()).isFalse();
         assertThat(config.contingencyInput()).isNull();
+        // 0.9.11: every branch is watched unless the file names a monitored-branch input.
+        assertThat(config.monitorIsCustom()).isFalse();
+        assertThat(config.monitoredBranchInput()).isNull();
+    }
+
+    /** The monitor pair follows the contingency pair's rules: all by default, custom needs a file. */
+    @Test
+    void monitorPair_isAllByDefaultAndCarriesTheCustomFile() {
+        OptAdjRunConfig custom = OptAdjRunConfig.fromJson(
+                "{\"monitorMode\":\"custom\",\"monitoredBranchFile\":\" data/psse/Texas2K/mon.json \"}",
+                "test");
+
+        assertThat(custom.monitorIsCustom()).isTrue();
+        assertThat(custom.monitoredBranchInput()).isEqualTo("data/psse/Texas2K/mon.json");
+        // `all` drops a leftover path, so it cannot narrow a later run by accident.
+        assertThat(OptAdjRunConfig.fromJson(
+                "{\"monitorMode\":\"all\",\"monitoredBranchFile\":\"data/x.json\"}", "test")
+                .monitoredBranchInput()).isNull();
+        assertThatThrownBy(() -> OptAdjRunConfig.fromJson("{\"monitorMode\":\"sometimes\"}", "test"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("monitorMode");
     }
 
     /** The doc's two samples use different scan percentages; unset follows the mode argument. */
