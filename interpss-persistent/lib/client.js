@@ -371,6 +371,29 @@ module.exports = {
       return String(parseFloat(n.toFixed(d)))
     }
 
+    // The display rule the result tables share (0.9.8): a column that reads as a percentage or a
+    // power magnitude shows two digits after the point, so a loading of 103.4056 prints as 103.41
+    // and a flow of -827.2444 as -827.24. Every other column keeps `formatValue`'s four-decimal
+    // trim -- ids, status flags and per-unit values are untouched, and a non-numeric cell passes
+    // through as it arrived.
+    const RESULT_MAGNITUDE_COLUMN = /(%|pct|percent|mw|mva)/i
+    // Columns whose HEADER carries no unit but whose values are MW: the OptAdj gen table's
+    // `genName, genP, adjP, limitMax, limitMin`. Keyed case-SENSITIVELY on purpose — the bus table's
+    // `GenP`/`GenQ` are per unit and must keep their decimals (2.324 pu, not 2.32).
+    const RESULT_MW_COLUMNS = { adjP: true, genP: true, limitMax: true, limitMin: true }
+
+    function formatCellText(value, column) {
+      const text = value === null || value === undefined ? '' : String(value)
+      const name = column === null || column === undefined ? '' : String(column)
+      const bare = name.trim()
+      if (!RESULT_MAGNITUDE_COLUMN.test(name) && !Object.prototype.hasOwnProperty.call(RESULT_MW_COLUMNS, bare)) {
+        return formatValue(text)
+      }
+      if (!/^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(text.trim())) return text
+      const n = Number(text)
+      return Number.isFinite(n) ? n.toFixed(2) : text
+    }
+
     function fmt(v, d) {
       const n = Number(v)
       if (!Number.isFinite(n)) return v == null ? '' : String(v)
@@ -458,11 +481,15 @@ module.exports = {
       const basecase = loadingText(r[24])
       const contingency = loadingText(extras.contingencyLoading)
       const optAdj = loadingText(extras.optAdjLoading)
+      // The family the OptAdj table reported for this branch (0.9.10); absent on an older file.
+      const optAdjType = extras.optAdjType === 'Basecase' || extras.optAdjType === 'N-1' ? extras.optAdjType : null
       if (basecase !== null || contingency !== null || optAdj !== null) {
         lines.push('')
         if (basecase !== null) lines.push('Basecase Loading(%): ' + basecase)
         if (contingency !== null) lines.push('Contingency Loading(%): ' + contingency)
-        if (optAdj !== null) lines.push('OptAdj Loading(%): ' + optAdj)
+        if (optAdj !== null) {
+          lines.push('OptAdj ' + (optAdjType === null ? '' : optAdjType + ' ') + 'Loading(%): ' + optAdj)
+        }
       }
       return lines.join('\n')
     }
@@ -505,7 +532,9 @@ module.exports = {
         ),
         React.createElement('tbody', null,
           (rows || []).map((r, ri) => React.createElement('tr', { key: ri }, r.split(',').map((c, ci) => {
-            const display = formatDecimals != null ? formatValue(c, formatDecimals) : c
+            const display = formatDecimals != null
+              ? formatValue(c, formatDecimals)
+              : formatCellText(c, headerCols[ci])
             if (isBusCol(ci)) {
               return React.createElement('td', {
                 key: ci,
@@ -546,7 +575,7 @@ module.exports = {
                     }, c),
                   )
                 }
-                return React.createElement('td', { key: ci, style: tdStyle }, formatValue(c))
+                return React.createElement('td', { key: ci, style: tdStyle }, formatCellText(c, headerCols[ci]))
               }),
             )
           }),
@@ -1120,13 +1149,50 @@ module.exports = {
       return drawioPairLoads(header, rows, 'loadingpercent')
     }
 
-    // The OptAdj result tables (`<stem>_DF_optadj_branch.csv`, and the `_N1_` pair the N-1 mode
-    // writes since 0.7.5) name the branch the same way, so they key the same way. `loadingAfterPct`
-    // is the loading the redispatch achieved — the number the run exists to produce — and the N-1
-    // table holds one row per (monitored branch, outage), so the max is the worst one. Rows exist
-    // only for the run's scan candidates, which is what makes the tooltip line "when available".
+    // The OptAdj result tables name the branch the same way, so they key the same way.
+    // `loadingAfterPct` is the loading the redispatch achieved — the number the run exists to
+    // produce — and the N-1 table holds one row per (monitored branch, outage), so the max is the
+    // worst one. Rows exist only for the run's scan candidates, which is what makes the tooltip line
+    // "when available".
+    //
+    // Since 0.9.10 the row also carries its family (`loadingType`: `Basecase` / `N-1`), and the
+    // tooltip names it — so the entry object keeps the type of the row that WON the max, not just
+    // the number. A file written before that column existed yields `type: null`, and the tooltip
+    // falls back to the plain label.
+    function drawioOptAdjEntries(header, rows) {
+      const iId = drawioColIndex(header, 'branchid')
+      const iLoading = drawioColIndex(header, 'loadingafterpct')
+      const iType = drawioColIndex(header, 'loadingtype')
+      const out = {}
+      if (iId < 0 || iLoading < 0 || !Array.isArray(rows)) return out
+      for (const line of rows) {
+        const c = String(line).split(',')
+        const pct = parseFloat(String(c[iLoading] === undefined ? '' : c[iLoading]).trim())
+        if (!Number.isFinite(pct)) continue
+        const m = /^(bus\d+)\s*->\s*(bus\d+)/i.exec(String(c[iId] === undefined ? '' : c[iId]).trim())
+        if (m === null) continue
+        const key = [m[1].toLowerCase(), m[2].toLowerCase()].sort().join('|')
+        const raw = iType < 0 ? '' : String(c[iType] === undefined ? '' : c[iType]).trim()
+        const type = /^basecase$/i.test(raw) ? 'Basecase' : (raw === '' ? null : 'N-1')
+        if (out[key] === undefined || pct > out[key].pct) out[key] = { pct: pct, type: type }
+      }
+      return out
+    }
+
+    /** pair -> the worst `loadingAfterPct`; what the flags and the filters consume. */
     function drawioOptAdjLoads(header, rows) {
-      return drawioPairLoads(header, rows, 'loadingafterpct')
+      const entries = drawioOptAdjEntries(header, rows)
+      const out = {}
+      for (const key of Object.keys(entries)) out[key] = entries[key].pct
+      return out
+    }
+
+    /** pair -> the `loadingType` of that worst row (`Basecase` / `N-1`), for the tooltip label. */
+    function drawioOptAdjTypes(header, rows) {
+      const entries = drawioOptAdjEntries(header, rows)
+      const out = {}
+      for (const key of Object.keys(entries)) out[key] = entries[key].type
+      return out
     }
 
     // The paint map the renderer takes: cell id -> colour. Bus flags come from the band in the
@@ -4113,6 +4179,7 @@ module.exports = {
       // as an optional tooltip line: the name the case's result folder declares, and its loading map.
       const [optAdjFile, setOptAdjFile] = React.useState(null)
       const [optAdjLoads, setOptAdjLoads] = React.useState(null)
+      const [optAdjTypes, setOptAdjTypes] = React.useState(null)
       const canvasRef = React.useRef(null)
       const dragRef = React.useRef(null)
       // The gesture that is currently on the canvas. A press that travels more than a few pixels
@@ -4215,6 +4282,7 @@ module.exports = {
         setBranchLoads(null)
         setConLoads(null)
         setOptAdjLoads(null)
+        setOptAdjTypes(null)
         setTip(null)
         setCopyDirAvailable(false)
         if (typeof caseInput !== 'string' || caseInput === '') return undefined
@@ -4373,7 +4441,7 @@ module.exports = {
       // the map keyed by bus pair and carrying the worst post-redispatch loading. An absent file (or
       // a failed read) simply leaves the map null, which is what keeps the tooltip line optional.
       React.useEffect(() => {
-        if (optAdjFile === null || resultDir === null) { setOptAdjLoads(null); return undefined }
+        if (optAdjFile === null || resultDir === null) { setOptAdjLoads(null); setOptAdjTypes(null); return undefined }
         let alive = true
         const all = []
         const page = (start, guard) => {
@@ -4381,13 +4449,23 @@ module.exports = {
           callRemote('readCsv', { path: resultDir + '/' + optAdjFile, sessionId: sessionId, start: start, limit: 5000 }).then(
             (res) => {
               if (!alive) return
-              if (res === null || res === undefined || res.ok !== true) { setOptAdjLoads(null); return }
+              if (res === null || res === undefined || res.ok !== true) { setOptAdjLoads(null); setOptAdjTypes(null); return }
               const rows = res.rows || []
               for (const line of rows) all.push(line)
               if (res.hasMore === true) { page(start + rows.length, guard + 1); return }
-              setOptAdjLoads(drawioOptAdjLoads(res.header, all))
+              // One pass serves both: the numbers the flags/filters use and the family each
+              // branch's worst row came from, which is what the tooltip label reads.
+              const entries = drawioOptAdjEntries(res.header, all)
+              const loads = {}
+              const types = {}
+              for (const key of Object.keys(entries)) {
+                loads[key] = entries[key].pct
+                types[key] = entries[key].type
+              }
+              setOptAdjLoads(loads)
+              setOptAdjTypes(types)
             },
-            () => { if (alive) setOptAdjLoads(null) },
+            () => { if (alive) { setOptAdjLoads(null); setOptAdjTypes(null) } },
           )
         }
         page(0, 0)
@@ -4539,10 +4617,11 @@ module.exports = {
         const rows = data.branch === null || data.branch === undefined ? undefined : data.branch.get(key)
         const contingency = conLoads === null || conLoads === undefined ? null : conLoads[key]
         const optAdj = optAdjLoads === null || optAdjLoads === undefined ? null : optAdjLoads[key]
+        const optAdjType = optAdjTypes === null || optAdjTypes === undefined ? null : optAdjTypes[key]
         return rows === undefined || rows.length === 0
           ? drawioFallbackTip(drawioPairLabel(key), data.branch !== null)
           : rows.map((r) => branchTooltip(r, {
-            contingencyLoading: contingency, optAdjLoading: optAdj,
+            contingencyLoading: contingency, optAdjLoading: optAdj, optAdjType: optAdjType,
           })).join('\n\n')
       }
 
@@ -5836,7 +5915,8 @@ module.exports = {
             }))),
           React.createElement('tbody', null,
             rows.map((line, ri) => React.createElement('tr', { key: ri },
-              String(line).split(',').map((cell, ci) => React.createElement('td', { key: ci, style: tdStyle }, formatValue(cell)))))),
+              String(line).split(',').map((cell, ci) => React.createElement('td', { key: ci, style: tdStyle },
+                formatCellText(cell, headerCols[ci])))))),
         )))
       }
       if (reportError !== null) {

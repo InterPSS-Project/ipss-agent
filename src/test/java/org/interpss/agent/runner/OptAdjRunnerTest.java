@@ -98,8 +98,11 @@ class OptAdjRunnerTest {
         String branchHeader = Files.readString(branchCsv).lines().findFirst().orElse("");
         assertThat(genHeader).contains("genName").contains("genP").contains("adjP")
                 .contains("limitMax").contains("limitMin");
-        assertThat(branchHeader).contains("branchId").contains("loadingBeforePct")
-                .contains("loadingAfterPct").contains("shiftedFlowMWAfter");
+        // 0.9.10: the file names the family per row, right after the outage it belongs to.
+        assertThat(branchHeader).isEqualTo(
+                "branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,"
+                        + "shiftedFlowMWAfter,loadingAfterPct");
+        assertThat(Files.readString(branchCsv)).contains("Basecase");
 
         System.out.println(summary);
     }

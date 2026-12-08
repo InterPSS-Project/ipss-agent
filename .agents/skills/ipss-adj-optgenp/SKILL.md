@@ -200,7 +200,7 @@ The N-1 listed default is every branch not connected to the reference bus.
 | CSV | Columns |
 |---|---|
 | `<stem>_DF_optadj_gen.csv` (every mode) | `genName, genP, adjP, limitMax, limitMin` — one row per reported generator, largest `adjP` first, in **MW** (a `[0, 7] pu` limit shows as `700`) |
-| `<stem>_DF_optadj_branch.csv` (every mode) | `branchId, outageBranchId, limitMW, baseFlowMW, loadingBeforePct, shiftedFlowMWAfter, loadingAfterPct` — one row per scanned entry, before and after; `outageBranchId` empty in basecase mode. The runner writes `shiftedFlowMWAfter` as `0.0` on every row, so read `loadingAfterPct` (or derive `loadingAfterPct × limitMW / 100`) rather than that column |
+| `<stem>_DF_optadj_branch.csv` (every mode) | `branchId, outageBranchId, loadingType, limitMW, baseFlowMW, loadingBeforePct, shiftedFlowMWAfter, loadingAfterPct` — `loadingType` says `Basecase` or `N-1` — one row per scanned entry, before and after; `outageBranchId` empty in basecase mode. The runner writes `shiftedFlowMWAfter` as `0.0` on every row, so read `loadingAfterPct` (or derive `loadingAfterPct × limitMW / 100`) rather than that column |
 
 **One pair for every mode (0.9.4):** `genAdjBaseCase`, `genAdjCA_N-1` and `genAdjBoth` all write
 `<stem>_DF_optadj_gen.csv` / `<stem>_DF_optadj_branch.csv`, so **the last run of a case wins** — re-run the
@@ -228,6 +228,7 @@ Show one row per entry, worst `loadingAfterPct` first:
 |---|---|---|
 | `branchId` | branch | The monitored branch |
 | `outageBranchId` | outage | The contingency that produced the entry; empty in basecase mode |
+| `loadingType` | type | `Basecase` for an entry with no outage, `N-1` for one that names one (0.9.10) |
 | `limitMW` | rating | The rating the scan measured against, i.e. rating MVA 1 |
 | `baseFlowMW` | — | The **pre-contingency (basecase) flow**, in MW and signed by flow direction. It is *not* the MW behind `loadingBeforePct` in N-1 mode — do not show it as the "before MW" there |
 | `loadingBeforePct` | before % | The scan's pre-redispatch loading (post-contingency, in N-1 mode) |

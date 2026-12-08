@@ -197,7 +197,7 @@ for the old case is dropped, and reloads everything for the new path. A case wit
 | Bus results | `result/<stem>_DF_bus.csv` via paged `readCsv` | Out-of-band `|V|` flags (`VoltMag` by **header name**); area/zone/name for Search/Filter (`busMeta`, loaded on demand) |
 | Branch results | `result/<stem>_DF_branch.csv` via paged `readCsv` | Branch tooltips; base-case `Loading%` flow flags; canonical `BusN` spellings for id matching |
 | Contingency results | `result/<stem>_DF_contingency.csv` via paged `readCsv` (when present) | Contingency loading line on branch tooltips; contingency flow flags / filter |
-| OptAdj results | `result/copied/<stem>_copy_DF_optadj_branch.csv` via paged `readCsv` (when present, **0.7.7**) | `OptAdj Loading(%): ` tooltip line — **CopiedCase only since 0.9.5**; the Basecase source no longer lists the table |
+| OptAdj results | `result/copied/<stem>_copy_DF_optadj_branch.csv` via paged `readCsv` (when present, **0.7.7**) | `OptAdj Basecase Loading(%): ` / `OptAdj N-1 Loading(%): ` tooltip line, named from the row's `loadingType` (**0.9.10**; plain `OptAdj Loading(%): ` for a file without that column) — **CopiedCase only since 0.9.5** |
 | OptAdj results (legacy) | `result/<stem>_DF_optadj_N1_branch.csv` / `_both_branch.csv` from pre-0.9.4 runs — no longer produced, no longer listed | — | — `loadingAfterPct`, worst outage per bus pair |
 | Live bus detail | `busConnections` on hover (cached with neighbours) | Full bus tooltip — same wording as the InterPSS connection diagram |
 | Flag config | `config/net_diagram.json` via `getNetDiagramOptions` / gear → `saveNetDiagramOptions` | Bus voltage band/colour, base-case and contingency flow %/colours, birdseye on/off |

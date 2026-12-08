@@ -31,8 +31,10 @@ aclfnet.createAclfGenUIDLookupTable(true).values().each { gen ->
 
 branches = 0
 aclfnet.branchList.each { branch ->
-	branch.ratingMva1 = branch.isLine() ? 600.0 : 800.0
+	branch.ratingMva1 = branch.isLine() ? 
+	     ( branch.id == "Bus3->Bus2(1)" ? 750.0 : 600.0) : 
+		 800.0
 	branches++
 }
 
-return gens + " gens limited; " + branches + " branches @ 600 MVA"
+return gens + " gens limited; " + branches + " branches @ 600~800 MVA ratings"

@@ -84,7 +84,8 @@ public final class OptAdjRunner {
      * Every mode writes the same pair — {@code stem_DF_optadj_gen.csv} /
      * {@code stem_DF_optadj_branch.csv} — so the names identify the case's OptAdj result, not the
      * mode that produced it; the last run of a case overwrites the previous one (the mode is in the
-     * file's rows: an empty {@code outageBranchId} is a basecase entry, a named one is an N-1 pair).
+     * file's rows: the {@code loadingType} column spells out {@code Basecase} / {@code N-1}, and an
+     * empty {@code outageBranchId} is the same statement the other way round).
      * <p>
      * Shared by the CLI ({@code IpssCmd}) and the in-process bridge ({@code IpssAgentBridge}).
      * <p>
@@ -440,14 +441,23 @@ public final class OptAdjRunner {
         return result == null ? 0.0 : Math.abs(result.adjP());
     }
 
-    /** One row per scanned entry: the pre-opt loading and the post-opt loading of the same entry. */
+    /**
+     * One row per scanned entry: the pre-opt loading and the post-opt loading of the same entry.
+     *
+     * <p>Every mode writes this one file (0.9.4), so the row has to say which family it belongs to:
+     * an entry with no outage is the basecase loading, one that names an outage is an N-1 pair. The
+     * {@code loadingType} column spells that out ("Basecase" / "N-1") instead of leaving the reader
+     * to infer it from an empty cell (0.9.10).</p>
+     */
     private static DataFrame branchFrame(List<SsaBranchOverLimitInfo> before,
             Map<String, SsaBranchOverLimitInfo> after, boolean caN1) {
         List<Object[]> rows = new ArrayList<>();
         for (SsaBranchOverLimitInfo entry : before) {
             SsaBranchOverLimitInfo post = after.get(entryKey(entry));
-            rows.add(new Object[] {entry.getOverLimitBranchId(),
-                    caN1 ? entry.getOutageBranchId() : null,
+            String outageBranchId = caN1 ? entry.getOutageBranchId() : null;
+            boolean basecase = outageBranchId == null || outageBranchId.isBlank();
+            rows.add(new Object[] {entry.getOverLimitBranchId(), outageBranchId,
+                    basecase ? LOADING_TYPE_BASECASE : LOADING_TYPE_N1,
                     entry.getLimitMW(), entry.getBaseFlowMW(), entry.getLoadingPercent(),
                     post == null ? null : post.getShftedFlowMW(),
                     post == null ? null : post.getLoadingPercent()});
@@ -459,10 +469,14 @@ public final class OptAdjRunner {
     private static final String[] GEN_COLUMNS =
             {"genName", "genP", "adjP", "limitMax", "limitMin"};
 
-    /** The branch-loading CSV header, in this order. */
+    /** The branch-loading CSV header, in this order ({@code loadingType} directly after the outage). */
     private static final String[] BRANCH_COLUMNS =
-            {"branchId", "outageBranchId", "limitMW", "baseFlowMW", "loadingBeforePct",
-                "shiftedFlowMWAfter", "loadingAfterPct"};
+            {"branchId", "outageBranchId", "loadingType", "limitMW", "baseFlowMW",
+                "loadingBeforePct", "shiftedFlowMWAfter", "loadingAfterPct"};
+
+    /** The two values the {@code loadingType} column carries. */
+    private static final String LOADING_TYPE_BASECASE = "Basecase";
+    private static final String LOADING_TYPE_N1 = "N-1";
 
     /** The resolved contingency input, the inferred/requested mode, and the run config. */
     public record ValidatedOptAdjInputs(Path contPath, String optAdjType, OptAdjRunConfig config) {

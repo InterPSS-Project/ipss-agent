@@ -115,11 +115,12 @@ function build(overrides) {
       + ' DRAWIO_NET_DEFAULTS: DRAWIO_NET_DEFAULTS, DRAWIO_NET_FIELDS: DRAWIO_NET_FIELDS,'
       + ' drawioNetConfig: drawioNetConfig, drawioNetConfigErrors: drawioNetConfigErrors,'
       + ' drawioBranchLoads: drawioBranchLoads, drawioContingencyLoads: drawioContingencyLoads,'
-      + ' drawioOptAdjLoads: drawioOptAdjLoads, drawioPairLoads: drawioPairLoads,'
+      + ' drawioOptAdjLoads: drawioOptAdjLoads, drawioOptAdjEntries: drawioOptAdjEntries,'
+      + ' drawioOptAdjTypes: drawioOptAdjTypes, drawioPairLoads: drawioPairLoads,'
       + ' drawioBandText: drawioBandText,'
       + ' drawioBirdseyePaths: drawioBirdseyePaths, drawioBirdseyeRect: drawioBirdseyeRect,'
       + ' DrawioBirdseye: DrawioBirdseye,'
-      + ' drawioMergedLoadings: drawioMergedLoadings,'
+      + ' drawioMergedLoadings: drawioMergedLoadings, formatCellText: formatCellText,'
       + ' drawioColIndex: drawioColIndex, drawioFlagPaint: drawioFlagPaint,'
       + ' drawioMergedPaint: drawioMergedPaint,'
       + ' drawioPanRect: drawioPanRect, drawioWheelFactor: drawioWheelFactor, drawioZoomPercent: drawioZoomPercent,'
@@ -669,8 +670,9 @@ check('the OptAdj card labels a combined run\'s inputs and contingency count',
   rd(LIB_HOST).indexOf("const both = canonicalOptAdjType(mode) === 'genAdjBoth'") >= 0
   && rd(LIB_HOST).indexOf("'basecase + all N-1 outages'") >= 0
   && rd(LIB_HOST).indexOf("(n1 || both ? ' \\u00b7 ' + num(value.contingencies) + ' contingencies' : '')") >= 0);
-check('the Diagram tooltip shows one OptAdj loading line for the single result pair',
-  rd(LIB_CLIENT).indexOf("'OptAdj Loading(%): '") >= 0
+check('the Diagram tooltip shows one OptAdj loading line, labelled by the row\'s family',
+  rd(LIB_CLIENT).indexOf("'OptAdj ' + (optAdjType === null ? '' : optAdjType + ' ') + 'Loading(%): '") >= 0
+  && rd(LIB_CLIENT).indexOf("function drawioOptAdjEntries(header, rows)") >= 0
   && rd(LIB_CLIENT).indexOf("indexOf('_DF_optadj_branch.csv')") >= 0
   && rd(LIB_CLIENT).indexOf("function kindFileSuffixes(kind) {\n      return ['_DF_' + kind + '.csv']") >= 0
   && rd(LIB_CLIENT).indexOf("'Basecase OptAdj Loading(%)'") < 0
@@ -1014,12 +1016,12 @@ if (scene) {
   // The OptAdj table's own columns: `loadingAfterPct` is the number (never `loadingBeforePct`, which
   // is the scan's pre-redispatch loading), the pair is the `branchId` head, and the worst row wins --
   // the N-1 table holds one row per outage.
-  const OPT_HEADER = 'branchId,outageBranchId,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct';
+  const OPT_HEADER = 'branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct';
   const OPT_ROWS = [
-    'Bus1->Bus2(1),Bus3->Bus4(1),600,1,99.0,0.0,41.5',
-    'Bus1->Bus2(1),Bus5->Bus6(1),600,1,98.0,0.0,88.25',
-    'Bus7->Bus8(1),,800,1,55.0,0.0,12.0',
-    'not-a-branch,,600,1,90.0,0.0,99.0',
+    'Bus1->Bus2(1),Bus3->Bus4(1),N-1,600,1,99.0,0.0,41.5',
+    'Bus1->Bus2(1),Bus5->Bus6(1),N-1,600,1,98.0,0.0,88.25',
+    'Bus7->Bus8(1),,Basecase,800,1,55.0,0.0,12.0',
+    'not-a-branch,,Basecase,600,1,90.0,0.0,99.0',
   ];
   const optFlags = api.drawioOptAdjLoads(OPT_HEADER, OPT_ROWS);
   check('OptAdj loadings come from loadingAfterPct, keyed by the branchId pair, worst row first',
@@ -2406,6 +2408,54 @@ check('the retired basecase/contingency keys migrate onto the two severities',
   && rd(LIB_HOST).indexOf('NET_DIAGRAM_RETIRED_FIELDS') >= 0
   && rd(LIB_CLIENT).indexOf('DRAWIO_RETIRED_FIELDS') >= 0);
 
+// 0.9.8: the result tables show two digits after the point for a percentage or a power magnitude,
+// because the card printed the CSV's raw 4-decimal text (103.4056, -827.2444) where the number is
+// the point of the table. Everything else keeps the 4-decimal trim, and non-numbers pass through.
+check('a percentage or MW column prints two digits after the point, the rest keeps four',
+  // the OptAdj gen table's headers carry no unit: genName, genP, adjP, limitMax, limitMin (MW)
+  api.formatCellText('31.9089', 'adjP') === '31.91'
+  && api.formatCellText('-357.9', 'adjP') === '-357.90'
+  && api.formatCellText('450.0', 'adjP') === '450.00'
+  && api.formatCellText('250.0', 'genP') === '250.00'
+  && api.formatCellText('0.0', 'limitMin') === '0.00'
+  && api.formatCellText('700.0', 'limitMax') === '700.00'
+  // …but the bus table's per-unit GenP keeps its decimals, because the match is case-sensitive
+  && api.formatCellText('2.324', 'GenP') === '2.324'
+  && api.formatCellText('103.4056', 'loadingBeforePct') === '103.41'
+  && api.formatCellText('-827.2444', 'baseFlowMW') === '-827.24'
+  && api.formatCellText('94.141', 'loadingAfterPct') === '94.14'
+  && api.formatCellText('0.0', 'shiftedFlowMWAfter') === '0.00'
+  && api.formatCellText('800.0', 'limitMW') === '800.00'
+  && api.formatCellText('616.8', 'LimMvaA') === '616.80'
+  && api.formatCellText('102.81', 'Loading%') === '102.81'
+  // untouched: per-unit, ids, flags
+  && api.formatCellText('1.0605', 'VoltMag') === '1.0605'
+  && api.formatCellText('true', 'InService') === 'true'
+  && api.formatCellText('Bus3->Bus2(1)', 'ID') === 'Bus3->Bus2(1)'
+  && api.formatCellText('', 'adjP') === ''
+  // the card's table passes the column name, not just the cell
+  && rd(LIB_CLIENT).indexOf('formatCellText(cell, headerCols[ci])') >= 0);
+
+// 0.9.10: the tooltip names the family the winning OptAdj row came from — `OptAdj Basecase
+// Loading(%)` or `OptAdj N-1 Loading(%)` — and falls back to the plain label when the file predates
+// the `loadingType` column.
+check('the OptAdj tooltip label follows the loadingType of the worst row',
+  (function () {
+    const src = rd(LIB_CLIENT);
+    return src.indexOf('optAdjType') >= 0
+      && api.drawioOptAdjTypes('branchId,outageBranchId,loadingType,loadingAfterPct',
+        ['Bus1->Bus2(1),,Basecase,41.5', 'Bus1->Bus2(1),Bus3->Bus4(1),N-1,88.25'])['bus1|bus2'] === 'N-1'
+      // the base row wins when it is worse, and the type follows THAT row, not the first one
+      && api.drawioOptAdjTypes('branchId,outageBranchId,loadingType,loadingAfterPct',
+        ['Bus7->Bus8(1),,Basecase,95.0', 'Bus7->Bus8(1),Bus3->Bus4(1),N-1,20.0'])['bus7|bus8'] === 'Basecase'
+      // a file without the column yields null, which the tooltip renders as the plain label
+      && api.drawioOptAdjTypes('branchId,outageBranchId,loadingAfterPct',
+        ['Bus1->Bus2(1),,41.5'])['bus1|bus2'] === null
+      // and the numbers the flags consume are unchanged by the extra bookkeeping
+      && api.drawioOptAdjLoads('branchId,outageBranchId,loadingType,loadingAfterPct',
+        ['Bus1->Bus2(1),,Basecase,41.5', 'Bus1->Bus2(1),Bus3->Bus4(1),N-1,88.25'])['bus1|bus2'] === 88.25;
+  })());
+
 // The flow readers: columns by NAME (a reordered table must not flag the wrong branches) and the
 // max across parallel circuits. They keep EVERY row -- the thresholds are applied by the paint and
 // the status counts -- because the tooltip quotes what the tables hold (0.6.31). Reading the
@@ -3026,6 +3076,21 @@ check('the tool, its RPC and its card are all registered',
 // shape a bare suffix match misses: the runner writes `_DF_optadj_N1_gen.csv`, the explorer looks
 // for `_DF_optadj_gen.csv`, and the card renders nothing.
 const OPTADJ_RUNNER_JAVA = join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java');
+// 0.9.10: the file names the family per row, right after the outage it belongs to, so a combined
+// run's table does not leave the reader to infer it from an empty cell.
+check('the OptAdj branch table carries loadingType right after the outage column',
+  (function () {
+    const header = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'));
+    const expected = '"branchId", "outageBranchId", "loadingType", "limitMW", "baseFlowMW",';
+    const valueRow = header.indexOf('basecase ? LOADING_TYPE_BASECASE : LOADING_TYPE_N1') >= 0;
+    return header.indexOf(expected) >= 0 && valueRow
+      && header.indexOf('LOADING_TYPE_BASECASE = "Basecase"') >= 0
+      && header.indexOf('LOADING_TYPE_N1 = "N-1"') >= 0
+      // the loader reads by header NAME, so an added column cannot shift the pair keys
+      && api.drawioOptAdjLoads('branchId,outageBranchId,loadingType,loadingAfterPct',
+        ['Bus1->Bus2(1),,Basecase,77.5'])['bus1|bus2'] === 77.5;
+  })());
+
 check('the Java OptAdj runner names its two CSVs with one pair for every mode',
   rd(OPTADJ_RUNNER_JAVA).indexOf('String suffix = "_DF_optadj";') >= 0
   && rd(OPTADJ_RUNNER_JAVA).indexOf('String genCsv = stem + suffix + "_gen.csv"') >= 0

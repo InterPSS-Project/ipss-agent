@@ -353,7 +353,8 @@ named without `SsaResult` in the class name (e.g. `IEEE39_OptBasecase_Sparse_Sam
   `sparseSenMatrix` and `threads`. **Every mode writes one pair** —
   `_DF_optadj_gen.csv` / `_DF_optadj_branch.csv` — since 0.9.4 (0.7.5–0.9.3 used `_N1` and `_both`
   infixes; see the release notes), so the file name identifies the case's OptAdj result and the last
-  run wins. The mode stays readable in the rows: an empty `outageBranchId` is a basecase entry.
+  run wins. The mode stays readable in the rows: the `loadingType` column says `Basecase` or
+  `N-1` (and an empty `outageBranchId` is a basecase entry.
 - Since **0.7.7** the Diagram tab’s branch tooltip quotes that branch table: one **OptAdj Loading(%)**
   line (three lines — basecase, contingency and combined — before 0.9.4, when each mode still had its
   own file), the worst post-redispatch `loadingAfterPct` for that bus pair.

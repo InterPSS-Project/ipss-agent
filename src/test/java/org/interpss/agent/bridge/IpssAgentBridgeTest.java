@@ -622,11 +622,17 @@ class IpssAgentBridgeTest {
         assertThat(lines.length).isGreaterThan(1);
         // Basecase rows have an empty outageBranchId; N-1 rows name one. The combined file must carry
         // both, otherwise the mode silently degenerated into one of the other two.
+        String[] header = lines[0].split(",", -1);
+        assertThat(header[1]).isEqualTo("outageBranchId");
+        // 0.9.10: `loadingType` sits directly after the outage and spells the family out.
+        assertThat(header[2]).isEqualTo("loadingType");
         int withOutage = 0;
         int withoutOutage = 0;
         for (int i = 1; i < lines.length; i++) {
             String[] cols = lines[i].split(",", -1);
-            if (cols[1].isBlank()) {
+            boolean empty = cols[1].isBlank();
+            assertThat(cols[2]).isEqualTo(empty ? "Basecase" : "N-1");
+            if (empty) {
                 withoutOutage++;
             } else {
                 withOutage++;
