@@ -2486,6 +2486,8 @@ class InterpssService extends TypertRemoteService {
             resultDir: resultDir,
             contingencyFile: parsed.contingencyFile || (stem + '_DF_contingency.csv'),
             caSummary: typeof parsed.caSummary === 'string' ? parsed.caSummary : null,
+            // Passed through so the tab's success line can name the net it screened (0.9.17).
+            net: typeof parsed.net === 'string' ? parsed.net : null,
             stdout: parsed.stdout || '',
             stderr: parsed.stderr || '',
             input: caseInput,
@@ -3528,6 +3530,8 @@ function runAclfTool(ctx) {
           source: { type: 'string' },
           format: { type: 'string' },
           onCopy: { type: 'boolean' },
+          // Which net the solve acted on: 'copy' when a working copy exists, else 'base'.
+          net: { type: 'string' },
           converged: { type: 'boolean' },
           busCount: { type: 'number' },
           branchCount: { type: 'number' },
@@ -3541,7 +3545,9 @@ function runAclfTool(ctx) {
         if (value && value.ok === true) {
           const head = [
             'InterPSS AC load flow \u2014 ' + String(value.case || '') + ' (source: ' + String(value.source || '') + ')' +
-              (value.onCopy === true ? ' (working copy)' : ''),
+              (value.net === 'copy' || (value.net === undefined && value.onCopy === true)
+                ? ' \u00b7 solved: working copy'
+                : value.net === 'base' ? ' \u00b7 solved: base case' : ''),
             'Converged: ' + (value.converged === true ? 'true' : 'false'),
             'Results: wspace/' + String(value.resultDir || ''),
           ].join('\n')
@@ -3614,6 +3620,7 @@ function runAclfTool(ctx) {
             source: source,
             format: target.format,
             onCopy: true,
+            net: 'copy',
             converged: parsedCopy.converged === true,
             resultDir: parent + '/result/copied',
             files: [
@@ -3649,6 +3656,8 @@ function runAclfTool(ctx) {
           format: target.format,
           converged: parsed.converged === true,
           resultDir: parent + '/result',
+          // The bridge names the net it solved (0.9.17); an older JAR omits it.
+          net: typeof parsed.net === 'string' ? parsed.net : 'base',
           files: [
             stem + '_DF_bus.csv',
             stem + '_DF_branch.csv',
@@ -4466,6 +4475,10 @@ function runCaTool(ctx) {
           monitoredBranches: { type: 'number' },
           overloads: { type: 'number' },
           caSummary: { type: 'string' },
+          // The net the bridge screened (0.9.16/0.9.17). It has to be declared here: the schema
+          // rejects undeclared properties, and the label is what makes a CA number comparable with
+          // an OptAdj "before" column.
+          net: { type: 'string' },
           error: { type: 'string' },
         },
       },

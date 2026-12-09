@@ -133,6 +133,7 @@ public final class IpssAgentBridge {
             AclfRunner.runOnNet(copy, absoluteConfigPath, resultsDir, stem);
             JsonObject o = new JsonObject();
             o.addProperty("ok", true);
+            o.addProperty("net", "copy");
             o.addProperty("converged", copy.isLfConverged());
             o.addProperty("networkInfo", IpssNetworkInfo.format(copy));
             return GSON.toJson(o);
@@ -527,6 +528,7 @@ public final class IpssAgentBridge {
             AclfRunner.runOnNet(base, absoluteConfigPath, resultsDir, stem);
             JsonObject o = new JsonObject();
             o.addProperty("ok", true);
+            o.addProperty("net", "base");
             o.addProperty("converged", base.isLfConverged());
             o.addProperty("networkInfo", IpssNetworkInfo.format(base));
             return GSON.toJson(o);

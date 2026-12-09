@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.9.16**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.9.17**.
 
 ## Tool surface
 
@@ -949,6 +949,7 @@ objects) so a card can render without re-deriving paths from the result text.
 
 | 0.9.16 | **CA and ACLF say which net they acted on, and the OptAdj/CA mismatch is documented.** The bridge's CA and ACLF replies gain `net` (`copy` when a working copy exists, else `base`), the CA card prints `screened: working copy / base case`, and the CA/OptAdj docs spell out the trap: CA screens the *copy*, which may carry an earlier redispatch and its AC solve, while OptAdj's `Before` column is always measured on a fresh copy of the pristine base — Texas 2K reads `Bus3101→Bus3104` 180.30 % before a redispatch and 102.44 % when CA screens the redispatched copy, and the two agree exactly (180.30 %) once the case is reloaded. 441 checks |## Troubleshooting
 
+| 0.9.17 | **The `net` label is declared, passed through and rendered on both surfaces** — a UAT fix. 0.9.16 added `net` to the bridge's CA/ACLF replies and set it on the CA tool result, but the tool `output.schema` (with `additionalProperties: false`) never declared it, so the Host rejected the CA payload and the `screened:` label never appeared; ACLF had no `net` at all. Now both schemas declare `net`, both ACLF bridge entries label themselves (`runAclfOnBase` → `base`, `runAclfOnCopy` → `copy`), the ACLF tool result carries it, the tab's `runCa` reply passes it through, and the two success lines read `✓ Contingency analysis complete · screened: working copy|base case` and `InterPSS AC load flow … · solved: working copy|base case`. 442 checks |
 | Symptom | Fix |
 | --- | --- |
 | Tool missing from the registry | Check `$TMPDIR/dsh-interpss-diagnostic.log` for `chat tools registered: interpss_case_load, interpss_case_copy, interpss_network_info, interpss_run_aclf, interpss_case_summary, interpss_run_gvy, interpss_run_ca, interpss_case_optadj` and `tools=true`; a row that applied without the `tools` service logs the `NOT registered` line instead. If the file is **stale** — no line from this boot at all — the row never applied: the usual cause is a packaged `lib/index.js` that does not parse, so run `node --check` on the installed copy (0.7.8 shipped exactly that, a duplicated declaration) |

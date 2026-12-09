@@ -2957,7 +2957,7 @@ module.exports = {
             setCaRunning(false)
             if (res && res.ok) {
               setCaError(null)
-              setCaResult({ resultDir: res.resultDir, contingencyFile: res.contingencyFile, caSummary: res.caSummary || null, stdout: res.stdout || '', stderr: res.stderr || '' })
+              setCaResult({ resultDir: res.resultDir, contingencyFile: res.contingencyFile, caSummary: res.caSummary || null, net: res.net || null, stdout: res.stdout || '', stderr: res.stderr || '' })
               if (res.caSummary) setInfoTab('ca')
             } else {
               setCaError(res && res.error ? res.error : 'contingency analysis failed')
@@ -4069,7 +4069,12 @@ module.exports = {
 
       const caPanel = (caResult !== null || caError !== null) ? React.createElement('div', { style: { marginTop: '16px' } },
         caResult !== null ? React.createElement('div', null,
-          React.createElement('div', { style: { color: 'var(--dsw-alias-state-success-primary)', fontWeight: 600, marginBottom: '8px' } }, '✓ Contingency analysis complete'),
+          // The success line names the net it screened (0.9.17): a working copy that carries a
+          // redispatch or an AC solve is a different operating point from the stored base case.
+          React.createElement('div', { style: { color: 'var(--dsw-alias-state-success-primary)', fontWeight: 600, marginBottom: '8px' } },
+            '✓ Contingency analysis complete' +
+              (caResult.net === 'copy' ? ' · screened: working copy'
+                : caResult.net === 'base' ? ' · screened: base case' : '')),
           caShowRaw ? React.createElement('pre', {
             style: { ...mono, ...panel, maxHeight: '240px' },
           }, '--- stdout ---\n' + (caResult.stdout || '') + '\n\n--- stderr ---\n' + (caResult.stderr || '')) : null,

@@ -3133,16 +3133,27 @@ check('the OptAdj config carries the monitor pair and limits the scan to it',
 // control. The pins below fail if any half of the removed feature reappears on its own.
 // 0.9.16: the CA reply says which net it screened. Without it a CA number cannot be compared with
 // an OptAdj "before" column, which is always measured on a fresh copy of the pristine base.
-check('the CA reply and card name the net that was screened',
+check('the CA and ACLF replies and cards name the net that was screened',
   (function () {
     const bridge = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'));
     const host = rd(LIB_HOST);
+    const client = rd(LIB_CLIENT);
     return bridge.indexOf('private String activeNetLabel()') >= 0
       && bridge.indexOf('return repo.getAclfNetCopy() != null ? "copy" : "base";') >= 0
       && bridge.indexOf('o.addProperty("net", activeNetLabel());') >= 0
+      // both ACLF entries and the CA entry label themselves
+      && bridge.indexOf('o.addProperty("net", "copy");') >= 0
+      && bridge.indexOf('o.addProperty("net", "base");') >= 0
       && host.indexOf('value.net = parsed.net') >= 0
       && host.indexOf("screened: working copy") >= 0
-      && host.indexOf("screened: base case") >= 0;
+      && host.indexOf("screened: base case") >= 0
+      // the tool output schemas declare it — an undeclared property fails validation
+      && host.indexOf('net: { type: \'string\' }') >= 0
+      && host.indexOf('net: typeof parsed.net === \'string\' ? parsed.net : \'base\'') >= 0
+      // and the tab's success lines render it
+      && client.indexOf("'\u2713 Contingency analysis complete'") >= 0
+      && client.indexOf("screened: working copy") >= 0
+      && host.indexOf("solved: working copy") >= 0;
   })());
 
 check('the CA Method engine selection stays rolled back',
