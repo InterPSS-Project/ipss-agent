@@ -26,7 +26,7 @@ For natural-language runs against the **in-memory** case (Chat tools), see [Inte
   - Built CLI: `target/ipss-agent-cmd-1.0.0-uber.jar` (`./mvnw -q clean package`; see [Setup.md](../../Setup.md))
   - Case files under `wspace/data/**`
   - ACLF options file: `config/aclf_run.json`
-  - Plugin **0.9.16+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-0.9.16.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
+  - Plugin **0.9.17+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-0.9.17.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
 
 ### Activation gate
 
@@ -87,14 +87,14 @@ You can then run the power system simulation workflow or chat following the proc
 
 The tab bar reads **Chat · InterPSS · Diagram · Trajectory**. The **Diagram** tab draws the
 one-line diagram of whichever case the InterPSS tab has selected (from that case’s `diagram/`
-folder). Plugin **0.9.16** is the recommended install (Diagram line through 0.6.37; BPA Dat
+folder). Plugin **0.9.17** is the recommended install (Diagram line through 0.6.37; BPA Dat
 0.7.1+; CA solver knobs 0.7.2+ / `woodburyMonitorBatchSize` 0.8.8+; OptAdj chat tool 0.7.4+ /
 `onCopy` + `applyAndSolve` 0.8.46–0.8.47 / `genAdjBoth` 0.9.1+; OptAdj Diagram loadings on
 **CopiedCase** 0.9.5+; click-to-select 0.7.13+; gen/load symbols 0.7.14+; free-end edge preview
 0.7.15+; settings-family dialogs 0.7.16+; InterPSS Workspace 0.7.18+ / Simu Case follow 0.8.2+;
 ACLF/CA log toggles 0.7.22–0.7.28; CA **Report** 0.8.11+; Workspace context menu 0.8.14–0.8.20;
 bridge log under `wspace/logs/` 0.8.22+ / JVM opts fix 0.8.24; working copy + Diagram
-**CopiedCase** 0.8.30–0.8.42; heavy/overlimit branch flags 0.9.7+; CA/ACLF `net` label 0.9.16).
+**CopiedCase** 0.8.30–0.8.42; heavy/overlimit branch flags 0.9.7+; CA/ACLF `net` label 0.9.16–0.9.17).
 
 On the tab you can:
 
@@ -148,7 +148,8 @@ When you select a case that already has a converged result (`*_network_info.txt`
 
 On success:
 
-- `✓ Load flow converged`
+- `✓ Load flow converged` (or the InterPSS AC load flow success line) with
+  `· solved: working copy|base case` (**0.9.17+**; which net the bridge solved)
 - Result directory and file list
 - **Explore result files** buttons: Bus, Branch, Gen, Load
 - **Show ACLF Log** / **Hide ACLF Log** for stdout/stderr (**0.7.22+**; labels since **0.7.28**; not shown for auto-loaded prior results)
@@ -324,12 +325,11 @@ accepted but are **not applied** and no longer appear in the dialog (**0.8.8+**)
 
 On success:
 
-- `✓ Contingency analysis complete` (**0.8.13+** dropped the `· v0.8.x` build stamp and the duplicate
-  log button from this line)
-- `screened: working copy` or `screened: base case` (**0.9.16+**) — CA screens the bridge’s active
-  net (the working copy when one exists). OptAdj’s `Before` column is always measured on a fresh
-  copy of the pristine base, so reload before comparing CA % with OptAdj Before if a redispatch
-  already sits on the copy
+- `✓ Contingency analysis complete · screened: working copy|base case` (**0.9.17+** renders the
+  suffix reliably; **0.8.13+** dropped the old build stamp / duplicate log button). CA screens the
+  bridge’s active net (the working copy when one exists). OptAdj’s `Before` column is always
+  measured on a fresh copy of the pristine base, so reload before comparing CA % with OptAdj Before
+  if a redispatch already sits on the copy
 - Contingency result file name (typically `<stem>_DF_contingency.csv`)
 - Explorer row: **Contingency** to open that CSV, and **Report** (**0.8.11+**) for the NERC TPL-001-5 Markdown under `result/` (`NERC_TPL_001_5_Report.md`). A failed report names this card (`NERC TPL-001-5 report failed: …` — **0.8.12+**)
 
@@ -543,8 +543,8 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 - OptAdj method and IEEE39 anchors — [gen_opt_adjustment.md](../gen_opt_adjustment.md)
 - Load-Q / OptAdj user workflows — [loadflow-adjustment-user-guide.md](loadflow-adjustment-user-guide.md)
 - InterPSS DSH Chat tools (developer reference) — [interpss-tools.md](../interpss-tools.md)
-- Current package **0.9.16** (`genAdjBoth`, one OptAdj pair, CopiedCase OptAdj, heavy/overlimit flags, monitor seed, CA `net`; trail since 0.9.0) — [Release-V0.9.16.md](../release_note/Release-V0.9.16.md)
+- Current package **0.9.17** (CA/ACLF `screened:` / `solved:` net labels; trail since 0.9.16) — [Release-V0.9.17.md](../release_note/Release-V0.9.17.md)
 - Batch Chat / `/ipss-sim` — [batch_chat_user_guide.md](batch_chat_user_guide.md)
 - Interactive HTML dashboards and NERC slide decks — see the README Reference table (nerc-report-html / nerc-report-slides skills)
-- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `0.9.16` tarball)
+- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `0.9.17` tarball)
 

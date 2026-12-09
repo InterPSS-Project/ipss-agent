@@ -384,4 +384,4 @@ named without `SsaResult` in the class name (e.g. `IEEE39_OptBasecase_Sparse_Sam
 - Core implementation: `ipss-core` → `com.interpss.optadj.*`,
   `com.interpss.optadj.algo.lf.BaseAclfNetLoadFlowOptimizer`
 - Voltage / load-Q adjustment: [load-q-adjustment.md](load-q-adjustment.md)
-- Release **0.9.16** — [Release-V0.9.16.md](release_note/Release-V0.9.16.md); OptAdj trail in [Release-V0.7.15.md](release_note/Release-V0.7.15.md)
+- Release **0.9.17** — [Release-V0.9.17.md](release_note/Release-V0.9.17.md); OptAdj trail in [Release-V0.7.15.md](release_note/Release-V0.7.15.md)
