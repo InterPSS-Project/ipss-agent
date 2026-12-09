@@ -704,7 +704,9 @@ const DEFAULT_ACLF_CONFIG = {
 const DEFAULT_CA_CONFIG = {
   contingencyMode: 'all',
   contingencyFile: null,
-  monitorMode: 'all',
+  // Deliberately absent until the run resolves: `resolveOptAdjRunConfig` seeds both from the case's
+  // config/ca_run.json when opt_adj_run.json does not name them, and an explicit value always wins.
+  monitorMode: null,
   monitoredBranchFile: null,
   // Violation-check loading (%): a monitored branch at or above it after a contingency
   // lands in the result CSV. The CA dialog's field, the tool's `overloadThreshold` and
@@ -780,6 +782,11 @@ const DEFAULT_OPTADJ_CONFIG = {
   optAdjLoadingThreshold: 100,
   contingencyMode: 'all',
   contingencyFile: null,
+  // Which branches the scan and the LP watch (0.9.11) — the CA table's monitor pair. `all` keeps
+  // every branch in the case; `custom` names a monitored-branch JSON (wspace-relative, like the
+  // contingency file) and only those branches become constraints and rows.
+  monitorMode: 'all',
+  monitoredBranchFile: null,
   // The optimizer's sensitivity path: true = sparse, false = dense. Java defaults to the same true,
   // which is what its runner hard-coded before the knob, so an absent key changes no result.
   sparseSenMatrix: true,
@@ -792,12 +799,14 @@ const DEFAULT_OPTADJ_CONFIG = {
 // sample's value; guard §22 pins the two sides against each other. `OPTADJ_LEGACY_TYPES` maps the
 // retired spelling onto the canonical token, so a legacy name on the tool/UI arg behaves exactly
 // like the token Java accepts. Default mode when the caller names none.
-const OPTADJ_TYPES = ['genAdjBaseCase', 'genAdjCA_N-1']
+const OPTADJ_TYPES = ['genAdjBaseCase', 'genAdjCA_N-1', 'genAdjBoth']
 const OPTADJ_DEFAULT_TYPE = 'genAdjBaseCase'
-const OPTADJ_SCAN_DEFAULTS = { genAdjBaseCase: 50, 'genAdjCA_N-1': 90 }
+// genAdjBoth scans the basecase and the N-1 set at one threshold (the sample's 90), so it follows
+// the N-1 default.
+const OPTADJ_SCAN_DEFAULTS = { genAdjBaseCase: 50, 'genAdjCA_N-1': 90, genAdjBoth: 90 }
 const OPTADJ_LEGACY_TYPES = { genAdjCaN_1: 'genAdjCA_N-1' }
-// The six keys the Java record reads from `config/opt_adj_run.json` — exactly what the payload
-// carries (0.7.11).
+// The keys the Java record reads from `config/opt_adj_run.json` — exactly what the payload carries
+// (0.7.11; the monitor pair joined them in 0.9.11).
 const OPTADJ_CONFIG_KEYS = Object.keys(DEFAULT_OPTADJ_CONFIG)
 // The mode is not a Java file key: it travels as its own bridge argument. The Host still honors an
 // `optAdjType` in the config file or in `optAdjConfig` (0.7.4-0.7.10 files name it), so it is an
@@ -842,11 +851,14 @@ function optAdjConfigPayload(config, optAdjType) {
 // The two CSVs an OptAdj run writes. The runner decides the names and reports them in the bridge
 // reply (`genFile`/`branchFile`); this mirrors `OptAdjRunner`'s rule for the two paths that have no
 // reply to read — the CLI fallback, and a JAR that predates those reply keys. The N-1 mode carries
-// the `N1` infix so its pair cannot overwrite a basecase pair in the same result folder.
+// single pair for every mode (0.9.4), so the last run of a case wins.
 // Guard §22 pins this rule against the Java runner and the client's file lookup.
 function optAdjResultNames(stem, optAdjType) {
-  const suffix = canonicalOptAdjType(optAdjType) === 'genAdjCA_N-1' ? '_DF_optadj_N1' : '_DF_optadj'
-  return { genFile: stem + suffix + '_gen.csv', branchFile: stem + suffix + '_branch.csv' }
+  // One pair for every mode (0.9.4, mirrors OptAdjRunner): the file name says "this case's OptAdj
+  // result", not which mode wrote it, so a basecase, an N-1 and a combined run all land in
+  // `<stem>_DF_optadj_gen.csv` / `_branch.csv` and the last run wins. The mode remains readable from
+  // the rows — an empty `outageBranchId` is a basecase entry, a named one is an N-1 pair.
+  return { genFile: stem + '_DF_optadj_gen.csv', branchFile: stem + '_DF_optadj_branch.csv' }
 }
 
 // The dialog reports how many entries a candidate file holds, which means
@@ -859,14 +871,23 @@ const DEFAULT_NET_DIAGRAM_CONFIG = {
   Bus_flag_upper_limit: 1.1,
   Bus_flag_lower_limit: 0.9,
   Bus_flag_color: 'red',
-  Basecase_branch_flow_flag_percent: 80.0,
-  Basecase_branch_flow_flag_color: 'green',
-  Contingency_branch_flow_flag_percent: 100.0,
-  Contingency_branch_flow_flag_color: 'blue',
+  Branch_flow_heavy_flag_percent: 90.0,
+  Branch_flow_heavy_color: 'yellow',
+  Branch_flow_overlimit_flag_percent: 100.0,
+  Branch_flow_overlimit_color: 'red',
   Show_birdseye_view: true,
 }
 
 const NET_DIAGRAM_COLOR_RE = /^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([^)]*\)|hsla?\([^)]*\))$/i
+
+// Key pairs the 0.9.7 schema replaced: [current, retired]. Migration reads the retired key only
+// when the current one is absent, then removes it.
+const NET_DIAGRAM_RETIRED_FIELDS = [
+  ['Branch_flow_heavy_flag_percent', 'Basecase_branch_flow_flag_percent'],
+  ['Branch_flow_heavy_color', 'Basecase_branch_flow_flag_color'],
+  ['Branch_flow_overlimit_flag_percent', 'Contingency_branch_flow_flag_percent'],
+  ['Branch_flow_overlimit_color', 'Contingency_branch_flow_flag_color'],
+]
 
 // The seven known keys, validated; every other key the file carries is passed through untouched,
 // so a hand-edited file keeps whatever else it holds. Used on BOTH sides of the wire: the client
@@ -889,10 +910,16 @@ function sanitizeNetDiagramConfig(raw) {
     out.Bus_flag_upper_limit = defaults.Bus_flag_upper_limit
   }
   color('Bus_flag_color', defaults.Bus_flag_color)
-  num('Basecase_branch_flow_flag_percent', defaults.Basecase_branch_flow_flag_percent, 0.0, 1000.0)
-  color('Basecase_branch_flow_flag_color', defaults.Basecase_branch_flow_flag_color)
-  num('Contingency_branch_flow_flag_percent', defaults.Contingency_branch_flow_flag_percent, 0.0, 1000.0)
-  color('Contingency_branch_flow_flag_color', defaults.Contingency_branch_flow_flag_color)
+  // The retired per-family keys map onto the two severity levels (0.9.7), so a file written before
+  // the change keeps its thresholds; the old keys are then dropped, because nothing reads them.
+  for (const pair of NET_DIAGRAM_RETIRED_FIELDS) {
+    if (out[pair[0]] === undefined && out[pair[1]] !== undefined) out[pair[0]] = out[pair[1]]
+    delete out[pair[1]]
+  }
+  num('Branch_flow_heavy_flag_percent', defaults.Branch_flow_heavy_flag_percent, 0.0, 1000.0)
+  color('Branch_flow_heavy_color', defaults.Branch_flow_heavy_color)
+  num('Branch_flow_overlimit_flag_percent', defaults.Branch_flow_overlimit_flag_percent, 0.0, 1000.0)
+  color('Branch_flow_overlimit_color', defaults.Branch_flow_overlimit_color)
   // The one switch: on unless it was explicitly turned off (the word counts, for a hand edit).
   const bird = out.Show_birdseye_view
   out.Show_birdseye_view = (bird === false || bird === 0 || String(bird).trim().toLowerCase() === 'false')
@@ -1199,6 +1226,28 @@ async function validateOptAdjConfig(ctx, root, value, requireFiles) {
     }
     out.contingencyFile = rel
   }
+
+  // The monitored-branch pair (0.9.11), validated exactly like the contingency pair: `custom` needs
+  // a readable file, `all` clears it so a leftover path cannot narrow a run by accident.
+  const rawMonitor = value.monitorMode
+  if (rawMonitor !== undefined && rawMonitor !== null && rawMonitor !== ''
+    && rawMonitor !== 'all' && rawMonitor !== 'custom') {
+    return { ok: false, error: "monitorMode must be 'all' or 'custom' (got " + JSON.stringify(rawMonitor) + ')' }
+  }
+  const monitorMode = rawMonitor === 'custom' ? 'custom' : 'all'
+  out.monitorMode = monitorMode
+  if (monitorMode === 'custom') {
+    const rel = typeof value.monitoredBranchFile === 'string' ? value.monitoredBranchFile.trim() : ''
+    if (rel === '') {
+      return { ok: false, error: "monitorMode is 'custom' but no monitoredBranchFile is set" }
+    }
+    const check = await caEntryCheck(ctx, root, rel)
+    if (!check.ok) return { ok: false, error: 'monitoredBranchFile: ' + check.error }
+    if (requireFiles && !check.exists) {
+      return { ok: false, error: 'monitoredBranchFile not found: ' + rel }
+    }
+    out.monitoredBranchFile = rel
+  }
   return { ok: true, config: out }
 }
 
@@ -1224,12 +1273,49 @@ async function resolveOptAdjRunConfig(ctx, root, parent, explicit) {
       } catch (e) {
         return { ok: false, error: optAdjConfigRel(parent) + ' is not valid JSON' }
       }
-      const validated = await validateOptAdjConfig(ctx, root, parsed, true)
+      const seeded = await seedMonitorFromCa(ctx, root, parent, parsed)
+      const validated = await validateOptAdjConfig(ctx, root, seeded, true)
       if (!validated.ok) return { ok: false, error: validated.error }
       return { ok: true, config: validated.config, source: 'case' }
     }
   }
-  return { ok: true, config: Object.assign({}, DEFAULT_OPTADJ_CONFIG), source: 'default' }
+  // No opt_adj_run.json yet: the monitor pair still comes from the CA config, so a fresh case
+  // watches the same branches its CA screens do (0.9.11).
+  const seededDefault = await seedMonitorFromCa(ctx, root, parent, Object.assign({}, DEFAULT_OPTADJ_CONFIG))
+  const validatedDefault = await validateOptAdjConfig(ctx, root, seededDefault, true)
+  if (!validatedDefault.ok) return { ok: false, error: validatedDefault.error }
+  return { ok: true, config: validatedDefault.config, source: 'default' }
+}
+
+/**
+ * The monitor pair's opening value comes from the case's `config/ca_run.json` (0.9.11): a case that
+ * already screens a named branch set should redispatch against that same set, not silently against
+ * every branch. Only an ABSENT key is seeded — an explicit `monitorMode` / `monitoredBranchFile` in
+ * `opt_adj_run.json` always wins, so a case that opted out stays opted out.
+ */
+async function seedMonitorFromCa(ctx, root, parent, config) {
+  const out = Object.assign({}, config)
+  if (out.monitorMode !== undefined && out.monitorMode !== null
+    && out.monitoredBranchFile !== undefined && out.monitoredBranchFile !== null) {
+    return out
+  }
+  const fs = ctx.get('fs')
+  if (fs === undefined) return out
+  let caParsed = null
+  try {
+    caParsed = JSON.parse(await fs.readText(await fs.resolve(caConfigPath(root, parent))))
+  } catch (e) {
+    return out
+  }
+  if (caParsed === null || typeof caParsed !== 'object' || Array.isArray(caParsed)) return out
+  const rawMode = caParsed.monitorMode
+  const rawFile = caParsed.monitoredBranchFile
+  if (rawMode !== 'custom' || typeof rawFile !== 'string' || rawFile.trim() === '') return out
+  if (out.monitorMode === undefined || out.monitorMode === null) out.monitorMode = 'custom'
+  if (out.monitoredBranchFile === undefined || out.monitoredBranchFile === null) {
+    out.monitoredBranchFile = rawFile.trim()
+  }
+  return out
 }
 
 async function scanCases(fs, dirTarget, relDir, out) {
@@ -1749,13 +1835,11 @@ class InterpssService extends TypertRemoteService {
           resultStem + '_DF_branch.csv',
           resultStem + '_DF_gen.csv',
           resultStem + '_DF_load.csv',
-          // An OptAdj run with `onCopy` writes its pair here as `<stem>_copy_DF_optadj_*`, so the
-          // Diagram tab's CopiedCase tooltip can show the adjusted loadings the same way it does
-          // for the base tables above.
+          // An OptAdj run with `onCopy` writes its pair here as `<stem>_copy_DF_optadj_*`. This is
+          // the only list that names it: the Diagram tab's **CopiedCase** tooltip is the place the
+          // OptAdj line belongs, and the Basecase source deliberately has none (0.9.5).
           resultStem + '_DF_optadj_branch.csv',
-          resultStem + '_DF_optadj_N1_branch.csv',
           resultStem + '_DF_optadj_gen.csv',
-          resultStem + '_DF_optadj_N1_gen.csv',
           resultStem + '_network_info.txt',
         ] : [
           stem + '_DF_bus.csv',
@@ -1766,17 +1850,9 @@ class InterpssService extends TypertRemoteService {
           // file simply means "no contingency data". Without this line the Diagram tab never saw
           // the table at all, so its contingency flags and tooltip line could never appear (0.6.31).
           stem + '_DF_contingency.csv',
-          // The four OptAdj tables, listed the same way and for the same reason (0.6.31): the
-          // Diagram tab's tooltip adds a line per mode when the branch table lists the branch, and an
-          // absent file just means "no OptAdj data" (0.7.7 — the readCsv allow-list below had to learn
-          // these families as well). The `.gvy`/bridge path writes them -- basecase
-          // `_DF_optadj_branch.csv`, N-1 `_DF_optadj_N1_branch.csv` since 0.7.5; the `_gen` pair is
-          // what the OptAdj card's **Gen adjustments** table reads (0.7.10 — it was missing from both
-          // this list and the allow-list, so that button always answered `Invalid result path`).
-          stem + '_DF_optadj_branch.csv',
-          stem + '_DF_optadj_N1_branch.csv',
-          stem + '_DF_optadj_gen.csv',
-          stem + '_DF_optadj_N1_gen.csv',
+          // No OptAdj table here: opting out of the what-if source is what lets the Basecase
+          // tooltip stay a plain base-case/CA view (0.9.5). The copy list above still carries the
+          // pair, so **CopiedCase** is where an OptAdj line can appear.
           stem + '_network_info.txt',
         ],
       }
@@ -2089,7 +2165,7 @@ class InterpssService extends TypertRemoteService {
     // the OptAdj pair was missing here in 0.7.6, so the Diagram tab's reads came back
     // `Invalid result path`, the loading map stayed null and both OptAdj tooltip lines were silently
     // empty (0.7.7). Guard §11 runs this very pattern against the names the client looks up.
-    if (!/^data\/[A-Za-z0-9_.\/-]+\/result\/(?:copied\/)?[A-Za-z0-9_.-]+_DF_(bus|branch|gen|load|contingency|optadj_branch|optadj_N1_branch|optadj_gen|optadj_N1_gen)\.csv$/.test(path)) {
+    if (!/^data\/[A-Za-z0-9_.\/-]+\/result\/(?:copied\/)?[A-Za-z0-9_.-]+_DF_(bus|branch|gen|load|contingency|optadj_branch|optadj_gen)\.csv$/.test(path)) {
       return { ok: false, error: 'Invalid result path: ' + path }
     }
     const start = (input && typeof input.start === 'number' && input.start > 0) ? Math.floor(input.start) : 0
@@ -4411,7 +4487,11 @@ function runCaTool(ctx) {
                 ' (source: ' + String(value.source || '') + ')',
               'Threshold ' + amount(value.threshold) + '% \u00b7 ' + amount(value.contingencies) +
                 ' contingencies \u00b7 ' + amount(value.monitoredBranches) + ' monitored branches \u00b7 ' +
-                amount(value.overloads) + ' overload rows',
+                amount(value.overloads) + ' overload rows' +
+                // The screened surface (0.9.16): a working copy may carry a redispatch or an AC
+                // solve, so the same case can read differently from the base case.
+                (value.net === 'copy' ? ' \u00b7 screened: working copy'
+                  : value.net === 'base' ? ' \u00b7 screened: base case' : ''),
               'Inputs: ' + inputs.join(' \u00b7 '),
               'Results: wspace/' + String(value.resultDir || '') + ' (' + String(value.contingencyCsv || '') + ')',
             ].join('\n'),
@@ -4541,6 +4621,10 @@ function runCaTool(ctx) {
             : stem + '_DF_contingency.csv',
           caSummary: summary,
         }
+        // Which net the bridge screened: 'copy' when a working copy exists (it may carry a
+        // redispatch or an AC solve), 'base' otherwise. Without it a CA number cannot be compared
+        // with an OptAdj 'before' column, which is always measured on a fresh copy of the base.
+        if (typeof parsed.net === 'string') value.net = parsed.net
         if (caConfig.contingencyFile !== null) value.contingencyFile = caConfig.contingencyFile
         if (caConfig.monitoredBranchFile !== null) value.monitoredBranchFile = caConfig.monitoredBranchFile
         const numbers = parseCaSummary(summary)
@@ -4570,8 +4654,10 @@ function caseOptAdjTool(ctx) {
       LOAD_FIRST_HINT +
       'Relieve basecase or N-1 branch thermal overloads on a power-system case in the embedded ' +
       'InterPSS bridge by redispatching generator active power (OptAdj). `optAdjType` picks the ' +
-      'mode: "genAdjBaseCase" (pre-contingency loading, the default, scan default 50 %) or ' +
-      '"genAdjCA_N-1" (post-contingency loading for single branch outages, scan default 90 %) — an ' +
+      'mode: "genAdjBaseCase" (pre-contingency loading, the default, scan default 50 %), ' +
+      '"genAdjCA_N-1" (post-contingency loading for single branch outages, scan default 90 %) or ' +
+      '"genAdjBoth" (both scans at one threshold, optimized together against both constraint ' +
+      'families — the IEEE39_OptBoth sample; scan default 90 %) — an ' +
       'explicit `scanLoadingThreshold` always wins, and the retired 0.7.4-0.7.7 spelling ' +
       '"genAdjCaN_1" is still accepted on this argument and normalised to "genAdjCA_N-1". The mode ' +
       'is not one of the six keys the Java record reads: it travels as its own argument, and when ' +
@@ -4589,9 +4675,9 @@ function caseOptAdjTool(ctx) {
       'scripts/ieee39_limit_setup.gvy first). Writes <stem>_DF_optadj_gen.csv (genName, genP, adjP, ' +
       'limitMax, limitMin) and <stem>_DF_optadj_branch.csv (branchId, outageBranchId, limitMW, ' +
       'baseFlowMW, loadingBeforePct, shiftedFlowMWAfter, loadingAfterPct) under ' +
-      'wspace/<case dir>/result/ — or, for `optAdjType` "genAdjCA_N-1", the same pair under the N1 ' +
-      'infix (<stem>_DF_optadj_N1_gen.csv / <stem>_DF_optadj_N1_branch.csv), so the two modes keep ' +
-      'separate result files. The reply\'s `genFile` / `branchFile` name what was written. With ' +
+      'wspace/<case dir>/result/. Every mode writes that same pair (0.9.4), so the last run of a ' +
+      'case wins; an empty `outageBranchId` marks a basecase row and a named one an N-1 pair. The ' +
+      'reply\'s `genFile` / `branchFile` name what was written. With ' +
       '`onCopy: true` the redispatch runs on the working copy created by interpss_case_copy ' +
       'instead of the base, and the same pair is written beside the copy\'s ACLF tables as ' +
       '<stem>_copy_DF_optadj_gen.csv / <stem>_copy_DF_optadj_branch.csv under result/copied — the ' +
@@ -4617,8 +4703,9 @@ function caseOptAdjTool(ctx) {
           type: 'string',
           enum: OPTADJ_TYPES,
           description:
-            'Mode: "genAdjBaseCase" (pre-contingency, default) or "genAdjCA_N-1" (post-contingency ' +
-            'for single branch outages).',
+            'Mode: "genAdjBaseCase" (pre-contingency, default), "genAdjCA_N-1" (post-contingency ' +
+            'for single branch outages) or "genAdjBoth" (basecase + N-1 scans optimized together). ' +
+            'All three write the same <stem>_DF_optadj_gen.csv / _branch.csv pair.',
         },
         scanLoadingThreshold: {
           type: 'number',
@@ -4714,9 +4801,14 @@ function caseOptAdjTool(ctx) {
           // The N-1 mode carries contingencies; compared canonically so a legacy echoed token still
           // reads as N-1.
           const n1 = canonicalOptAdjType(mode) === 'genAdjCA_N-1'
+          // genAdjBoth scans the basecase AND the outages, so it carries contingencies too and its
+          // "Inputs" line must not claim a basecase-only run.
+          const both = canonicalOptAdjType(mode) === 'genAdjBoth'
           const inputs = typeof value.contingencyFile === 'string' && value.contingencyFile !== ''
-            ? value.contingencyFile
-            : (n1 ? 'all N-1 outages' : 'basecase (no contingencies)')
+            ? value.contingencyFile + (both ? ' + basecase' : '')
+            : (both
+              ? 'basecase + all N-1 outages'
+              : (n1 ? 'all N-1 outages' : 'basecase (no contingencies)'))
           return [{
             type: 'text',
             text: [
@@ -4725,7 +4817,7 @@ function caseOptAdjTool(ctx) {
                 (value.onCopy === true ? ' (working copy)' : ''),
               'Mode ' + mode + ' \u00b7 scan ' + num(value.scanLoadingThreshold) + '% \u00b7 enforce ' +
                 num(value.optAdjLoadingThreshold) + '%' +
-                (n1 ? ' \u00b7 ' + num(value.contingencies) + ' contingencies' : ''),
+                (n1 || both ? ' \u00b7 ' + num(value.contingencies) + ' contingencies' : ''),
               'Over limit ' + num(value.overLimitBefore) + ' \u2192 ' + num(value.overLimitAfter) +
                 ' \u00b7 ' + num(value.gensAdjusted) + ' of ' + num(value.controlGens) +
                 ' control generators adjusted \u00b7 ' + num(value.scanned) + ' scanned entries',

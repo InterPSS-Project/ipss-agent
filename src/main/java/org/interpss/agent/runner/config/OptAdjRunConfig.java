@@ -13,9 +13,11 @@ import com.google.gson.Gson;
  * {@code config/opt_adj_run.json} under the case folder (the same directory as
  * {@code config/aclf_run.json} and {@code config/ca_run.json}).
  * <p>
- * The mode ({@code genAdjBaseCase} / {@code genAdjCA_N-1}) is <em>not</em> a config-file
- * key — the caller passes it to {@code OptAdjRunner} / the bridge. A leftover
- * {@code optAdjType} in an older file is ignored.
+ * The mode ({@code genAdjBaseCase} / {@code genAdjCA_N-1} / {@code genAdjBoth}) is <em>not</em> a
+ * config-file key — the caller passes it to {@code OptAdjRunner} / the bridge. A leftover
+ * {@code optAdjType} in an older file is ignored. {@code genAdjBoth} is the
+ * {@code IEEE39_OptBoth_SsaResult_Sparse_Sample} mode: one scan over the basecase and one over the
+ * N-1 set, optimized together against both constraint families.
  *
  * <pre>
  * {
@@ -23,6 +25,8 @@ import com.google.gson.Gson;
  *   "optAdjLoadingThreshold": 100,
  *   "contingencyMode": "all" | "custom",
  *   "contingencyFile": "data/…/contingencies.json",
+ *   "monitorMode": "all" | "custom",
+ *   "monitoredBranchFile": "data/…/monitored_branches.json",
  *   "sparseSenMatrix": true,
  *   "threads": 0
  * }
@@ -36,19 +40,28 @@ import com.google.gson.Gson;
  * {@code sparseSenMatrix} selects the sparse (default) or dense sensitivity path in
  * {@code AclfNetLoadFlowOptimizer} / {@code AclfNetContigencyOptimizer}.
  * <p>
+ * {@code monitorMode} / {@code monitoredBranchFile} restrict <em>which</em> branches the scan and
+ * the linear program watch (the CA table's pair, 0.9.11): {@code all} keeps every branch in the
+ * case, {@code custom} names a monitored-branch JSON and only those branches become constraints and
+ * rows of the result pair. A {@code custom} mode with no file is rejected, exactly like the
+ * contingency pair.
+ * <p>
  * {@link #load} / {@link #fromJson} validate what they read — an unknown contingency mode, a
  * threshold outside {@code 0..1000}, a negative worker count or a {@code custom} contingency mode
  * with no file is rejected rather than silently defaulted, because a redispatch that quietly
  * ignores the requested limit is worse than one that says why it cannot run.
  */
 public record OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingThreshold,
-        String contingencyMode, String contingencyFile, Boolean sparseSenMatrix, Integer threads) {
+        String contingencyMode, String contingencyFile, String monitorMode, String monitoredBranchFile,
+        Boolean sparseSenMatrix, Integer threads) {
 
     public static final String GEN_ADJ_BASE_CASE = "genAdjBaseCase";
     public static final String GEN_ADJ_CA_N1 = "genAdjCA_N-1";
+    /** Basecase + N-1 together — the {@code IEEE39_OptBoth_SsaResult_Sparse_Sample} mode. */
+    public static final String GEN_ADJ_BOTH = "genAdjBoth";
 
-    /** The two documented modes, in the order the tool and the runner name them. */
-    public static final List<String> TYPES = List.of(GEN_ADJ_BASE_CASE, GEN_ADJ_CA_N1);
+    /** The three documented modes, in the order the tool and the runner name them. */
+    public static final List<String> TYPES = List.of(GEN_ADJ_BASE_CASE, GEN_ADJ_CA_N1, GEN_ADJ_BOTH);
 
     public static final String ALL = "all";
     public static final String CUSTOM = "custom";
@@ -65,14 +78,15 @@ public record OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingT
     public static final int DEFAULT_THREADS = 0;
 
     /** Sample thresholds unset, sparse sensitivities, all N-1 outages, one worker per processor. */
-    public static final OptAdjRunConfig DEFAULT = new OptAdjRunConfig(null, null, null, null, null, null);
+    public static final OptAdjRunConfig DEFAULT =
+            new OptAdjRunConfig(null, null, null, null, ALL, null, null, null);
 
     /**
      * The doc's two-argument form (the two thresholds), kept so the IEEE-39 samples in
      * {@code org.interpss.sample.optadj} stay short.
      */
     public OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingThreshold) {
-        this(scanLoadingThreshold, optAdjLoadingThreshold, ALL, null, null, DEFAULT_THREADS);
+        this(scanLoadingThreshold, optAdjLoadingThreshold, ALL, null, ALL, null, null, DEFAULT_THREADS);
     }
 
     /** Read {@code configFile}; unknown keys are ignored and blank values become {@code null}. */
@@ -98,6 +112,8 @@ public record OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingT
                 CaRunConfig.loadingPercentage(raw.optAdjLoadingThreshold(), source, "optAdjLoadingThreshold"),
                 CaRunConfig.mode(raw.contingencyMode(), source, "contingencyMode"),
                 CaRunConfig.blankToNull(raw.contingencyFile()),
+                CaRunConfig.mode(raw.monitorMode(), source, "monitorMode"),
+                CaRunConfig.blankToNull(raw.monitoredBranchFile()),
                 raw.sparseSenMatrix(),
                 CaRunConfig.count(raw.threads(), source, "threads"));
     }
@@ -120,15 +136,24 @@ public record OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingT
         return GEN_ADJ_CA_N1.equals(optAdjType);
     }
 
+    /** Whether {@code optAdjType} optimizes the basecase and the N-1 set together. */
+    public static boolean isBoth(String optAdjType) {
+        return GEN_ADJ_BOTH.equals(optAdjType);
+    }
+
     /**
      * The candidate-collection percentage; unset follows the mode (50 % basecase, 90 % N-1).
+     * {@code genAdjBoth} uses the N-1 default for <em>both</em> scans, exactly as
+     * {@code IEEE39_OptBoth_SsaResult_Sparse_Sample} builds one {@code OptAdjRunConfig(90.0, 100.0)}
+     * and scans the basecase and the contingencies with it; pass an explicit
+     * {@code scanLoadingThreshold} to widen the basecase side.
      * {@code optAdjType} is the resolved mode from {@link #parseType}.
      */
     public double scanLoadingThresholdOrDefault(String optAdjType) {
         if (scanLoadingThreshold != null) {
             return scanLoadingThreshold;
         }
-        return isCaN1(optAdjType) ? DEFAULT_SCAN_CA_N1 : DEFAULT_SCAN_BASE_CASE;
+        return (isCaN1(optAdjType) || isBoth(optAdjType)) ? DEFAULT_SCAN_CA_N1 : DEFAULT_SCAN_BASE_CASE;
     }
 
     /** The percentage the optimizer enforces; unset is the samples' 100 %. */
@@ -155,9 +180,20 @@ public record OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingT
         return contingencyIsCustom() ? contingencyFile : null;
     }
 
+    /** Whether only the branches in {@link #monitoredBranchFile} are watched. */
+    public boolean monitorIsCustom() {
+        return CUSTOM.equals(monitorMode);
+    }
+
+    /** The monitored-branch file the mode names, or {@code null} when every branch is watched. */
+    public String monitoredBranchInput() {
+        return monitorIsCustom() ? monitoredBranchFile : null;
+    }
+
     /** This config with the scan percentage replaced (the tool's per-call override). */
     public OptAdjRunConfig withScanLoadingThreshold(double value) {
         return new OptAdjRunConfig(value, optAdjLoadingThreshold,
-                contingencyMode, contingencyFile, sparseSenMatrix, threads);
+                contingencyMode, contingencyFile, monitorMode, monitoredBranchFile, sparseSenMatrix,
+                threads);
     }
 }

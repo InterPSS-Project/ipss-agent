@@ -66,6 +66,46 @@ class OptAdjRunnerTest {
                 .hasMessageContaining("no rating MVA 1");
     }
 
+    /**
+     * 0.9.11: a monitored-branch file narrows the run to the branches it lists — both what the LP
+     * constrains and what the branch CSV reports.
+     */
+    @Test
+    void runOnNet_monitoredBranchFileNarrowsTheScannedSet() throws Exception {
+        AclfNetwork net = load();
+        applyFixture(net);
+        Path monitor = tempDir.resolve("monitored.json");
+        // The reader dereferences from_bus / to_bus / circuit / base_kv, so every row carries them.
+        Files.writeString(monitor, "{\"monitored_branches\":["
+                + "{\"from_bus\":\"Bus6\",\"to_bus\":\"Bus5\",\"circuit\":\"1\","
+                + "\"from_bus_area\":\"1\",\"to_bus_area\":\"1\",\"base_kv\":230.0,"
+                + "\"pre_contingency_flow_mw\":0.0},"
+                + "{\"from_bus\":\"Bus22\",\"to_bus\":\"Bus21\",\"circuit\":\"1\","
+                + "\"from_bus_area\":\"1\",\"to_bus_area\":\"1\",\"base_kv\":230.0,"
+                + "\"pre_contingency_flow_mw\":0.0}"
+                + "]}");
+
+        OptAdjRunner.OptAdjSummary all = OptAdjRunner.runOnNet(net, tempDir.resolve("all"), stem, null,
+                OptAdjRunConfig.GEN_ADJ_BASE_CASE, basecase());
+        OptAdjRunner.OptAdjSummary narrowed = OptAdjRunner.runOnNet(net, tempDir.resolve("narrowed"), stem,
+                null, monitor, OptAdjRunConfig.GEN_ADJ_BASE_CASE, monitored());
+
+        assertThat(narrowed.scanned()).isPositive().isLessThan(all.scanned());
+        String csv = Files.readString(tempDir.resolve("narrowed").resolve(narrowed.branchCsv()));
+        for (String line : csv.split("\\R")) {
+            if (line.isBlank() || line.startsWith("branchId")) {
+                continue;
+            }
+            assertThat(line).containsAnyOf("Bus6->Bus5(1)", "Bus22->Bus21(1)");
+        }
+    }
+
+    private static OptAdjRunConfig monitored() {
+        return OptAdjRunConfig.fromJson(
+                "{\"scanLoadingThreshold\":50,\"optAdjLoadingThreshold\":100,"
+                        + "\"monitorMode\":\"custom\",\"monitoredBranchFile\":\"monitored.json\"}", "test");
+    }
+
     @Test
     void runOnNet_basecaseRedispatchesAndWritesBothCsvs() throws Exception {
         AclfNetwork net = load();
@@ -98,8 +138,11 @@ class OptAdjRunnerTest {
         String branchHeader = Files.readString(branchCsv).lines().findFirst().orElse("");
         assertThat(genHeader).contains("genName").contains("genP").contains("adjP")
                 .contains("limitMax").contains("limitMin");
-        assertThat(branchHeader).contains("branchId").contains("loadingBeforePct")
-                .contains("loadingAfterPct").contains("shiftedFlowMWAfter");
+        // 0.9.10: the file names the family per row, right after the outage it belongs to.
+        assertThat(branchHeader).isEqualTo(
+                "branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,"
+                        + "shiftedFlowMWAfter,loadingAfterPct");
+        assertThat(Files.readString(branchCsv)).contains("Basecase");
 
         System.out.println(summary);
     }
@@ -118,14 +161,12 @@ class OptAdjRunnerTest {
         assertThat(summary.contingencies()).isEqualTo(45);
         assertThat(summary.scanned()).isPositive();
         assertThat(summary.overLimitAfter()).isLessThanOrEqualTo(summary.overLimitBefore());
-        // The N-1 mode carries the `N1` infix in both names (0.7.5), so it cannot overwrite a
-        // basecase pair in the same result folder.
-        assertThat(summary.genCsv()).isEqualTo(stem + "_DF_optadj_N1_gen.csv");
-        assertThat(summary.branchCsv()).isEqualTo(stem + "_DF_optadj_N1_branch.csv");
+        // One pair for every mode (0.9.4): the N-1 run writes the same names a basecase run would,
+        // so the last run of a case wins rather than accumulating mode-infixed pairs.
+        assertThat(summary.genCsv()).isEqualTo(stem + "_DF_optadj_gen.csv");
+        assertThat(summary.branchCsv()).isEqualTo(stem + "_DF_optadj_branch.csv");
         assertThat(resultsDir.resolve(summary.branchCsv())).exists().content().isNotEmpty();
         assertThat(resultsDir.resolve(summary.genCsv())).exists().content().isNotEmpty();
-        assertThat(resultsDir.resolve(stem + "_DF_optadj_gen.csv")).doesNotExist();
-        assertThat(resultsDir.resolve(stem + "_DF_optadj_branch.csv")).doesNotExist();
 
         System.out.println(summary);
     }

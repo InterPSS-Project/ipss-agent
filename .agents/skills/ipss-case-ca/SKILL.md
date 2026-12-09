@@ -121,6 +121,7 @@ bridge is called; a file that does not exist is rejected too, naming the argumen
 | `contingencyCsv` | `<stem>_DF_contingency.csv` under `wspace/<case dir>/result/` |
 | `contingencyFile` / `monitoredBranchFile` | The inputs actually used; absent means the Java defaults (`all N-1 outages` / `all branches monitored`) |
 | `caSummary` | The runner's raw `ContAnalysisSummary` text, in case a number needs checking |
+| `net` | The net screened: `copy` (a working copy exists) or `base` (0.9.16) |
 
 The CSV is the detailed result. Columns:
 
@@ -179,6 +180,12 @@ Typical order for a study: `$ipss-case-load` → `$ipss-case-script` (optional s
 
 ## Caveats
 
+- **Which net it screens (0.9.16).** CA runs on the bridge's *active* net: the **working copy** when
+  one exists (`interpss_case_copy` was called and has not been cleared), otherwise the **base case**.
+  That matters when the copy has been redispatched or AC-solved — its injections are different, so the
+  same branch and outage read as different loadings. The reply's `net` field says which one it was
+  (`copy` / `base`) and the card prints `screened: …`; when comparing with an OptAdj `Before` column
+  (always measured on a fresh copy of the base), reload the case first so CA screens the base too.
 - **DC only.** The screening uses a DC load flow with losses and the configured overload threshold
   (90 % by default); it neither proves nor replaces an AC assessment. A branch that passes DC screening
   can still violate in AC.

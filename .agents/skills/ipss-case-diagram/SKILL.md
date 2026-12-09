@@ -122,11 +122,14 @@ draws topology only.
   flag on purpose. A bar cell id that does not resolve to a table row simply stays grey.
 - **The branch tooltip quotes the result tables, "when available".** Besides the base-case loading
   from `result/<stem>_DF_branch.csv` (0.6.30) and the CA table's contingency loading (0.6.31), since
-  **0.7.7** an OptAdj run adds `Basecase OptAdj Loading(%): …` (from `result/<stem>_DF_optadj_branch.csv`)
-  and `Contingency OptAdj Loading(%): …` (from the N-1 pair `result/<stem>_DF_optadj_N1_branch.csv`),
-  both the **post-redispatch** `loadingAfterPct`. Each line needs its file to exist *and* to list that
-  branch — the table holds only the run's scan candidates (50 % basecase / 90 % N-1 by default) — so a
-  missing OptAdj line means "no OptAdj row for this branch", never a broken diagram.
+  **0.7.7** an OptAdj run adds an `OptAdj Basecase Loading(%): …` or `OptAdj N-1 Loading(%): …` line
+  (the family is the winning row's `loadingType`, 0.9.10) — the **post-redispatch**
+  `loadingAfterPct` from `result/copied/<stem>_copy_DF_optadj_branch.csv`. Since **0.9.5** that line is
+  **CopiedCase only**: the Basecase source deliberately does not list the OptAdj table, so the plain
+  base-case view keeps just the base and contingency loadings (whether a base-folder OptAdj pair exists
+  or not). Each line also needs the file to list that branch — the table holds only the run's scan
+  candidates (90 % in the combined and N-1 modes, 50 % basecase) — so a missing OptAdj line means
+  "no OptAdj row here", never a broken diagram.
 
 ## Flags
 

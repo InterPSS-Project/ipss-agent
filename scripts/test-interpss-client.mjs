@@ -115,10 +115,12 @@ function build(overrides) {
       + ' DRAWIO_NET_DEFAULTS: DRAWIO_NET_DEFAULTS, DRAWIO_NET_FIELDS: DRAWIO_NET_FIELDS,'
       + ' drawioNetConfig: drawioNetConfig, drawioNetConfigErrors: drawioNetConfigErrors,'
       + ' drawioBranchLoads: drawioBranchLoads, drawioContingencyLoads: drawioContingencyLoads,'
-      + ' drawioOptAdjLoads: drawioOptAdjLoads, drawioPairLoads: drawioPairLoads,'
+      + ' drawioOptAdjLoads: drawioOptAdjLoads, drawioOptAdjEntries: drawioOptAdjEntries,'
+      + ' drawioOptAdjTypes: drawioOptAdjTypes, drawioPairLoads: drawioPairLoads,'
       + ' drawioBandText: drawioBandText,'
       + ' drawioBirdseyePaths: drawioBirdseyePaths, drawioBirdseyeRect: drawioBirdseyeRect,'
       + ' DrawioBirdseye: DrawioBirdseye,'
+      + ' drawioMergedLoadings: drawioMergedLoadings, formatCellText: formatCellText,'
       + ' drawioColIndex: drawioColIndex, drawioFlagPaint: drawioFlagPaint,'
       + ' drawioMergedPaint: drawioMergedPaint,'
       + ' drawioPanRect: drawioPanRect, drawioWheelFactor: drawioWheelFactor, drawioZoomPercent: drawioZoomPercent,'
@@ -620,6 +622,17 @@ check('the OptAdj tool can redispatch the working copy into result/copied',
   && rd(LIB_HOST).indexOf('resultStem + \'_DF_optadj_branch.csv\'') >= 0
   && rd(BRIDGE_JAVA).indexOf('public synchronized String runOptAdjOnCopy') >= 0
   && rd(BRIDGE_JAVA).indexOf('OptAdjRunner.runOnNet(net, resultsDir, stem,') >= 0);
+check('the OptAdj tool offers the combined basecase + N-1 mode (genAdjBoth)',
+  rd(LIB_HOST).indexOf("const OPTADJ_TYPES = ['genAdjBaseCase', 'genAdjCA_N-1', 'genAdjBoth']") >= 0
+  && rd(LIB_HOST).indexOf('genAdjBoth: 90') >= 0
+  && rd(LIB_HOST).indexOf("return { genFile: stem + '_DF_optadj_gen.csv', branchFile: stem + '_DF_optadj_branch.csv' }") >= 0
+  && rd(LIB_HOST).indexOf("|optadj_branch|optadj_gen)") >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'runner', 'config', 'OptAdjRunConfig.java'))
+       .indexOf('GEN_ADJ_BOTH = "genAdjBoth"') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'))
+       .indexOf('new SsaResultContainer(baseScan, n1Scan)') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'))
+       .indexOf('String suffix = "_DF_optadj";') >= 0);
 check('the OptAdj tool can apply the redispatch and solve the net in AC',
   rd(LIB_HOST).indexOf('applyAndSolve: {') >= 0
   && rd(LIB_HOST).indexOf("applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy'") >= 0
@@ -653,6 +666,32 @@ check('the Diagram tab can read the working copy result set',
   && rd(LIB_CLIENT).indexOf("onCopy: resultSource === 'copy'") >= 0
   && rd(LIB_CLIENT).indexOf("'Basecase'") >= 0
   && rd(LIB_CLIENT).indexOf("'CopiedCase'") >= 0);
+check('the OptAdj card labels a combined run\'s inputs and contingency count',
+  rd(LIB_HOST).indexOf("const both = canonicalOptAdjType(mode) === 'genAdjBoth'") >= 0
+  && rd(LIB_HOST).indexOf("'basecase + all N-1 outages'") >= 0
+  && rd(LIB_HOST).indexOf("(n1 || both ? ' \\u00b7 ' + num(value.contingencies) + ' contingencies' : '')") >= 0);
+// 0.9.13: the CA dialog's threshold is a narrow, right-justified number, and the method that used
+// to hide in the advanced panel is a visible Dclf / LODF pair on the same row — one control for
+// `solutionMethod`, which is what the run writes back to config/ca_run.json.
+check('the CA dialog right-justifies its threshold in a narrow field',
+  (function () {
+    const src = rd(LIB_CLIENT);
+    return src.indexOf("'Over Loading Threshold(%):'") >= 0
+      && src.indexOf("width: '64px'") >= 0
+      && src.indexOf('textAlign: \'right\'') >= 0
+      // the threshold row is the whole row: no engine pair beside it
+      && src.indexOf("'CA Method:'") < 0
+      && src.indexOf('caMethodRadio') < 0;
+  })());
+
+check('the Diagram tooltip shows one OptAdj loading line, labelled by the row\'s family',
+  rd(LIB_CLIENT).indexOf("'OptAdj ' + (optAdjType === null ? '' : optAdjType + ' ') + 'Loading(%): '") >= 0
+  && rd(LIB_CLIENT).indexOf("function drawioOptAdjEntries(header, rows)") >= 0
+  && rd(LIB_CLIENT).indexOf("indexOf('_DF_optadj_branch.csv')") >= 0
+  && rd(LIB_CLIENT).indexOf("function kindFileSuffixes(kind) {\n      return ['_DF_' + kind + '.csv']") >= 0
+  && rd(LIB_CLIENT).indexOf("'Basecase OptAdj Loading(%)'") < 0
+  && rd(LIB_CLIENT).indexOf("'Contingency OptAdj Loading(%)'") < 0
+  && rd(LIB_CLIENT).indexOf("optAdjN1Loading") < 0);
 check('the Diagram copy result dir uses result/copied',
   rd(LIB_HOST).indexOf("(onCopy ? '/copied' : '')") >= 0);
 check('the Diagram Copy source is disabled without this case\'s copy results',
@@ -970,33 +1009,33 @@ if (scene) {
       const tip = api.branchTooltip(bare);
       return tip.indexOf('Loading') < 0 && tip.indexOf('Power From->To') > 0;
     })());
-  check('the diagram passes all three loadings; the connection diagram still passes none',
+  check('the diagram passes the OptAdj map; the connection diagram still passes none',
     slice.indexOf("showTip(branchTooltip(branches[0]), e)") >= 0
-    && slice.indexOf('contingencyLoading: contingency, optAdjLoading: optAdj, optAdjN1Loading: optAdjN1,') >= 0);
+    && slice.indexOf('contingencyLoading: contingency, optAdjLoading: optAdj,') >= 0);
   // 0.7.6: the two OptAdj loadings. Each sits under the plain loading of its own mode, each comes
   // from the two OptAdj result tables the case folder declares, and each is optional on its own --
   // a case with no OptAdj run (or a branch the scan never tracked) simply has no such line.
-  const optAdjTip = api.branchTooltip(loadedRow, { contingencyLoading: 70, optAdjLoading: 41.25, optAdjN1Loading: 88 });
-  check('the branch tooltip shows both OptAdj loadings, each under its own mode',
+  const optAdjTip = api.branchTooltip(loadedRow, { contingencyLoading: 70, optAdjLoading: 41.25 });
+  check('the branch tooltip shows one OptAdj line, labelled by no mode (single result pair)',
     optAdjTip.indexOf('Basecase Loading(%): 58.9%') > 0
-    && optAdjTip.indexOf('Basecase Loading(%): 58.9%') < optAdjTip.indexOf('Basecase OptAdj Loading(%): 41.3%')
-    && optAdjTip.indexOf('Basecase OptAdj Loading(%): 41.3%') < optAdjTip.indexOf('Contingency Loading(%): 70%')
-    && optAdjTip.indexOf('Contingency Loading(%): 70%') < optAdjTip.indexOf('Contingency OptAdj Loading(%): 88%'),
+    && optAdjTip.indexOf('Contingency Loading(%): 70%') > 0
+    && optAdjTip.indexOf('Contingency Loading(%): 70%') < optAdjTip.indexOf('OptAdj Loading(%): 41.3%')
+    && optAdjTip.indexOf('Basecase OptAdj') < 0
+    && optAdjTip.indexOf('Contingency OptAdj') < 0,
     optAdjTip.split('\n').slice(-4).join(' | '));
   check('an OptAdj line is optional, and the plain tooltip is unchanged without one',
-    api.branchTooltip(loadedRow, { optAdjLoading: 30 }).indexOf('Basecase OptAdj Loading(%): 30%') > 0
-    && api.branchTooltip(loadedRow, { optAdjLoading: 30 }).indexOf('Contingency') < 0
+    api.branchTooltip(loadedRow, { optAdjLoading: 30 }).indexOf('OptAdj Loading(%): 30%') > 0
     && api.branchTooltip(loadedRow).indexOf('OptAdj') < 0
     && api.branchTooltip(xfRow2, { optAdjN1Loading: 'n/a' }).indexOf('OptAdj') < 0);
   // The OptAdj table's own columns: `loadingAfterPct` is the number (never `loadingBeforePct`, which
   // is the scan's pre-redispatch loading), the pair is the `branchId` head, and the worst row wins --
   // the N-1 table holds one row per outage.
-  const OPT_HEADER = 'branchId,outageBranchId,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct';
+  const OPT_HEADER = 'branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct';
   const OPT_ROWS = [
-    'Bus1->Bus2(1),Bus3->Bus4(1),600,1,99.0,0.0,41.5',
-    'Bus1->Bus2(1),Bus5->Bus6(1),600,1,98.0,0.0,88.25',
-    'Bus7->Bus8(1),,800,1,55.0,0.0,12.0',
-    'not-a-branch,,600,1,90.0,0.0,99.0',
+    'Bus1->Bus2(1),Bus3->Bus4(1),N-1,600,1,99.0,0.0,41.5',
+    'Bus1->Bus2(1),Bus5->Bus6(1),N-1,600,1,98.0,0.0,88.25',
+    'Bus7->Bus8(1),,Basecase,800,1,55.0,0.0,12.0',
+    'not-a-branch,,Basecase,600,1,90.0,0.0,99.0',
   ];
   const optFlags = api.drawioOptAdjLoads(OPT_HEADER, OPT_ROWS);
   check('OptAdj loadings come from loadingAfterPct, keyed by the branchId pair, worst row first',
@@ -1005,11 +1044,17 @@ if (scene) {
     JSON.stringify(optFlags));
   // Both Hosts must list both tables in `checkResult`, exactly like the CA table: that list is the
   // only way the tab discovers them, so a missing entry means the lines can never appear.
-  check('the host lists both OptAdj branch results in checkResult',
+  // The OptAdj table belongs to the what-if source only (0.9.5): the copy list names it as
+  // `resultStem + '_DF_optadj_branch.csv'`, the base list names neither that nor `stem + '...'`.
+  // A pin on the bare name rule would pass either way, so assert the list entries themselves.
+  check('checkResult advertises the OptAdj table for the copy source only',
     ['interpss-persistent/lib/index.js'].every((p) => {
       const s = readFileSync(join(ROOT, p), 'utf8');
-      return s.indexOf("stem + '_DF_optadj_branch.csv'") >= 0
-        && s.indexOf("stem + '_DF_optadj_N1_branch.csv'") >= 0;
+      const baseList = s.slice(s.indexOf('] : ['), s.indexOf('] : [') + 2000);
+      return s.indexOf("resultStem + '_DF_optadj_branch.csv'") >= 0
+        && s.indexOf("resultStem + '_DF_optadj_gen.csv'") >= 0
+        && baseList.indexOf("'_DF_optadj") < 0
+        && s.indexOf("_DF_optadj_N1") < 0;
     }),
     'checkResult files');
   // Listing a file in `checkResult` is only half the discovery: `readCsv` gates every result path
@@ -1024,8 +1069,8 @@ if (scene) {
     if (m === null) return null;
     try { return new Function('return ' + m[1])(); } catch (e) { return null; }
   };
-  const RESULT_TABLES = ['bus', 'branch', 'gen', 'load', 'contingency', 'optadj_branch', 'optadj_N1_branch',
-    'optadj_gen', 'optadj_N1_gen'];
+  // One OptAdj family (0.9.4): every mode writes `_DF_optadj_branch.csv` / `_DF_optadj_gen.csv`.
+  const RESULT_TABLES = ['bus', 'branch', 'gen', 'load', 'contingency', 'optadj_branch', 'optadj_gen'];
   check('every result family the tab reads passes the Host\'s readCsv allow-list',
     HOST_HALVES.every((p) => {
       const rx = readCsvPattern(p);
@@ -1431,7 +1476,7 @@ check('the filter dialog offers all three criteria, labelled from the config',
   filterBoxes.every((b) => b !== null)
   // the CODE's fallback defaults (80/100), because this fixture sets only the bus band: the user's
   // own file value is theirs to tune and is not what a fresh profile shows
-  && flatTree(filterDialog).indexOf('Only branches with base-case loading \u2265 80%') > 0
+  && flatTree(filterDialog).indexOf('Only branches with base-case loading \u2265 90%') > 0
   && flatTree(filterDialog).indexOf('Only branches with contingency loading \u2265 100%') > 0,
   filterBoxes.filter((b) => b === null).length + ' missing');
 check('the two flow boxes are offered but not tappable when their table is missing',
@@ -1545,9 +1590,9 @@ const flagsTab = renderFlat(withState([
   ['busAlerts', { bus5: true, bus9: true }],
   ['branchLoads', { 'bus1|bus2': 91.5 }],
   ['netConfig', api.drawioNetConfig({ Bus_flag_lower_limit: 0.95, Bus_flag_upper_limit: 1.05,
-    Basecase_branch_flow_flag_percent: 80, Contingency_branch_flow_flag_percent: 100 })],
+    Branch_flow_heavy_flag_percent: 80, Branch_flow_overlimit_flag_percent: 100 })],
 ]));
-check('the flags summary counts each family with its configured threshold',
+check('the flags summary counts both severities with their configured thresholds',
   flagsTab.indexOf('flags: 2 buses 0.95') > 0 && flagsTab.indexOf('1 branch \u226580%') > 0
   && flagsTab.indexOf('contingency') < 0,
   flagsTab.slice(flagsTab.indexOf('flags:'), flagsTab.indexOf('flags:') + 70));
@@ -2230,7 +2275,7 @@ const flowScene = {
     { id: 'e3', source: 'bus3', target: 'bus4', points: [{ x: 203, y: 20 }, { x: 303, y: 20 }], stroke: '#000', strokeWidth: 1, arrow: null },
   ],
 };
-const flowCfg = api.drawioNetConfig({ Basecase_branch_flow_flag_percent: 70, Contingency_branch_flow_flag_percent: 100 });
+const flowCfg = api.drawioNetConfig({ Branch_flow_heavy_flag_percent: 70, Branch_flow_overlimit_flag_percent: 100 });
 const flowLoads = { 'bus1|bus2': 91.5, 'bus2|bus3': 45, 'bus3|bus4': 120 };
 const flowCons = { 'bus3|bus4': 118 };
 const flowMeta = { ofBus: { bus1: { area: '1', zone: '9' }, bus2: { area: '9', zone: '9' },
@@ -2323,7 +2368,7 @@ check('a missing or broken config becomes the shipped defaults',
 check('a partial config keeps its values and fills the rest',
   (function () {
     const c = api.drawioNetConfig({ Bus_flag_color: 'orange' });
-    return c.Bus_flag_color === 'orange' && c.Bus_flag_lower_limit === 0.9 && c.Basecase_branch_flow_flag_percent === 80;
+    return c.Bus_flag_color === 'orange' && c.Bus_flag_lower_limit === 0.9 && c.Branch_flow_heavy_flag_percent === 90;
   })());
 check('an inverted bus band falls back rather than painting nonsense',
   (function () {
@@ -2343,18 +2388,87 @@ check('unknown keys survive a round trip, so hand edits are not destroyed',
   api.drawioNetConfig({ something_else: 7 }).something_else === 7);
 check('the sanitizer bounds numbers and rejects unusable colours',
   (function () {
-    const c = api.drawioNetConfig({ Basecase_branch_flow_flag_percent: 99999, Bus_flag_color: 'not a colour' });
-    return c.Basecase_branch_flow_flag_percent === 1000 && c.Bus_flag_color === 'red';
+    const c = api.drawioNetConfig({ Branch_flow_heavy_flag_percent: 99999, Bus_flag_color: 'not a colour' });
+    return c.Branch_flow_heavy_flag_percent === 1000 && c.Bus_flag_color === 'red';
   })());
 
 // The form's own validation: it must say WHY rather than clamp silently behind the user's back.
 check('a valid form has no errors', Object.keys(api.drawioNetConfigErrors(api.drawioNetConfig(null))).length === 0);
 check('the form reports a missing number, a bad range, a bad colour and an inverted band',
-  Object.keys(api.drawioNetConfigErrors(Object.assign(api.drawioNetConfig(null), { Basecase_branch_flow_flag_percent: '' }))).length === 1
-  && Object.keys(api.drawioNetConfigErrors(Object.assign(api.drawioNetConfig(null), { Contingency_branch_flow_flag_percent: '-5' }))).length === 1
+  Object.keys(api.drawioNetConfigErrors(Object.assign(api.drawioNetConfig(null), { Branch_flow_heavy_flag_percent: '' }))).length === 1
+  && Object.keys(api.drawioNetConfigErrors(Object.assign(api.drawioNetConfig(null), { Branch_flow_overlimit_flag_percent: '-5' }))).length === 1
   && Object.keys(api.drawioNetConfigErrors(Object.assign(api.drawioNetConfig(null), { Bus_flag_color: 'x y z' }))).length === 1
   && api.drawioNetConfigErrors(Object.assign(api.drawioNetConfig(null), { Bus_flag_lower_limit: '1.5' })).Bus_flag_upper_limit !== undefined,
   JSON.stringify(api.drawioNetConfigErrors(Object.assign(api.drawioNetConfig(null), { Bus_flag_color: 'x y z' }))));
+
+// 0.9.7: the per-family keys became two severity levels. A file written before the change must keep
+// its thresholds, and the retired keys must not survive into the sanitised config.
+check('the retired basecase/contingency keys migrate onto the two severities',
+  (function () {
+    const c = api.drawioNetConfig({
+      Basecase_branch_flow_flag_percent: 85, Basecase_branch_flow_flag_color: 'orange',
+      Contingency_branch_flow_flag_percent: 105, Contingency_branch_flow_flag_color: 'magenta',
+    });
+    return c.Branch_flow_heavy_flag_percent === 85 && c.Branch_flow_heavy_color === 'orange'
+      && c.Branch_flow_overlimit_flag_percent === 105 && c.Branch_flow_overlimit_color === 'magenta'
+      && Object.keys(c).every((k) => !/^(Basecase|Contingency)_/.test(k))
+      // a file that already carries the new keys keeps them: migration never overwrites
+      && api.drawioNetConfig({ Branch_flow_heavy_flag_percent: 70, Basecase_branch_flow_flag_percent: 85 })
+        .Branch_flow_heavy_flag_percent === 70;
+  })()
+  && ['Branch_flow_heavy_flag_percent', 'Branch_flow_heavy_color',
+    'Branch_flow_overlimit_flag_percent', 'Branch_flow_overlimit_color']
+    .every((k) => rd(LIB_HOST).indexOf(k) >= 0 && rd(LIB_CLIENT).indexOf(k) >= 0)
+  && rd(LIB_HOST).indexOf('NET_DIAGRAM_RETIRED_FIELDS') >= 0
+  && rd(LIB_CLIENT).indexOf('DRAWIO_RETIRED_FIELDS') >= 0);
+
+// 0.9.8: the result tables show two digits after the point for a percentage or a power magnitude,
+// because the card printed the CSV's raw 4-decimal text (103.4056, -827.2444) where the number is
+// the point of the table. Everything else keeps the 4-decimal trim, and non-numbers pass through.
+check('a percentage or MW column prints two digits after the point, the rest keeps four',
+  // the OptAdj gen table's headers carry no unit: genName, genP, adjP, limitMax, limitMin (MW)
+  api.formatCellText('31.9089', 'adjP') === '31.91'
+  && api.formatCellText('-357.9', 'adjP') === '-357.90'
+  && api.formatCellText('450.0', 'adjP') === '450.00'
+  && api.formatCellText('250.0', 'genP') === '250.00'
+  && api.formatCellText('0.0', 'limitMin') === '0.00'
+  && api.formatCellText('700.0', 'limitMax') === '700.00'
+  // …but the bus table's per-unit GenP keeps its decimals, because the match is case-sensitive
+  && api.formatCellText('2.324', 'GenP') === '2.324'
+  && api.formatCellText('103.4056', 'loadingBeforePct') === '103.41'
+  && api.formatCellText('-827.2444', 'baseFlowMW') === '-827.24'
+  && api.formatCellText('94.141', 'loadingAfterPct') === '94.14'
+  && api.formatCellText('0.0', 'shiftedFlowMWAfter') === '0.00'
+  && api.formatCellText('800.0', 'limitMW') === '800.00'
+  && api.formatCellText('616.8', 'LimMvaA') === '616.80'
+  && api.formatCellText('102.81', 'Loading%') === '102.81'
+  // untouched: per-unit, ids, flags
+  && api.formatCellText('1.0605', 'VoltMag') === '1.0605'
+  && api.formatCellText('true', 'InService') === 'true'
+  && api.formatCellText('Bus3->Bus2(1)', 'ID') === 'Bus3->Bus2(1)'
+  && api.formatCellText('', 'adjP') === ''
+  // the card's table passes the column name, not just the cell
+  && rd(LIB_CLIENT).indexOf('formatCellText(cell, headerCols[ci])') >= 0);
+
+// 0.9.10: the tooltip names the family the winning OptAdj row came from — `OptAdj Basecase
+// Loading(%)` or `OptAdj N-1 Loading(%)` — and falls back to the plain label when the file predates
+// the `loadingType` column.
+check('the OptAdj tooltip label follows the loadingType of the worst row',
+  (function () {
+    const src = rd(LIB_CLIENT);
+    return src.indexOf('optAdjType') >= 0
+      && api.drawioOptAdjTypes('branchId,outageBranchId,loadingType,loadingAfterPct',
+        ['Bus1->Bus2(1),,Basecase,41.5', 'Bus1->Bus2(1),Bus3->Bus4(1),N-1,88.25'])['bus1|bus2'] === 'N-1'
+      // the base row wins when it is worse, and the type follows THAT row, not the first one
+      && api.drawioOptAdjTypes('branchId,outageBranchId,loadingType,loadingAfterPct',
+        ['Bus7->Bus8(1),,Basecase,95.0', 'Bus7->Bus8(1),Bus3->Bus4(1),N-1,20.0'])['bus7|bus8'] === 'Basecase'
+      // a file without the column yields null, which the tooltip renders as the plain label
+      && api.drawioOptAdjTypes('branchId,outageBranchId,loadingAfterPct',
+        ['Bus1->Bus2(1),,41.5'])['bus1|bus2'] === null
+      // and the numbers the flags consume are unchanged by the extra bookkeeping
+      && api.drawioOptAdjLoads('branchId,outageBranchId,loadingType,loadingAfterPct',
+        ['Bus1->Bus2(1),,Basecase,41.5', 'Bus1->Bus2(1),Bus3->Bus4(1),N-1,88.25'])['bus1|bus2'] === 88.25;
+  })());
 
 // The flow readers: columns by NAME (a reordered table must not flag the wrong branches) and the
 // max across parallel circuits. They keep EVERY row -- the thresholds are applied by the paint and
@@ -2390,37 +2504,60 @@ check('a threshold the config raises stops PAINTING what it used to',
     const narrow = edges(api.drawioNetConfig({ Basecase_branch_flow_flag_percent: 100 }));
     return wide > narrow && narrow >= 0 && baseFlags['bus2|bus3'] === 45;
   })());
+// 0.9.6: the CopiedCase drawing annotates a branch by the LARGER of its base-case loading and the
+// OptAdj `loadingAfterPct`, because a redispatch can leave a branch worse than the base case (74.5 %
+// under 113.8 % on the IEEE 39 Bus22->Bus21 run). The merge is pure, so it is run here; the paint
+// and the flag count must consume the merged map rather than the raw branch table.
+check('the diagram flags a branch by its worst base-case/OptAdj loading',
+  (function () {
+    const merged = api.drawioMergedLoadings({ 'bus1|bus2': 74.5, 'bus3|bus4': 120 }, { 'bus1|bus2': 113.8, 'bus5|bus6': 60 });
+    return merged['bus1|bus2'] === 113.8 && merged['bus3|bus4'] === 120 && merged['bus5|bus6'] === 60
+      && api.drawioMergedLoadings({ 'bus1|bus2': 90 }, null)['bus1|bus2'] === 90
+      && api.drawioMergedLoadings(null, { 'bus1|bus2': 80 })['bus1|bus2'] === 80
+      && api.drawioMergedLoadings(null, null) === null
+      && api.drawioMergedLoadings({ 'bus1|bus2': 90 }, { 'bus1|bus2': 'n/a' })['bus1|bus2'] === 90;
+  })()
+  && rd(LIB_CLIENT).indexOf('const effectiveBranchLoads = drawioMergedLoadings(branchLoads, optAdjLoads)') >= 0
+  && rd(LIB_CLIENT).indexOf('const flagLoads = drawioMergedLoadings(effectiveBranchLoads, conLoads)') >= 0
+  && rd(LIB_CLIENT).indexOf('drawioFlagPaint(scene.nodes, scene.edges, netConfig, busAlerts, flagLoads)') >= 0
+  && rd(LIB_CLIENT).indexOf('const heavy = above(flagLoads, netConfig.Branch_flow_heavy_flag_percent)') >= 0
+  && rd(LIB_CLIENT).indexOf('const over = above(flagLoads, netConfig.Branch_flow_overlimit_flag_percent)') >= 0
+  && rd(LIB_CLIENT).indexOf('drawioFilterHidden(filterApplied, scene.nodes, scene.edges, busMeta, busAlerts, netConfig,\n          effectiveBranchLoads, conLoads)') >= 0);
+
 const CON_HEADER = 'BranchID,BranchName,IsXfmr,ContingencyName,LoadingPercent';
 const CON_ROWS = ['Bus1->Bus2(1),L1,false,C1,118.0', 'Bus2->Bus3(1),L2,false,C1,60.0', 'Bus7->Bus8(1),L3,true,C2,150.5'];
 const conFlags = api.drawioContingencyLoads(CON_HEADER, CON_ROWS);
 check('contingency loadings come from the CA table, keyed by the BranchID pair',
   conFlags['bus1|bus2'] === 118 && conFlags['bus7|bus8'] === 150.5 && conFlags['bus2|bus3'] === 60,
   JSON.stringify(conFlags));
-// The bug this release exists for: with a 100% contingency FLAG and a 70% value in the table, the
-// tooltip must still have the value while the paint leaves the branch alone.
-check('a contingency below the flag threshold is available to the tooltip but not painted',
+// 0.9.7: two severity levels over one merged loading. Below the heavy bar nothing paints; between
+// the bars the heavy colour; at or above the overlimit bar the overlimit colour.
+check('the two severity levels paint one merged loading, overlimit outranking heavy',
   (function () {
-    const th = api.drawioNetConfig({ Contingency_branch_flow_flag_percent: 100, Basecase_branch_flow_flag_percent: 1000 });
-    const painted = Object.keys(api.drawioFlagPaint(scene.nodes, scene.edges, th, null, null, { 'bus1|bus2': 70 }))
-      .filter((id) => id.charAt(0) === 'e');
-    const painted100 = Object.keys(api.drawioFlagPaint(scene.nodes, scene.edges,
-      api.drawioNetConfig({ Contingency_branch_flow_flag_percent: 100 }), null, null, { 'bus1|bus2': 118 }))
-      .filter((id) => id.charAt(0) === 'e');
-    return conFlags['bus2|bus3'] < 100 && painted.length === 0 && painted100.length > 0;
+    const th = api.drawioNetConfig(null);            // heavy 90 / overlimit 100
+    const paint = (loads) => Object.keys(api.drawioFlagPaint(scene.nodes, scene.edges, th, null, loads))
+      .filter((id) => id.charAt(0) === 'e').map((id) => api.drawioFlagPaint(scene.nodes, scene.edges, th, null, loads)[id]);
+    const quiet = paint({ 'bus1|bus2': 70 });
+    const heavy = paint({ 'bus1|bus2': 91.5 });
+    const over = paint({ 'bus1|bus2': 118 });
+    return quiet.length === 0 && heavy.length > 0 && heavy.every((c) => c === 'yellow')
+      && over.length > 0 && over.every((c) => c === 'red')
+      // the contingency value counts: the same merged map carries 118 for that pair
+      && api.drawioMergedLoadings({ 'bus1|bus2': 91.5 }, { 'bus1|bus2': 118 })['bus1|bus2'] === 118;
   })());
 
 // The paint map: buses cover their bar and label, branches resolve through a transformer group, and
 // a contingency flag outranks a base-case one on the same branch.
 const cfgPaint = api.drawioNetConfig(null);
 const flagPaint = api.drawioFlagPaint(scene.nodes, scene.edges, cfgPaint, { bus5: true },
-  { 'bus1|bus2': 91.5 }, { 'bus1|bus2': 118 });
+  api.drawioMergedLoadings({ 'bus1|bus2': 91.5 }, { 'bus1|bus2': 118 }));
 check('a flagged bus paints its bar and its label; a flagged branch paints its edges',
   flagPaint.bus5 === 'red' && flagPaint.nm5 === 'red'
-  && Object.keys(flagPaint).some((id) => id.charAt(0) === 'e' && flagPaint[id] === 'blue'),
+  && Object.keys(flagPaint).some((id) => id.charAt(0) === 'e' && flagPaint[id] === 'red'),
   JSON.stringify(Object.keys(flagPaint).slice(0, 6)));
-check('a contingency flag outranks the base-case flag on the same branch',
-  Object.keys(flagPaint).filter((id) => id.charAt(0) === 'e').every((id) => flagPaint[id] === 'blue')
-  && !Object.keys(flagPaint).some((id) => flagPaint[id] === 'green'));
+check('the worst of the three sources decides the severity, so 118 paints overlimit',
+  Object.keys(flagPaint).filter((id) => id.charAt(0) === 'e').every((id) => flagPaint[id] === 'red')
+  && !Object.keys(flagPaint).some((id) => flagPaint[id] === 'yellow'));
 check('with no flags data the map is empty, and the renderer paints as it always did',
   Object.keys(api.drawioFlagPaint(scene.nodes, scene.edges, cfgPaint, null, null, null)).length === 0);
 check('the search colour goes over the flags, because a search is the deliberate act',
@@ -2792,6 +2929,7 @@ const hostCaDefaults = (path) => {
 };
 const libDefaults = hostCaDefaults(LIB_HOST);
 const clientKeys = api.CA_SOLVER_FIELDS.map((f) => f.key);
+// 0.9.14 adds the engine (`caMethod`) beside the two case-input pairs: six case-input keys.
 check('the CA config has the five case-input keys plus the thirteen solver knobs',
   libDefaults !== null && Object.keys(libDefaults).length === 18
   && clientKeys.length === 13 && Object.keys(clientKeys.reduce((a, k) => (a[k] = 1, a), {})).length === 13,
@@ -2899,14 +3037,15 @@ const hostOptAdjDefaults = (path) => {
   return out;
 };
 const optAdjLibDefaults = hostOptAdjDefaults(LIB_HOST);
-check('the six OptAdj file keys are the Host\'s',
-  optAdjLibDefaults !== null && Object.keys(optAdjLibDefaults).length === 6
+check('the OptAdj file keys are the Host\'s (eight since the monitor pair)',
+  optAdjLibDefaults !== null && Object.keys(optAdjLibDefaults).length === 8
   && !Object.prototype.hasOwnProperty.call(optAdjLibDefaults, 'optAdjType'),
   optAdjLibDefaults === null ? 'no DEFAULT_OPTADJ_CONFIG' : Object.keys(optAdjLibDefaults).join(', '));
 check('the Java OptAdj defaults and mode tokens are the Host\'s',
   optAdjJava.indexOf('GEN_ADJ_BASE_CASE = "genAdjBaseCase"') >= 0
   && optAdjJava.indexOf('GEN_ADJ_CA_N1 = "genAdjCA_N-1"') >= 0
-  && optAdjJava.indexOf('List.of(GEN_ADJ_BASE_CASE, GEN_ADJ_CA_N1)') >= 0
+  && optAdjJava.indexOf('GEN_ADJ_BOTH = "genAdjBoth"') >= 0
+  && optAdjJava.indexOf('List.of(GEN_ADJ_BASE_CASE, GEN_ADJ_CA_N1, GEN_ADJ_BOTH)') >= 0
   && optAdjJava.indexOf('DEFAULT_SCAN_BASE_CASE = 50.0') >= 0
   && optAdjJava.indexOf('DEFAULT_SCAN_CA_N1 = 90.0') >= 0
   && optAdjJava.indexOf('DEFAULT_OPT_ADJ_THRESHOLD = 100.0') >= 0
@@ -2919,10 +3058,10 @@ check('the Java OptAdj defaults and mode tokens are the Host\'s',
   && String(optAdjLibDefaults.threads) === '0'
   && [LIB_HOST].every((p) => {
     const s = rd(p);
-    return s.indexOf("const OPTADJ_TYPES = ['genAdjBaseCase', 'genAdjCA_N-1']") >= 0
+    return s.indexOf("const OPTADJ_TYPES = ['genAdjBaseCase', 'genAdjCA_N-1', 'genAdjBoth']") >= 0
       && s.indexOf("const OPTADJ_DEFAULT_TYPE = 'genAdjBaseCase'") >= 0
       && s.indexOf('function resolveOptAdjType(') >= 0
-      && s.indexOf("const OPTADJ_SCAN_DEFAULTS = { genAdjBaseCase: 50, 'genAdjCA_N-1': 90 }") >= 0;
+      && s.indexOf("const OPTADJ_SCAN_DEFAULTS = { genAdjBaseCase: 50, 'genAdjCA_N-1': 90, genAdjBoth: 90 }") >= 0;
   }));
 // The sparse/dense knob is one field per half plus the Java record, and the runner must actually
 // hand it to both optimizers; a half that dropped the key, or a runner that kept the old literal
@@ -2952,11 +3091,82 @@ check('the tool, its RPC and its card are all registered',
 // shape a bare suffix match misses: the runner writes `_DF_optadj_N1_gen.csv`, the explorer looks
 // for `_DF_optadj_gen.csv`, and the card renders nothing.
 const OPTADJ_RUNNER_JAVA = join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java');
-check('the Java OptAdj runner names its two CSVs from the run mode',
-  rd(OPTADJ_RUNNER_JAVA).indexOf('String suffix = caN1 ? "_DF_optadj_N1" : "_DF_optadj"') >= 0
+// 0.9.10: the file names the family per row, right after the outage it belongs to, so a combined
+// run's table does not leave the reader to infer it from an empty cell.
+check('the OptAdj branch table carries loadingType right after the outage column',
+  (function () {
+    const header = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'));
+    const expected = '"branchId", "outageBranchId", "loadingType", "limitMW", "baseFlowMW",';
+    const valueRow = header.indexOf('basecase ? LOADING_TYPE_BASECASE : LOADING_TYPE_N1') >= 0;
+    return header.indexOf(expected) >= 0 && valueRow
+      && header.indexOf('LOADING_TYPE_BASECASE = "Basecase"') >= 0
+      && header.indexOf('LOADING_TYPE_N1 = "N-1"') >= 0
+      // the loader reads by header NAME, so an added column cannot shift the pair keys
+      && api.drawioOptAdjLoads('branchId,outageBranchId,loadingType,loadingAfterPct',
+        ['Bus1->Bus2(1),,Basecase,77.5'])['bus1|bus2'] === 77.5;
+  })());
+
+// 0.9.11: the OptAdj config carries the CA table's monitor pair, and the run honors it — the scan
+// and the LP watch only the branches the file lists. Java resolves it against the wspace root,
+// because the config stores a `data/…` path.
+check('the OptAdj config carries the monitor pair and limits the scan to it',
+  (function () {
+    const cfg = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'config', 'OptAdjRunConfig.java'));
+    const run = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'));
+    const bridge = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'));
+    return cfg.indexOf('String monitorMode, String monitoredBranchFile') >= 0
+      && cfg.indexOf('public boolean monitorIsCustom()') >= 0
+      && cfg.indexOf('public String monitoredBranchInput()') >= 0
+      && run.indexOf('contingencyScan(contList, monitoredIds, scanThreshold)') >= 0
+      && run.indexOf('limitToMonitored(ssaHelper.baseCaseScan(scanThreshold)') >= 0
+      && run.indexOf('if (cfg.monitorIsCustom())') >= 0
+      && bridge.indexOf('resolveWspacePath(config.monitoredBranchInput()') >= 0
+      // the Host validates the pair exactly like the contingency pair
+      && rd(LIB_HOST).indexOf("monitorMode: 'all'") >= 0
+      && rd(LIB_HOST).indexOf("monitorMode is 'custom' but no monitoredBranchFile is set") >= 0;
+  })());
+
+// 0.9.14: the two engines are real. `dclf` is the per-outage re-solve; `lodf` is the same
+// sensitivity scan the OptAdj run uses, so the two tools report the same post-outage loading. The
+// dialog picks the engine, and `solutionMethod` went back to being a Dclf-only solver knob.
+// 0.9.15 rolled the CA Method engine selection back out: one engine again, no config key, no dialog
+// control. The pins below fail if any half of the removed feature reappears on its own.
+// 0.9.16: the CA reply says which net it screened. Without it a CA number cannot be compared with
+// an OptAdj "before" column, which is always measured on a fresh copy of the pristine base.
+check('the CA reply and card name the net that was screened',
+  (function () {
+    const bridge = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'));
+    const host = rd(LIB_HOST);
+    return bridge.indexOf('private String activeNetLabel()') >= 0
+      && bridge.indexOf('return repo.getAclfNetCopy() != null ? "copy" : "base";') >= 0
+      && bridge.indexOf('o.addProperty("net", activeNetLabel());') >= 0
+      && host.indexOf('value.net = parsed.net') >= 0
+      && host.indexOf("screened: working copy") >= 0
+      && host.indexOf("screened: base case") >= 0;
+  })());
+
+check('the CA Method engine selection stays rolled back',
+  (function () {
+    const caRun = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'ContingencyRunner.java'));
+    const cfg = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'config', 'CaRunConfig.java'));
+    const host = rd(LIB_HOST);
+    const client = rd(LIB_CLIENT);
+    return cfg.indexOf('caMethod') < 0
+      && cfg.indexOf('CA_METHOD') < 0
+      && caRun.indexOf('lodfMethod') < 0
+      && caRun.indexOf('contingencyScan') < 0
+      && caRun.indexOf('AclfNetSsaHelper') < 0
+      && host.indexOf('caMethod') < 0
+      && client.indexOf('caMethod') < 0;
+  })());
+
+check('the Java OptAdj runner names its two CSVs with one pair for every mode',
+  rd(OPTADJ_RUNNER_JAVA).indexOf('String suffix = "_DF_optadj";') >= 0
   && rd(OPTADJ_RUNNER_JAVA).indexOf('String genCsv = stem + suffix + "_gen.csv"') >= 0
-  && rd(OPTADJ_RUNNER_JAVA).indexOf('String branchCsv = stem + suffix + "_branch.csv"') >= 0,
-  rd(OPTADJ_RUNNER_JAVA).indexOf('"_DF_optadj_N1"') >= 0 ? 'N1 infix on the mode' : 'no mode-dependent suffix');
+  && rd(OPTADJ_RUNNER_JAVA).indexOf('String branchCsv = stem + suffix + "_branch.csv"') >= 0
+  && rd(OPTADJ_RUNNER_JAVA).indexOf('_DF_optadj_N1') < 0
+  && rd(OPTADJ_RUNNER_JAVA).indexOf('_DF_optadj_both') < 0,
+  rd(OPTADJ_RUNNER_JAVA).indexOf('"_DF_optadj_N1"') >= 0 ? 'still mode-dependent' : 'one pair');
 // The Host mirrors that rule for the two paths that have no bridge reply to read; running the
 // extracted helper is what proves the mirror produces the runner's names (both modes) rather than
 // only containing the right-looking text.
@@ -3028,10 +3238,53 @@ const optAdjScopeFn = (path) => {
   try {
     return new Function('OPTADJ_TYPES', 'OPTADJ_LEGACY_TYPES', 'DEFAULT_OPTADJ_CONFIG',
       'OPTADJ_SCAN_DEFAULTS', 'OPTADJ_CONFIG_KEYS', 'OPTADJ_DEFAULT_TYPE', src)(
-      types, legacy, defaults, { genAdjBaseCase: 50, 'genAdjCA_N-1': 90 },
+      types, legacy, defaults, { genAdjBaseCase: 50, 'genAdjCA_N-1': 90, genAdjBoth: 90 },
       Object.keys(defaults), 'genAdjBaseCase');
   } catch (e) { return null; }
 };
+// 0.9.11: a new case's opt_adj_run.json opens with the CA config's monitor pair, so a case that
+// already screens a named branch set redispatches against that same set. Only an ABSENT key is
+// seeded — an explicit `monitorMode: 'all'` is an opt-out and must survive.
+const seedMonitorRunner = (() => {
+  const src = rd(LIB_HOST);
+  const at = src.indexOf('async function seedMonitorFromCa(');
+  if (at < 0) return null;
+  let depth = 0; let end = -1;
+  for (let i = src.indexOf('{', at); i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
+  }
+  if (end < 0) return null;
+  const fnText = src.slice(at, end);
+  try {
+    // `caConfigPath` lives outside the extracted body, so the harness supplies its own.
+    return (ctx, config) => new Function('ctx', 'config', 'return (async () => {' + fnText +
+      '\nconst caConfigPath = (root, parent) => "/r/wspace/" + parent + "/config/ca_run.json";' +
+      '\nreturn await seedMonitorFromCa(ctx, "/r", "data/c", config);})()')(ctx, config);
+  } catch (e) { return null; }
+})();
+const caText = (mode, file) => JSON.stringify({ monitorMode: mode, monitoredBranchFile: file });
+const fakeCtx = (text) => ({
+  get: (name) => (name !== 'fs' ? undefined : {
+    resolve: async (p) => p,
+    readText: async () => { if (text === null) throw new Error('missing'); return text; },
+  }),
+});
+check('a new OptAdj config opens with the monitor pair copied from ca_run.json',
+  seedMonitorRunner !== null && seedMonitorRunner !== undefined
+    && (await seedMonitorRunner(fakeCtx(caText('custom', 'data/psse/mon.json')), {}))
+      .monitorMode === 'custom'
+    && (await seedMonitorRunner(fakeCtx(caText('custom', 'data/psse/mon.json')), {}))
+      .monitoredBranchFile === 'data/psse/mon.json'
+    // an explicit opt-out survives, and an explicit custom file wins over the CA one
+    && (await seedMonitorRunner(fakeCtx(caText('custom', 'data/psse/mon.json')),
+      { monitorMode: 'all', monitoredBranchFile: null })).monitorMode === 'all'
+    && (await seedMonitorRunner(fakeCtx(caText('custom', 'data/psse/mon.json')),
+      { monitorMode: 'custom', monitoredBranchFile: 'data/other.json' })).monitoredBranchFile === 'data/other.json'
+    // no CA file, or a CA that watches everything: nothing to seed
+    && (await seedMonitorRunner(fakeCtx(null), {})).monitorMode === undefined
+    && (await seedMonitorRunner(fakeCtx(caText('all', null)), {})).monitorMode === undefined);
+
 const optAdjScopes = [LIB_HOST].map(optAdjScopeFn);
 const optAdjHostFns = optAdjScopes.map((scope) => (scope === null ? null : scope.optAdjResultNames));
 const optAdjNamesOf = (fn, type) => {
@@ -3041,11 +3294,9 @@ const optAdjPair = (fn, type) => {
   const names = optAdjNamesOf(fn, type);
   return names === null ? null : names.genFile + '|' + names.branchFile;
 };
-check('the Host mirrors the runner\'s names for both modes, retired spelling included',
-  optAdjHostFns.every((fn) => optAdjPair(fn, 'genAdjBaseCase') === 'ieee39_DF_optadj_gen.csv|ieee39_DF_optadj_branch.csv'
-    && optAdjPair(fn, 'genAdjCA_N-1') === 'ieee39_DF_optadj_N1_gen.csv|ieee39_DF_optadj_N1_branch.csv'
-    && optAdjPair(fn, 'genAdjCaN_1') === 'ieee39_DF_optadj_N1_gen.csv|ieee39_DF_optadj_N1_branch.csv'
-    && optAdjPair(fn, 'genAdjN2') === 'ieee39_DF_optadj_gen.csv|ieee39_DF_optadj_branch.csv'),
+check('the Host mirrors the runner\'s single pair for every mode, retired spelling included',
+  optAdjHostFns.every((fn) => ['genAdjBaseCase', 'genAdjCA_N-1', 'genAdjBoth', 'genAdjCaN_1', 'genAdjN2']
+    .every((type) => optAdjPair(fn, type) === 'ieee39_DF_optadj_gen.csv|ieee39_DF_optadj_branch.csv')),
   optAdjHostFns.map((fn) => optAdjPair(fn, 'genAdjCA_N-1')).join(' / '));
 // The alias lives in the Host, never in the bridge: the Java record rejects the retired token (its
 // own test pins that), so every half's resolveOptAdjType maps it before the mode reaches the
@@ -3080,12 +3331,13 @@ check('the Java mode is a call argument, not a record field',
 const optAdjPayloadOf = (scope, config, type) => {
   try { return scope === null ? null : scope.optAdjConfigPayload(config, type); } catch (e) { return null; }
 };
-check('the host sends the six Java file keys and no mode',
+check('the host sends the eight Java file keys and no mode',
   optAdjScopes.every((scope) => {
     const payload = optAdjPayloadOf(scope, { scanLoadingThreshold: null, contingencyFile: null }, 'genAdjCA_N-1');
     if (payload === null) return false;
     const keys = Object.keys(payload).sort().join(',');
-    return keys === 'contingencyFile,contingencyMode,optAdjLoadingThreshold,scanLoadingThreshold,sparseSenMatrix,threads'
+    return keys === 'contingencyFile,contingencyMode,monitorMode,monitoredBranchFile,'
+        + 'optAdjLoadingThreshold,scanLoadingThreshold,sparseSenMatrix,threads'
       && payload.optAdjType === undefined
       && payload.scanLoadingThreshold === 90
       && optAdjPayloadOf(scope, { scanLoadingThreshold: null }, 'genAdjCaN_1').scanLoadingThreshold === 90
@@ -3121,15 +3373,13 @@ const kindMatches = (kind, file) => {
   if (kindSuffixes === null) return false;
   try { return kindSuffixes(kind).some((s) => file.indexOf(s) !== -1); } catch (e) { return false; }
 };
-check('the client\'s kind lookup accepts the N-1 pair and tells the two kinds apart',
+check('the client\'s kind lookup accepts the single OptAdj pair and tells the kinds apart',
   kindMatches('optadj_gen', 'ieee39_DF_optadj_gen.csv')
-  && kindMatches('optadj_gen', 'ieee39_DF_optadj_N1_gen.csv')
   && kindMatches('optadj_branch', 'ieee39_DF_optadj_branch.csv')
-  && kindMatches('optadj_branch', 'ieee39_DF_optadj_N1_branch.csv')
-  && !kindMatches('optadj_gen', 'ieee39_DF_optadj_N1_branch.csv')
-  && !kindMatches('optadj_branch', 'ieee39_DF_optadj_N1_gen.csv')
+  && !kindMatches('optadj_gen', 'ieee39_DF_optadj_branch.csv')
+  && !kindMatches('optadj_branch', 'ieee39_DF_optadj_gen.csv')
   && kindMatches('bus', 'ieee39_DF_bus.csv')
-  && !kindMatches('bus', 'ieee39_DF_optadj_N1_gen.csv')
+  && !kindMatches('bus', 'ieee39_DF_optadj_gen.csv')
   && rd(LIB_HOST).indexOf('optadjGenCsv: String(value.genFile') >= 0
   && rd(LIB_HOST).indexOf('optadjBranchCsv: String(value.branchFile') >= 0
   && rd(LIB_CLIENT).indexOf("kind: 'optadj_gen'") >= 0
