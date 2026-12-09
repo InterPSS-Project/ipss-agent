@@ -616,7 +616,7 @@ need the file’s original dispatch on the base.
 - [dsh_plugin_user_guide.md](dsh_plugin_user_guide.md) — InterPSS tab, Chat tools, OptAdj overview
 - [batch_chat_user_guide.md](batch_chat_user_guide.md) — batch `/ipss-sim` style runs
 - [IpssCmd.md](../../IpssCmd.md) — CLI `optadj` subcommand
-- [Release-V0.9.0.md](../release_note/Release-V0.9.0.md) — working copy + OptAdj `onCopy` / `applyAndSolve` milestone; OptAdj trail in [Release-V0.7.15.md](../release_note/Release-V0.7.15.md); flags in [interpss-tools.md](../interpss-tools.md) (0.8.30–0.9.0)
+- [Release-V0.9.16.md](../release_note/Release-V0.9.16.md) — `genAdjBoth`, one OptAdj pair, monitors, CA `net`; OptAdj trail in [Release-V0.7.15.md](../release_note/Release-V0.7.15.md); flags in [interpss-tools.md](../interpss-tools.md) (0.8.30–0.9.16)
 - Skills: `$ipss-adj-aclf-loadq` (load-Q), `$ipss-adj-optgenp` (gen redispatch), `$ipss-case-load`,
 `$ipss-case-copy`, `$ipss-case-aclf`, `$ipss-case-ca`, `$ipss-case-script`, `$ipss-case-summary`
 - Load-Q Example A scripts: `wspace/data/ieee/Ieee14Bus_LargeLoadQ/scripts/`
