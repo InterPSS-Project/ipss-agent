@@ -97,12 +97,21 @@ public final class IpssAgentBridge {
             String absoluteConfigPath, String absoluteResultsDir, String stem) {
         try {
             AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
-            Path resultsDir = Paths.get(absoluteResultsDir);
+            // When this call lands on the working copy, its tables belong beside the copy's other
+            // results under `result/copied` with the `_copy` stem (0.9.26) — the same place OptAdj's
+            // copy runs write, so one what-if surface never leaves a base result set behind.
+            boolean onCopy = repo.getAclfNetCopy() != null;
+            Path resultsDir = onCopy
+                    ? Paths.get(absoluteResultsDir).resolve("copied")
+                    : Paths.get(absoluteResultsDir);
+            String outputStem = onCopy ? stem + "_copy" : stem;
             Files.createDirectories(resultsDir);
-            AclfRunner.runOnNet(net, absoluteConfigPath, resultsDir, stem);
+            AclfRunner.runOnNet(net, absoluteConfigPath, resultsDir, outputStem);
             JsonObject o = new JsonObject();
             o.addProperty("ok", true);
             o.addProperty("net", activeNetLabel());
+            o.addProperty("stem", outputStem);
+            o.addProperty("subDir", onCopy ? "copied" : "");
             o.addProperty("converged", net.isLfConverged());
             o.addProperty("networkInfo", IpssNetworkInfo.format(net));
             return GSON.toJson(o);
@@ -350,15 +359,22 @@ public final class IpssAgentBridge {
             String absoluteResultsDir, String stem, CaRunConfig config) {
         try {
             AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
-            Path resultsDir = Paths.get(absoluteResultsDir);
+            // A run that screens the working copy keeps its CSV out of the base result set: same
+            // `result/copied` + `_copy` rule the ACLF and OptAdj copy runs follow (0.9.26).
+            boolean onCopy = repo.getAclfNetCopy() != null;
+            Path resultsDir = onCopy
+                    ? Paths.get(absoluteResultsDir).resolve("copied")
+                    : Paths.get(absoluteResultsDir);
+            String outputStem = onCopy ? stem + "_copy" : stem;
             Files.createDirectories(resultsDir);
-            ContingencyRunner.ContAnalysisSummary summary = ContingencyRunner.runOnNet(net, resultsDir, stem,
+            ContingencyRunner.ContAnalysisSummary summary = ContingencyRunner.runOnNet(net, resultsDir, outputStem,
                     optionalPath(absoluteContPath), optionalPath(absoluteMonitorPath), config);
             JsonObject o = new JsonObject();
             o.addProperty("ok", true);
             o.addProperty("format", format);
             o.addProperty("input", absoluteCasePath);
-            o.addProperty("contingencyFile", stem + "_DF_contingency.csv");
+            o.addProperty("subDir", onCopy ? "copied" : "");
+            o.addProperty("contingencyFile", outputStem + "_DF_contingency.csv");
             o.addProperty("net", activeNetLabel());
             o.addProperty("caSummary", summary.toString());
             return GSON.toJson(o);

@@ -3607,7 +3607,6 @@ module.exports = {
                   (result.net === 'copy' ? ' · working copy'
                     : result.net === 'base' ? ' · basecase' : '')),
             React.createElement('div', { style: { marginTop: '8px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, 'Results written to: ' + result.resultDir),
-            React.createElement('div', { style: { marginTop: '4px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, 'Files: ' + (result.files ? result.files.join(', ') : '')),
             React.createElement('div', { style: { marginTop: '12px' } },
               React.createElement('div', { style: { fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)', marginBottom: '6px' } }, 'Explore result files:'),
               React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
@@ -4143,6 +4142,9 @@ module.exports = {
       const [loading, setLoading] = React.useState(false)
       const [error, setError] = React.useState(null)
       const [resultDir, setResultDir] = React.useState(null)
+      // Convergence of the result set the drawing is annotated from (0.9.27): `checkResult` parses it
+      // out of the network-info text, so the toolbar can state it beside the flag counts.
+      const [converged, setConverged] = React.useState(null)
       // Which result set the drawing annotates: the case's own `result/` (base case) or the
       // working copy's `result/copied/<stem>_copy_*` tables. Independent of what is open.
       const [resultSource, setResultSource] = React.useState('base')
@@ -4310,6 +4312,7 @@ module.exports = {
         setOptAdjTypes(null)
         setTip(null)
         setCopyDirAvailable(false)
+        setConverged(null)
         if (typeof caseInput !== 'string' || caseInput === '') return undefined
         callRemote('checkResult', { input: caseInput, sessionId, onCopy: resultSource === 'copy' }).then(
           (res) => {
@@ -4319,6 +4322,7 @@ module.exports = {
             if (res.copyResultExists !== true && resultSource === 'copy') setResultSource('base')
             if (res.exists !== true) return
             setResultDir(typeof res.resultDir === 'string' ? res.resultDir : null)
+            setConverged(res.converged === true)
             const files = res.files || []
             const branch = files.find((f) => String(f).indexOf('_DF_branch.csv') !== -1)
             setBranchFile(branch === undefined ? null : branch)
@@ -5318,6 +5322,18 @@ module.exports = {
             : null,
           // The flag counts, tinted by the config's own colours and clickable to open the gear --
           // so what the thresholds are doing is visible without opening the dialog.
+          path !== '' && scene !== null && converged !== null
+            ? React.createElement('span', {
+              title: 'Load-flow convergence of the result set this drawing is annotated from',
+              style: {
+                fontSize: '11px',
+                color: converged
+                  ? 'var(--dsw-alias-state-success-primary)'
+                  : 'var(--dsw-alias-state-error-primary)',
+                whiteSpace: 'nowrap',
+              },
+            }, 'Convergence: ' + (converged ? 'true' : 'false'))
+            : null,
           path !== '' && scene !== null && flagCounts !== null
             ? React.createElement('span', {
               onClick: openConfig,

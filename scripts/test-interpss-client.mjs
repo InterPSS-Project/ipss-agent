@@ -3137,6 +3137,41 @@ check('the OptAdj config carries the monitor pair and limits the scan to it',
 // for — 'working copy' or 'basecase' — because a copy can carry a redispatch the base does not.
 // 0.9.24: finishing is not converging. `ok: true` used to render a green ✓ above the network info's
 // own "Loadflow converged: false"; both surfaces now state the verdict.
+// 0.9.25: the ACLF panel shows where the results went, not every file in the set — the row wrapped to
+// five lines of the same stem and pushed "Explore result files" off the card.
+// 0.9.26: a run that lands on the working copy writes under `result/copied` with the `_copy` stem, so
+// the what-if surface never overwrites the base result set — the card has to say so too.
+// 0.9.27: the Diagram toolbar states the load-flow convergence of the result set it annotates,
+// beside the flag counts, so a drawing built from a divergent solve is not mistaken for a good one.
+check('the Diagram toolbar states convergence beside the flags',
+  (function () {
+    const client = rd(LIB_CLIENT);
+    return client.indexOf('const [converged, setConverged] = React.useState(null)') >= 0
+      && client.indexOf('setConverged(res.converged === true)') >= 0
+      && client.indexOf("'Convergence: ' + (converged ? 'true' : 'false')") >= 0
+      // the flag counts keep their own span, and neither hides the other
+      && client.indexOf("}, flagCounts)") >= 0;
+  })());
+
+check('copy runs write under result/copied and the cards follow',
+  (function () {
+    const bridge = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'));
+    const host = rd(LIB_HOST);
+    return bridge.indexOf('boolean onCopy = repo.getAclfNetCopy() != null;') >= 0
+      && bridge.indexOf('o.addProperty("subDir", onCopy ? "copied" : "");') >= 0
+      && bridge.indexOf('String outputStem = onCopy ? stem + "_copy" : stem;') >= 0
+      // the ACLF path resolves its own dir/stem, the CA path does the same
+      && bridge.indexOf('? Paths.get(absoluteResultsDir).resolve("copied")') >= 0
+      && host.indexOf("parent + '/result' + (subDir === '' ? '' : '/' + subDir)") >= 0
+      && host.indexOf("outStem + '_DF_bus.csv'") >= 0
+      && host.indexOf("resultDir: parent + '/result' + (typeof parsed.subDir === 'string'") >= 0;
+  })());
+
+check('the ACLF panel drops the Files row',
+  rd(LIB_CLIENT).indexOf("'Files: '") < 0
+  && rd(LIB_CLIENT).indexOf("'Results written to: ' + result.resultDir") >= 0
+  && rd(LIB_CLIENT).indexOf("'Explore result files:'") >= 0);
+
 check('the ACLF verdict follows convergence, on the card and in the tab',
   (function () {
     const client = rd(LIB_CLIENT);

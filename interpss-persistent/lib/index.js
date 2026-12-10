@@ -2359,6 +2359,10 @@ class InterpssService extends TypertRemoteService {
         const raw = await bridge.runAclf(format, absCase, absCfg, absResults, stem)
         const parsed = JSON.parse(raw)
         if (parsed && parsed.ok) {
+          // The bridge names where it wrote (0.9.26): a run that lands on the working copy goes to
+          // `result/copied` with the `_copy` stem, so the card and the explore buttons follow it.
+          const subDir = typeof parsed.subDir === 'string' ? parsed.subDir : ''
+          const outStem = typeof parsed.stem === 'string' && parsed.stem !== '' ? parsed.stem : stem
           return {
             ok: true,
             exitCode: 0,
@@ -2375,13 +2379,13 @@ class InterpssService extends TypertRemoteService {
             networkInfo: parsed.networkInfo || null,
             input: caseInput,
             format: format,
-            resultDir: parent + '/result',
+            resultDir: parent + '/result' + (subDir === '' ? '' : '/' + subDir),
             files: [
-              stem + '_DF_bus.csv',
-              stem + '_DF_branch.csv',
-              stem + '_DF_gen.csv',
-              stem + '_DF_load.csv',
-              stem + '_network_info.txt',
+              outStem + '_DF_bus.csv',
+              outStem + '_DF_branch.csv',
+              outStem + '_DF_gen.csv',
+              outStem + '_DF_load.csv',
+              outStem + '_network_info.txt',
             ],
           }
         }
@@ -2484,9 +2488,12 @@ class InterpssService extends TypertRemoteService {
             caConfig.overloadThreshold)
         const parsed = JSON.parse(raw)
         if (parsed && parsed.ok) {
+          // The bridge writes a copy-screened CSV under `result/copied` (0.9.26); report that dir so
+          // the tab's table and the Report button read the file the run actually wrote.
+          const subDir = typeof parsed.subDir === 'string' ? parsed.subDir : ''
           return {
             ok: true,
-            resultDir: resultDir,
+            resultDir: resultDir + (subDir === '' ? '' : '/' + subDir),
             contingencyFile: parsed.contingencyFile || (stem + '_DF_contingency.csv'),
             caSummary: typeof parsed.caSummary === 'string' ? parsed.caSummary : null,
             // Passed through so the tab's success line can name the net it screened (0.9.17).
@@ -4635,7 +4642,8 @@ function runCaTool(ctx) {
           case: target.input,
           source: source,
           format: target.format,
-          resultDir: parent + '/result',
+          // A copy-screened run writes under `result/copied` with the `_copy` stem (0.9.26).
+          resultDir: parent + '/result' + (typeof parsed.subDir === 'string' && parsed.subDir !== '' ? '/' + parsed.subDir : ''),
           contingencyCsv: typeof parsed.contingencyFile === 'string'
             ? parsed.contingencyFile
             : stem + '_DF_contingency.csv',
