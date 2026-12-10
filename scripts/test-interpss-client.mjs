@@ -3169,6 +3169,26 @@ check('the CA and ACLF replies and cards name the net that was screened',
       && host.indexOf("solved: working copy") >= 0;
   })());
 
+// 0.9.23 rolled the local copy/paste work back out (0.9.20-0.9.22): no paste listener, no Host
+// clipboard read, no paste/import RPCs. The pin fails if any half of it reappears.
+check('the local copy/paste work stays rolled back',
+  (function () {
+    const client = rd(LIB_CLIENT);
+    const host = rd(LIB_HOST);
+    return client.indexOf('webkitGetAsEntry') < 0
+      && client.indexOf('pasteWorkspaceItems') < 0
+      && client.indexOf('importWorkspacePaths') < 0
+      && client.indexOf('pasteSystemClipboard') < 0
+      && client.indexOf("addEventListener('paste'") < 0
+      && host.indexOf('pasteWorkspaceItems') < 0
+      && host.indexOf('importWorkspacePaths') < 0
+      && host.indexOf('pasteSystemClipboard') < 0
+      && host.indexOf("'pbpaste'") < 0
+      // the original in-tree Copy / Paste pair is still the whole story
+      && client.indexOf("menuItem('Paste', clipboard !== null, pasteItem,") >= 0
+      && client.indexOf("callRemote('copyWorkspaceItem'") >= 0;
+  })());
+
 check('the CA Method engine selection stays rolled back',
   (function () {
     const caRun = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'runner', 'ContingencyRunner.java'));

@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.9.19**.
+`interpss-persistent/lib/client.js` (Client). Current version: **0.9.23**.
 
 ## Tool surface
 
@@ -953,8 +953,8 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.9.18 | **The ACLF success line names the net it solved.** The tab's line reads `✓ Load flow converged · working copy` or `✓ Load flow converged · basecase`, matching the CA line's `screened:` suffix; the `runAclf` reply now forwards the bridge's `net` label (`runAclf` → the active net, `runAclfOnCopy` → the copy), and a stored-result row (`Previous results found`) deliberately carries no net because it describes an earlier run. 443 checks |
 | 0.9.19 | **`screened: basecase`, matching the ACLF line.** The CA success line and card said `screened: base case` while the ACLF line said `· basecase`; one word now covers both, so the two lines read `✓ Contingency analysis complete · screened: working copy\|basecase` and `✓ Load flow converged · working copy\|basecase`. 443 checks |
 
-## Troubleshooting
-
+| 0.9.20 – 0.9.22 | **Removed in 0.9.23: pasting host-OS files/folders into the Workspace card.** Tried a browser `paste` listener (`webkitGetAsEntry` walk → `pasteWorkspaceItems`), a `text/uri-list` path route (`importWorkspacePaths`, `fs.cp`), and finally a Host-side clipboard read (`pasteSystemClipboard`: `pbpaste -Prefer NSFilenamesPboardType`, then osascript, then plain text). The OS half worked — `pbpaste` returns the Finder selection as a plist and `fs.cp` copies a folder whole — but the browser-side paste never delivered a usable payload in this GUI, so the feature never actually pasted. All three RPCs, the listener, the status line and the menu changes were reverted in 0.9.23. |
+| 0.9.23 | **Rolled the local copy/paste work back out.** The Workspace card's right-click menu is the 0.8.14 set again — New Folder / Add File / Rename / **Copy** / **Paste** / Delete, with Paste enabled only when something was copied *inside* the tree (`copyWorkspaceItem`). Gone: `pasteWorkspaceItems`, `importWorkspacePaths`, `pasteSystemClipboard`, the `paste` listener, the `webkitGetAsEntry` walker, `snapshotPaste`, the paste status line and the menu's Finder hints. Whatever a local copy needs, it arrives through **Add File** or a terminal `cp` for now. A guard pin fails if any half of the removed surface returns. 444 checks |
 | Symptom | Fix |
 | --- | --- |
 | Tool missing from the registry | Check `$TMPDIR/dsh-interpss-diagnostic.log` for `chat tools registered: interpss_case_load, interpss_case_copy, interpss_network_info, interpss_run_aclf, interpss_case_summary, interpss_run_gvy, interpss_run_ca, interpss_case_optadj` and `tools=true`; a row that applied without the `tools` service logs the `NOT registered` line instead. If the file is **stale** — no line from this boot at all — the row never applied: the usual cause is a packaged `lib/index.js` that does not parse, so run `node --check` on the installed copy (0.7.8 shipped exactly that, a duplicated declaration) |
