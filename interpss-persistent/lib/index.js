@@ -2369,6 +2369,9 @@ class InterpssService extends TypertRemoteService {
             stdout: parsed.stdout || '',
             stderr: parsed.stderr || '',
             converged: !!parsed.converged,
+            // Which net the bridge solved (0.9.18): the tab's success line names it, because a
+            // working copy that carries a redispatch or an edit is not the stored case.
+            net: typeof parsed.net === 'string' ? parsed.net : null,
             networkInfo: parsed.networkInfo || null,
             input: caseInput,
             format: format,
@@ -4504,7 +4507,7 @@ function runCaTool(ctx) {
                 // The screened surface (0.9.16): a working copy may carry a redispatch or an AC
                 // solve, so the same case can read differently from the base case.
                 (value.net === 'copy' ? ' \u00b7 screened: working copy'
-                  : value.net === 'base' ? ' \u00b7 screened: base case' : ''),
+                  : value.net === 'base' ? ' \u00b7 screened: basecase' : ''),
               'Inputs: ' + inputs.join(' \u00b7 '),
               'Results: wspace/' + String(value.resultDir || '') + ' (' + String(value.contingencyCsv || '') + ')',
             ].join('\n'),

@@ -3,5 +3,18 @@
   "contingencyFile": null,
   "monitorMode": "all",
   "monitoredBranchFile": null,
-  "overloadThreshold": 90
+  "overloadThreshold": 90,
+  "dclfInclLoss": true,
+  "solutionMethod": "SparseEqnSolve",
+  "kluEndpointRhsBatchSize": 0,
+  "woodburyMonitorBatchSize": 0,
+  "cacheViolationCombinedShiftFactors": false,
+  "islandingTreatment": "ANCHORED_COMPENSATE_ONE_BUS",
+  "n1IslandingReplayEnabled": false,
+  "multiOutageReplayMode": "EXACT_TOPOLOGY",
+  "highImpedanceReactancePu": 10000,
+  "turnOffIslandBus": true,
+  "autoTurnLine2Xfr": true,
+  "ratingProvider": "default",
+  "threads": 0
 }

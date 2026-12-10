@@ -2835,6 +2835,7 @@ return {
               setResult({
                 ok: true,
                 loaded: true,
+                net: null,
                 networkInfo: null,
                 input: input,
                 resultDir: res.resultDir,
@@ -3558,7 +3559,14 @@ return {
       if (result !== null) {
         if (result.ok) {
           body = React.createElement('div', null,
-            React.createElement('div', { style: { color: 'var(--dsw-alias-state-success-primary)', fontWeight: 600, marginBottom: '8px' } }, result.loaded ? 'Previous results found' : '✓ Load flow converged'),
+            // A live run names the net it solved (0.9.18): a working copy can carry a redispatch or
+            // a script edit, so "converged" alone does not say which operating point converged. The
+            // stored-result row keeps its own label, since it describes a previous run instead.
+            React.createElement('div', { style: { color: 'var(--dsw-alias-state-success-primary)', fontWeight: 600, marginBottom: '8px' } },
+              result.loaded ? 'Previous results found'
+                : '✓ Load flow converged' +
+                  (result.net === 'copy' ? ' · working copy'
+                    : result.net === 'base' ? ' · basecase' : '')),
             React.createElement('div', { style: { marginTop: '8px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, 'Results written to: ' + result.resultDir),
             React.createElement('div', { style: { marginTop: '4px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, 'Files: ' + (result.files ? result.files.join(', ') : '')),
             React.createElement('div', { style: { marginTop: '12px' } },
@@ -4045,7 +4053,7 @@ return {
           React.createElement('div', { style: { color: 'var(--dsw-alias-state-success-primary)', fontWeight: 600, marginBottom: '8px' } },
             '✓ Contingency analysis complete' +
               (caResult.net === 'copy' ? ' · screened: working copy'
-                : caResult.net === 'base' ? ' · screened: base case' : '')),
+                : caResult.net === 'base' ? ' · screened: basecase' : '')),
           caShowRaw ? React.createElement('pre', {
             style: { ...mono, ...panel, maxHeight: '240px' },
           }, '--- stdout ---\n' + (caResult.stdout || '') + '\n\n--- stderr ---\n' + (caResult.stderr || '')) : null,

@@ -184,7 +184,7 @@ Typical order for a study: `$ipss-case-load` → `$ipss-case-script` (optional s
   one exists (`interpss_case_copy` was called and has not been cleared), otherwise the **base case**.
   That matters when the copy has been redispatched or AC-solved — its injections are different, so the
   same branch and outage read as different loadings. The reply's `net` field says which one it was
-  (`copy` / `base`) and the card prints `screened: …`; when comparing with an OptAdj `Before` column
+  (`copy` / `base`) and the card prints `screened: working copy` or `screened: basecase`; when comparing with an OptAdj `Before` column
   (always measured on a fresh copy of the base), reload the case first so CA screens the base too.
 - **DC only.** The screening uses a DC load flow with losses and the configured overload threshold
   (90 % by default); it neither proves nor replaces an AC assessment. A branch that passes DC screening

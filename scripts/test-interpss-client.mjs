@@ -3133,6 +3133,19 @@ check('the OptAdj config carries the monitor pair and limits the scan to it',
 // control. The pins below fail if any half of the removed feature reappears on its own.
 // 0.9.16: the CA reply says which net it screened. Without it a CA number cannot be compared with
 // an OptAdj "before" column, which is always measured on a fresh copy of the pristine base.
+// 0.9.18: the tab's ACLF success line names the net it solved, in the wording the label spec asks
+// for — 'working copy' or 'basecase' — because a copy can carry a redispatch the base does not.
+check('the ACLF success line names the net as working copy or basecase',
+  (function () {
+    const client = rd(LIB_CLIENT);
+    const host = rd(LIB_HOST);
+    return client.indexOf("'\u2713 Load flow converged'") >= 0
+      && client.indexOf("' \u00b7 working copy'") >= 0
+      && client.indexOf("' \u00b7 basecase'") >= 0
+      // the tab's runAclf reply must carry the bridge's label, or the line can never fill in
+      && host.indexOf("net: typeof parsed.net === 'string' ? parsed.net : null") >= 0;
+  })());
+
 check('the CA and ACLF replies and cards name the net that was screened',
   (function () {
     const bridge = rd(join(JAVA_SRC, 'org', 'interpss', 'agent', 'bridge', 'IpssAgentBridge.java'));
@@ -3146,7 +3159,7 @@ check('the CA and ACLF replies and cards name the net that was screened',
       && bridge.indexOf('o.addProperty("net", "base");') >= 0
       && host.indexOf('value.net = parsed.net') >= 0
       && host.indexOf("screened: working copy") >= 0
-      && host.indexOf("screened: base case") >= 0
+      && host.indexOf("screened: basecase") >= 0
       // the tool output schemas declare it — an undeclared property fails validation
       && host.indexOf('net: { type: \'string\' }') >= 0
       && host.indexOf('net: typeof parsed.net === \'string\' ? parsed.net : \'base\'') >= 0
