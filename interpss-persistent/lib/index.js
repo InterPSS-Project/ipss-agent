@@ -3548,9 +3548,13 @@ function runAclfTool(ctx) {
         if (value && value.ok === true) {
           const head = [
             'InterPSS AC load flow \u2014 ' + String(value.case || '') + ' (source: ' + String(value.source || '') + ')' +
+              // The suffix states the verdict, not just the net (0.9.24): a run that finished without
+              // converging must not read as "solved".
               (value.net === 'copy' || (value.net === undefined && value.onCopy === true)
-                ? ' \u00b7 solved: working copy'
-                : value.net === 'base' ? ' \u00b7 solved: base case' : ''),
+                ? (value.converged === true ? ' \u00b7 solved: working copy' : ' \u00b7 not converged: working copy')
+                : value.net === 'base'
+                  ? (value.converged === true ? ' \u00b7 solved: base case' : ' \u00b7 not converged: base case')
+                  : ''),
             'Converged: ' + (value.converged === true ? 'true' : 'false'),
             'Results: wspace/' + String(value.resultDir || ''),
           ].join('\n')

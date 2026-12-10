@@ -3591,9 +3591,19 @@ module.exports = {
             // A live run names the net it solved (0.9.18): a working copy can carry a redispatch or
             // a script edit, so "converged" alone does not say which operating point converged. The
             // stored-result row keeps its own label, since it describes a previous run instead.
-            React.createElement('div', { style: { color: 'var(--dsw-alias-state-success-primary)', fontWeight: 600, marginBottom: '8px' } },
-              result.loaded ? 'Previous results found'
-                : '✓ Load flow converged' +
+            // The verdict follows `converged` (0.9.24): `ok: true` only means the run finished, and a
+            // divergent load flow used to be reported with a green ✓ above its own "converged: false".
+            React.createElement('div', {
+              style: {
+                color: result.loaded || result.converged === true
+                  ? 'var(--dsw-alias-state-success-primary)'
+                  : 'var(--dsw-alias-state-error-primary)',
+                fontWeight: 600, marginBottom: '8px',
+              },
+            },
+              result.loaded
+                ? 'Previous results found'
+                : (result.converged === true ? '✓ Load flow converged' : '✗ Load flow did not converge') +
                   (result.net === 'copy' ? ' · working copy'
                     : result.net === 'base' ? ' · basecase' : '')),
             React.createElement('div', { style: { marginTop: '8px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, 'Results written to: ' + result.resultDir),

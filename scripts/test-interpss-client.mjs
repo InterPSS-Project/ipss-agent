@@ -3135,6 +3135,21 @@ check('the OptAdj config carries the monitor pair and limits the scan to it',
 // an OptAdj "before" column, which is always measured on a fresh copy of the pristine base.
 // 0.9.18: the tab's ACLF success line names the net it solved, in the wording the label spec asks
 // for — 'working copy' or 'basecase' — because a copy can carry a redispatch the base does not.
+// 0.9.24: finishing is not converging. `ok: true` used to render a green ✓ above the network info's
+// own "Loadflow converged: false"; both surfaces now state the verdict.
+check('the ACLF verdict follows convergence, on the card and in the tab',
+  (function () {
+    const client = rd(LIB_CLIENT);
+    const host = rd(LIB_HOST);
+    return client.indexOf("result.converged === true ? '\u2713 Load flow converged' : '\u2717 Load flow did not converge'") >= 0
+      && client.indexOf('result.loaded || result.converged === true') >= 0
+      // word-level assertions: the source carries the escape sequences, not the decoded bullets
+      && host.indexOf('not converged: working copy') >= 0
+      && host.indexOf('not converged: base case') >= 0
+      && host.indexOf('solved: working copy') >= 0
+      && host.indexOf('solved: base case') >= 0;
+  })());
+
 check('the ACLF success line names the net as working copy or basecase',
   (function () {
     const client = rd(LIB_CLIENT);
