@@ -200,7 +200,7 @@ for the old case is dropped, and reloads everything for the new path. A case wit
 | OptAdj results | `result/copied/<stem>_copy_DF_optadj_branch.csv` via paged `readCsv` (when present, **0.7.7**) | `OptAdj Basecase Loading(%): ` / `OptAdj N-1 Loading(%): ` tooltip line, named from the row's `loadingType` (**0.9.10**; plain `OptAdj Loading(%): ` for a file without that column) — **CopiedCase only since 0.9.5** |
 | OptAdj results (legacy) | `result/<stem>_DF_optadj_N1_branch.csv` / `_both_branch.csv` from pre-0.9.4 runs — no longer produced, no longer listed | — | — `loadingAfterPct`, worst outage per bus pair |
 | Live bus detail | `busConnections` on hover (cached with neighbours) | Full bus tooltip — same wording as the InterPSS connection diagram |
-| Flag config | `config/net_diagram.json` via `getNetDiagramOptions` / gear → `saveNetDiagramOptions` | Bus voltage band/colour, base-case and contingency flow %/colours, birdseye on/off |
+| Flag config | `config/net_diagram.json` via `getNetDiagramOptions` / gear → `saveNetDiagramOptions` | Bus voltage band/colour; branch **heavy** / **overlimit** flow %/colours (**0.9.7+**); birdseye on/off |
 
 Without ACLF CSVs the drawing still opens; tooltips say `no result data — run ACLF`, and no red /
 flow colours appear. Without a CA table, contingency lines and contingency filters stay off. Without
@@ -226,7 +226,7 @@ selectedCaseInput ──► listDrawioFiles(case)
         │         ├─► readCsv(branch) ──► pair index + Loading% map
         │         ├─► readCsv(bus)    ──► busAlerts (|V| band) + busMeta (on dialog open)
         │         ├─► readCsv(contingency) ──► contingency LoadingPercent map
-        │         └─► readCsv(optadj) / readCsv(optadj N-1) ──► loadingAfterPct map per mode
+        │         └─► readCsv(optadj) ──► loadingAfterPct map by loadingType (CopiedCase only)
         │
         └─► readDrawio(path) ──► diagramXmlFrom ──► parseDrawioScene
                                       │

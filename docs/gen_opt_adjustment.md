@@ -10,14 +10,14 @@ This note follows the sparse SSA-result path used by the IEEE-39 samples in
 `OptAdjRunConfig` (`org.interpss.agent.runner.config`).
 
 
-|                               | **Basecase OptAdj**                            | **N-1 contingency OptAdj**                                 |
-| ----------------------------- | ---------------------------------------------- | ---------------------------------------------------------- |
-| When                          | Pre-contingency branch loading is above rating | Post-contingency (branch outage) loading is above rating   |
-| `OptAdjRunConfig` type        | `GEN_ADJ_BASE_CASE` (`"genAdjBaseCase"`)       | `GEN_ADJ_CA_N1` (`"genAdjCA_N-1"`)                          |
-| SSA scan                      | `AclfNetSsaHelper.baseCaseScan(thresholdPct)`  | `AclfNetSsaHelper.contingencyScan(contList, thresholdPct)` |
-| Optimizer                     | `AclfNetLoadFlowOptimizer(sparse)`             | `AclfNetContigencyOptimizer(sparse)`                       |
-| IEEE39 sample                 | `IEEE39_OptBasecase_SsaResult_Sparse_Sample`   | `IEEE39_OptN1Scan_SsaResult_Sparse_Sample`                 |
-| Typical scan / opt thresholds | 50% scan → 100% opt                            | 90% scan → 100% opt                                        |
+|                               | **Basecase**                                   | **N-1 contingency**                                        | **Combined (`genAdjBoth`, 0.9.1+)**                         |
+| ----------------------------- | ---------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------ |
+| When                          | Pre-contingency branch loading above rating    | Post-contingency (branch outage) loading above rating      | Both families in one LP                                      |
+| Mode token                    | `GEN_ADJ_BASE_CASE` (`"genAdjBaseCase"`)       | `GEN_ADJ_CA_N1` (`"genAdjCA_N-1"`)                          | `GEN_ADJ_BOTH` (`"genAdjBoth"`) — Chat skill default         |
+| SSA scan                      | `baseCaseScan(thresholdPct)`                   | `contingencyScan(contList, thresholdPct)`                  | Both scans at the **same** threshold, merged                 |
+| Optimizer                     | `AclfNetLoadFlowOptimizer(sparse)`             | `AclfNetContigencyOptimizer(sparse)`                       | `AclfNetContigencyOptimizer` on the merged container         |
+| IEEE39 sample                 | `IEEE39_OptBasecase_SsaResult_Sparse_Sample`   | `IEEE39_OptN1Scan_SsaResult_Sparse_Sample`                 | `IEEE39_OptBoth_SsaResult_Sparse_Sample`                     |
+| Typical scan / opt thresholds | 50% scan → 100% opt                            | 90% scan → 100% opt                                        | 90% for **both** scans → 100% opt                            |
 
 
 ---
@@ -43,8 +43,8 @@ Optional Groovy mirror of the Java fixture limits:
 
 ## `OptAdjRunConfig`
 
-The mode (`genAdjBaseCase` / `genAdjCA_N-1`) is a **runner / bridge argument**, not a
-`config/opt_adj_run.json` key. The persisted record holds the thresholds and run-control knobs:
+The mode (`genAdjBaseCase` / `genAdjCA_N-1` / `genAdjBoth`) is a **runner / bridge argument**, not a
+`config/opt_adj_run.json` key. The persisted record holds **eight** file keys:
 
 ```java
 public record OptAdjRunConfig(
@@ -52,31 +52,35 @@ public record OptAdjRunConfig(
     Double optAdjLoadingThreshold,
     String contingencyMode,
     String contingencyFile,
+    String monitorMode,
+    String monitoredBranchFile,
     Boolean sparseSenMatrix,
     Integer threads) {
 
     public static final String GEN_ADJ_BASE_CASE = "genAdjBaseCase";
     public static final String GEN_ADJ_CA_N1 = "genAdjCA_N-1";
+    public static final String GEN_ADJ_BOTH = "genAdjBoth";
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `scanLoadingThreshold` | Percent used by the SSA scan (candidate collection); unset follows the caller’s mode (50 % basecase, 90 % N-1) |
+| `scanLoadingThreshold` | Percent used by the SSA scan (candidate collection); unset follows the caller’s mode (50 % basecase, 90 % N-1 **and** combined) |
 | `optAdjLoadingThreshold` | Percent enforced by the LP optimizer |
 | `contingencyMode` / `contingencyFile` | N-1 input: `all` or a `custom` contingency JSON |
+| `monitorMode` / `monitoredBranchFile` | Which branches the scan and LP watch (**0.9.11+**); seeded from `ca_run.json` when unset (**0.9.12+**) |
 | `sparseSenMatrix` | Sensitivity path handed to both optimizer constructors: `true` = sparse (default), `false` = dense |
 | `threads` | SSA worker count (`0` = one per available processor) |
 
-The DSH Host mirrors the six file keys in `DEFAULT_OPTADJ_CONFIG` and passes `optAdjType` separately.
+The DSH Host mirrors the eight file keys in `DEFAULT_OPTADJ_CONFIG` and passes `optAdjType` separately.
 It still *reads* a mode from the `optAdjConfig` object or the file — that is where 0.7.4–0.7.10 files
 name it — and falls back to the CLI's own inference (a contingency path means N-1) when nothing names
 one. The N-1 token was renamed from `genAdjCaN_1` to `genAdjCA_N-1` when `sparseSenMatrix` landed; the
 Host still accepts the older spelling wherever it reads the mode and normalises it, while `parseType`
 rejects it.
 
-Both IEEE-39 samples build the config with the two-arg form (`new OptAdjRunConfig(50.0, 100.0)`) and
-pass the two doubles into scan / optimize.
+IEEE-39 samples use the two-arg form (`new OptAdjRunConfig(50.0, 100.0)` or `(90.0, 100.0)`) and
+pass the doubles into scan / optimize.
 
 ---
 
@@ -131,7 +135,7 @@ pass the two doubles into scan / optimize.
 
 ## Case setup (IEEE39)
 
-Shared by both samples: `IEEE39_Sample_Data.createTestCaseNetwork()`.
+Shared by all three samples: `IEEE39_Sample_Data.createTestCaseNetwork()`.
 
 
 | Setting                  | Value                                 |
@@ -145,7 +149,7 @@ Shared by both samples: `IEEE39_Sample_Data.createTestCaseNetwork()`.
 | Transformer `ratingMva1` | 800 MVA                               |
 
 
-Without these ratings the IEEE-39 basecase / N-1 OptAdj demos do not show meaningful overloads.
+Without these ratings the IEEE-39 basecase / N-1 / combined OptAdj demos do not show meaningful overloads.
 
 ---
 
@@ -289,12 +293,36 @@ From `IEEE39_OptN1Scan_SsaResult_Sparse_Test` (same fixture):
 
 
 
+## Example C — Combined basecase + N-1 (`genAdjBoth`)
+
+**Sample:** `org.interpss.sample.optadj.IEEE39_OptBoth_SsaResult_Sparse_Sample`
+
+**Goal:** Relieve pre- and post-contingency overloads in **one** LP (Chat skill `$ipss-adj-optgenp` default).
+
+### Steps
+
+1. Same network load and DCLF as Example A.
+2. Config: `new OptAdjRunConfig(90.0, 100.0)` — one scan threshold for both families.
+3. `baseCaseScan(90)` and `contingencyScan(contList, 90)` separately, then
+   `new SsaResultContainer(ssaBase, ssaN1)`.
+4. Optimize with `AclfNetContigencyOptimizer(true)` on the merged container.
+5. Recalculate DCLF; re-check base entries with `calBaseCaseLoading(...)` and N-1 pairs with
+   `contingencyScan(contList, caOverLimitInfo)`.
+
+The branch result CSV mixes basecase rows (empty `outageBranchId`, `loadingType=Basecase`) and
+N-1 pairs (`loadingType=N-1`). See [notes.txt](../src/main/java/org/interpss/sample/optadj/notes.txt)
+for sample `GenAdjustResult` lines.
+
+---
+
+
+
 ## Key classes
 
 
 | Class                        | Role                                                                       |
 | ---------------------------- | -------------------------------------------------------------------------- |
-| `OptAdjRunConfig`            | Agent record: mode + scan / OptAdj loading thresholds (%)                  |
+| `OptAdjRunConfig`            | Agent record: scan / OptAdj thresholds, contingency + monitor pairs, sparse / threads (mode is a call argument) |
 | `AclfNetSsaHelper`           | Basecase / contingency loading scan; post-opt re-evaluation helpers        |
 | `SsaResultContainer`         | Holds `baseOverLimitInfo` / `caOverLimitInfo` and scan thresholds          |
 | `SsaBranchOverLimitInfo`     | One monitored branch (base) or outage+monitored pair (CA)                  |
@@ -321,6 +349,7 @@ resolvable as `wspace/data/ieee/ieee39/ieee39.ieee`):
 ```text
 org.interpss.sample.optadj.IEEE39_OptBasecase_SsaResult_Sparse_Sample
 org.interpss.sample.optadj.IEEE39_OptN1Scan_SsaResult_Sparse_Sample
+org.interpss.sample.optadj.IEEE39_OptBoth_SsaResult_Sparse_Sample
 ```
 
 Plugin-side twins (same algorithm, different package / case loader) live under
@@ -350,18 +379,19 @@ named without `SsaResult` in the class name (e.g. `IEEE39_OptBasecase_Sparse_Sam
   `config/opt_adj_run.json` persisted per case beside `ca_run.json`. The mode is a call argument
   (CLI infers N-1 from a contingency path; the Host reads one from its argument, its
   `optAdjConfig` or the file and then infers the same way); the file carries thresholds, contingency input,
-  `sparseSenMatrix` and `threads`. **Every mode writes one pair** —
-  `_DF_optadj_gen.csv` / `_DF_optadj_branch.csv` — since 0.9.4 (0.7.5–0.9.3 used `_N1` and `_both`
-  infixes; see the release notes), so the file name identifies the case's OptAdj result and the last
-  run wins. The mode stays readable in the rows: the `loadingType` column says `Basecase` or
-  `N-1` (and an empty `outageBranchId` is a basecase entry.
-- Since **0.7.7** the Diagram tab’s branch tooltip quotes that branch table: one **OptAdj Loading(%)**
-  line (three lines — basecase, contingency and combined — before 0.9.4, when each mode still had its
-  own file), the worst post-redispatch `loadingAfterPct` for that bus pair.
-  Absent files leave the plain ACLF/CA lines unchanged. (0.7.6 added the client wiring; 0.7.7
-  opened Host `readCsv` to the OptAdj families so the lines can actually load.)
+  `monitorMode` / `monitoredBranchFile` (**0.9.11+**), `sparseSenMatrix` and `threads`. **Every mode
+  writes one pair** — `_DF_optadj_gen.csv` / `_DF_optadj_branch.csv` — since 0.9.4 (0.7.5–0.9.3 used
+  `_N1` and `_both` infixes), so the file name identifies the case's OptAdj result and the last run
+  wins. The mode stays readable in the rows: `loadingType` is `Basecase` or `N-1` (**0.9.10+**), and
+  an empty `outageBranchId` is a basecase entry. Combined mode (`genAdjBoth`) carries both kinds of
+  row in that one pair.
+- Since **0.9.5** the Diagram tab quotes OptAdj loadings on **CopiedCase** only, labelled
+  **`OptAdj Basecase Loading(%)`** / **`OptAdj N-1 Loading(%)`** from `loadingType` (**0.9.10+**;
+  plain `OptAdj Loading(%)` if the column is missing). Absent files leave the plain ACLF/CA lines
+  unchanged.
 - Related but different: voltage control via load Q is documented in
-  [load-q-adjustment.md](load-q-adjustment.md), not here.
+  [load-q-adjustment.md](load-q-adjustment.md), not here. Chat walkthrough:
+  [loadflow-adjustment-user-guide.md](user_guide/loadflow-adjustment-user-guide.md).
 
 ---
 
@@ -384,4 +414,6 @@ named without `SsaResult` in the class name (e.g. `IEEE39_OptBasecase_Sparse_Sam
 - Core implementation: `ipss-core` → `com.interpss.optadj.*`,
   `com.interpss.optadj.algo.lf.BaseAclfNetLoadFlowOptimizer`
 - Voltage / load-Q adjustment: [load-q-adjustment.md](load-q-adjustment.md)
-- Release **0.9.17** — [Release-V0.9.17.md](release_note/Release-V0.9.17.md); OptAdj trail in [Release-V0.7.15.md](release_note/Release-V0.7.15.md)
+- Plugin package **0.9.19** (changelog in [interpss-tools.md](interpss-tools.md)); OptAdj trail in
+  [Release-V0.9.16.md](release_note/Release-V0.9.16.md) / [Release-V0.9.17.md](release_note/Release-V0.9.17.md) /
+  [Release-V0.7.15.md](release_note/Release-V0.7.15.md)

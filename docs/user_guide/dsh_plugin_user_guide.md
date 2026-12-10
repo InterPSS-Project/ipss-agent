@@ -26,7 +26,7 @@ For natural-language runs against the **in-memory** case (Chat tools), see [Inte
   - Built CLI: `target/ipss-agent-cmd-1.0.0-uber.jar` (`./mvnw -q clean package`; see [Setup.md](../../Setup.md))
   - Case files under `wspace/data/**`
   - ACLF options file: `config/aclf_run.json`
-  - Plugin **0.9.17+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-0.9.17.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
+  - Plugin **0.9.19+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-0.9.19.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
 
 ### Activation gate
 
@@ -87,14 +87,14 @@ You can then run the power system simulation workflow or chat following the proc
 
 The tab bar reads **Chat · InterPSS · Diagram · Trajectory**. The **Diagram** tab draws the
 one-line diagram of whichever case the InterPSS tab has selected (from that case’s `diagram/`
-folder). Plugin **0.9.17** is the recommended install (Diagram line through 0.6.37; BPA Dat
+folder). Plugin **0.9.19** is the recommended install (Diagram line through 0.6.37; BPA Dat
 0.7.1+; CA solver knobs 0.7.2+ / `woodburyMonitorBatchSize` 0.8.8+; OptAdj chat tool 0.7.4+ /
 `onCopy` + `applyAndSolve` 0.8.46–0.8.47 / `genAdjBoth` 0.9.1+; OptAdj Diagram loadings on
 **CopiedCase** 0.9.5+; click-to-select 0.7.13+; gen/load symbols 0.7.14+; free-end edge preview
 0.7.15+; settings-family dialogs 0.7.16+; InterPSS Workspace 0.7.18+ / Simu Case follow 0.8.2+;
 ACLF/CA log toggles 0.7.22–0.7.28; CA **Report** 0.8.11+; Workspace context menu 0.8.14–0.8.20;
 bridge log under `wspace/logs/` 0.8.22+ / JVM opts fix 0.8.24; working copy + Diagram
-**CopiedCase** 0.8.30–0.8.42; heavy/overlimit branch flags 0.9.7+; CA/ACLF `net` label 0.9.16–0.9.17).
+**CopiedCase** 0.8.30–0.8.42; heavy/overlimit branch flags 0.9.7+; CA/ACLF `net` label 0.9.16–0.9.19).
 
 On the tab you can:
 
@@ -149,7 +149,7 @@ When you select a case that already has a converged result (`*_network_info.txt`
 On success:
 
 - `✓ Load flow converged` (or the InterPSS AC load flow success line) with
-  `· solved: working copy|base case` (**0.9.17+**; which net the bridge solved)
+  `· working copy|basecase` (**0.9.18+** / wording **0.9.19+**; which net the bridge solved)
 - Result directory and file list
 - **Explore result files** buttons: Bus, Branch, Gen, Load
 - **Show ACLF Log** / **Hide ACLF Log** for stdout/stderr (**0.7.22+**; labels since **0.7.28**; not shown for auto-loaded prior results)
@@ -325,11 +325,11 @@ accepted but are **not applied** and no longer appear in the dialog (**0.8.8+**)
 
 On success:
 
-- `✓ Contingency analysis complete · screened: working copy|base case` (**0.9.17+** renders the
-  suffix reliably; **0.8.13+** dropped the old build stamp / duplicate log button). CA screens the
-  bridge’s active net (the working copy when one exists). OptAdj’s `Before` column is always
-  measured on a fresh copy of the pristine base, so reload before comparing CA % with OptAdj Before
-  if a redispatch already sits on the copy
+- `✓ Contingency analysis complete · screened: working copy|basecase` (**0.9.17+** renders the
+  suffix; **0.9.19** uses `basecase` to match the ACLF line; **0.8.13+** dropped the old build stamp
+  / duplicate log button). CA screens the bridge’s active net (the working copy when one exists).
+  OptAdj’s `Before` column is always measured on a fresh copy of the pristine base, so reload before
+  comparing CA % with OptAdj Before if a redispatch already sits on the copy
 - Contingency result file name (typically `<stem>_DF_contingency.csv`)
 - Explorer row: **Contingency** to open that CSV, and **Report** (**0.8.11+**) for the NERC TPL-001-5 Markdown under `result/` (`NERC_TPL_001_5_Report.md`). A failed report names this card (`NERC TPL-001-5 report failed: …` — **0.8.12+**)
 
@@ -391,7 +391,7 @@ For the full tool contract (inputs, cards, version history), see [interpss-tools
 | Case summary / top-N              | `Summarize the current case` / `Find the lowest voltage buses`               | `$ipss-case-summary` / `interpss_case_summary`                      |
 | What-if scenario script           | `Run ieee14_adjBus14.gvy on IEEE 14-bus, then solve`                         | `$ipss-case-script` / `interpss_run_gvy`                            |
 | DC contingency screening          | `Run a contingency analysis on the current case`                             | `$ipss-case-ca` / `interpss_run_ca`                                 |
-| Relieve overloads by redispatch   | `Relieve the N-1 overloads on the selected case by redispatching generation` | `$ipss-adj-optgenp` / `interpss_case_optadj`                        |
+| Relieve overloads by redispatch   | `Relieve basecase and N-1 overloads by redispatching generation`             | `$ipss-adj-optgenp` / `interpss_case_optadj` (`genAdjBoth` by default in the skill) |
 | One-line diagram for the case     | `Draw the one-line diagram for the current case`                             | `$ipss-case-diagram` (script)                                       |
 
 Slash / skill forms: `$ipss-case-load`, `$ipss-case-info`, `$ipss-case-aclf`, `$ipss-adj-aclf-loadq`, `$ipss-case-summary`, `$ipss-case-script`, `$ipss-case-ca`, `$ipss-adj-optgenp`, `$ipss-case-diagram`. Plain natural language works the same when the agent picks those tools.
@@ -400,40 +400,58 @@ Slash / skill forms: `$ipss-case-load`, `$ipss-case-info`, `$ipss-case-aclf`, `$
 
 Ask for the overloads to be relieved and the agent calls `interpss_case_optadj`: a DC-sensitivity
 scan collects the branches above a scan percentage, a linear program moves the control generators so
-the monitored loadings stay under an enforce percentage, and the same set is re-checked. Two modes,
+the monitored loadings stay under an enforce percentage, and the same set is re-checked. Three modes,
 chosen by `optAdjType`:
 
-- `genAdjBaseCase` (default) — pre-contingency loading, scan default 50 %;
+- `genAdjBaseCase` (tool default) — pre-contingency loading, scan default 50 %;
 - `genAdjCA_N-1` — post-contingency loading for single branch outages, scan default 90 %; pass a
-`contingencyFile` to use a listed contingency set instead of all N-1 outages.
+  `contingencyFile` to use a listed contingency set instead of all N-1 outages;
+- `genAdjBoth` (**0.9.1+**; Chat skill `$ipss-adj-optgenp` default) — one basecase scan + one N-1
+  scan at the **same** threshold (default 90 %), optimized together.
 
-The config's other keys ride along in `optAdjConfig`: `contingencyMode`, `sparseSenMatrix` (`true` =
-sparse sensitivities, the default) and `threads` — six file keys in all, since the mode is not one of
-them (0.7.11): it is the argument above, or an `optAdjType` inside `optAdjConfig` / the case's
-`config/opt_adj_run.json`, and when none names one a `contingencyFile` means N-1 and otherwise the
-basecase — the same inference a CLI run makes. The N-1 token was renamed from `genAdjCaN_1` in 0.7.8 —
-the older spelling is still accepted wherever the mode is read and normalised, so an existing config
-file keeps working.
+**Preferred Chat path (working copy + apply).** Tool defaults for `onCopy` and `applyAndSolve` are
+both `false`. The skill always passes them explicitly after `interpss_case_copy`:
+
+```text
+interpss_case_copy()
+interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true, applyAndSolve: true })
+```
+
+Copy results land under `result/copied/<stem>_copy_DF_optadj_*.csv` (and ACLF tables when
+`applyAndSolve` is on). Every `onCopy: true` call needs its own preceding `interpss_case_copy`.
+
+The config's other keys ride along in `optAdjConfig` / `config/opt_adj_run.json`:
+`scanLoadingThreshold`, `optAdjLoadingThreshold`, `contingencyMode` / `contingencyFile`,
+`monitorMode` / `monitoredBranchFile` (**0.9.11+**; seeded from `ca_run.json` when unset),
+`sparseSenMatrix` (default `true`) and `threads`. The mode is **not** one of those file keys
+(0.7.11): it is the `optAdjType` argument, or an `optAdjType` inside `optAdjConfig` / an older
+file, and when none names one a `contingencyFile` means N-1 and otherwise the basecase — the same
+inference a CLI run makes. The N-1 token was renamed from `genAdjCaN_1` in 0.7.8 — the older
+spelling is still accepted wherever the mode is read and normalised.
 
 The card reports the mode, both thresholds, the before → after overload counts, how many control
 generators moved, and an **Explore results** row with the *Gen adjustments* (`adjP` per generator, in
-MW) and *Branch loading* (before/after `loadingBeforePct` / `loadingAfterPct`) tables. Basecase
-writes `*_DF_optadj_gen.csv` / `*_DF_optadj_branch.csv`; N-1 writes the `_N1_` pair (0.7.5+). The
-method, prerequisites and anchors are in [gen_opt_adjustment.md](../gen_opt_adjustment.md).
+MW) and *Branch loading* (before/after `loadingBeforePct` / `loadingAfterPct`) tables. **Every
+mode** writes the same pair `<stem>_DF_optadj_gen.csv` / `<stem>_DF_optadj_branch.csv`
+(**0.9.4+**; `_N1` / `_both` infixes retired — the last run of a case wins). Combined rows carry
+both empty and named `outageBranchId` values; `loadingType` labels the family (**0.9.10+**). Method,
+prerequisites and anchors: [gen_opt_adjustment.md](../gen_opt_adjustment.md). Full Chat walkthrough:
+[loadflow-adjustment-user-guide.md](loadflow-adjustment-user-guide.md).
 
 Two things to know before you rely on it:
 
 - **The case needs P gen limits and branch ratings.** The run refuses a case whose generators carry
-no `pGenLimit` or whose branches carry no rating MVA 1 (`LimMvaA`) instead of guessing — the IEEE 39
-fixture needs its `scripts/ieee39_limit_setup.gvy` applied first (ask Chat to run it, or use the
-script skill).
-- **The run changes the loaded model's generator dispatch** (like a scenario script). A later ACLF, CA
-or report sees the redispatched case; ask for the case to be reloaded if you want the file's own
-dispatch back.
+  no `pGenLimit` or whose branches carry no rating MVA 1 (`LimMvaA`) instead of guessing — the IEEE 39
+  fixture needs its `scripts/ieee39_limit_setup.gvy` applied first (ask Chat to run it, or use the
+  script skill).
+- **A plain (base) run changes the held model's generator dispatch.** Prefer `onCopy: true` +
+  `applyAndSolve: true` for what-ifs so the stored case stays pristine. Reload (or a fresh load) if
+  you need the file's own dispatch back on the base.
 
-After a run, the **Diagram** tab’s branch hover adds **Basecase OptAdj Loading(%)** /
-**Contingency OptAdj Loading(%)** from those branch tables (post-redispatch `loadingAfterPct`,
-0.7.7+). For Diagram generation and draw.io editing, see
+After a **CopiedCase** OptAdj run (**0.9.5+**), the **Diagram** tab’s branch hover adds
+**`OptAdj Basecase Loading(%)`** / **`OptAdj N-1 Loading(%)`** from
+`result/copied/<stem>_copy_DF_optadj_branch.csv` (family from `loadingType`, **0.9.10+**). Basecase
+result source no longer shows OptAdj lines. For Diagram generation and draw.io editing, see
 [oneline_diagram_user_guide.md](oneline_diagram_user_guide.md).
 
 ### Case selection
@@ -543,8 +561,8 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 - OptAdj method and IEEE39 anchors — [gen_opt_adjustment.md](../gen_opt_adjustment.md)
 - Load-Q / OptAdj user workflows — [loadflow-adjustment-user-guide.md](loadflow-adjustment-user-guide.md)
 - InterPSS DSH Chat tools (developer reference) — [interpss-tools.md](../interpss-tools.md)
-- Current package **0.9.17** (CA/ACLF `screened:` / `solved:` net labels; trail since 0.9.16) — [Release-V0.9.17.md](../release_note/Release-V0.9.17.md)
+- Current package **0.9.19** (CA/ACLF `screened:` / `· basecase` wording; trail since 0.9.16) — [interpss-tools.md](../interpss-tools.md); last formal release note [Release-V0.9.17.md](../release_note/Release-V0.9.17.md)
 - Batch Chat / `/ipss-sim` — [batch_chat_user_guide.md](batch_chat_user_guide.md)
 - Interactive HTML dashboards and NERC slide decks — see the README Reference table (nerc-report-html / nerc-report-slides skills)
-- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `0.9.17` tarball)
+- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `0.9.19` tarball)
 

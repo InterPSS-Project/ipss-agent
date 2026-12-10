@@ -114,7 +114,7 @@ java -jar …/ipss-agent-cmd-1.0.0-uber.jar report <nerc|aclf> "<display_name>" 
 | `GvyScriptRunner` | `runner` | Evaluate a Groovy `.gvy` script against a live `AclfNetwork` (`aclfnet` binding) → mutation digest |
 | `ContingencyRunner` | `runner` | DC N-1 contingency → contingency CSV |
 | `OptAdjRunner` | `runner` | Generator redispatch for thermal limits (SSA scan → LP → re-scan) → gen + branch CSVs |
-| `CaRunConfig`, `OptAdjRunConfig` | `runner/config` | Per-case run configuration records: CA (`config/ca_run.json`, 20 keys) and OptAdj (`config/opt_adj_run.json`, 6 keys: both thresholds, contingency input, sparse flag, worker count; mode is a runner/bridge argument) |
+| `CaRunConfig`, `OptAdjRunConfig` | `runner/config` | Per-case run configuration records: CA (`config/ca_run.json`) and OptAdj (`config/opt_adj_run.json`, **8** keys: both thresholds, contingency pair, monitor pair, sparse flag, worker count; mode is a runner/bridge argument) |
 | `ReportRunner` | `report` | Orchestrate Markdown report generation |
 | `IpssAgentBridge` | `bridge` | In-process JSON facade for DSH `java-bridge` |
 | `SimuModelRepository` | `model` | Cache one base-case `AclfNetwork` in memory |
@@ -221,12 +221,13 @@ patterns (`*contingency*`, `*monitor*`).
 ```
 IpssCmd optadj <format> <input> [<cont_file>]
   1. resolveInputs(): explicit CLI cont file → case config/opt_adj_run.json → defaults
+     (monitor pair seeded from ca_run.json when unset, 0.9.12+)
   2. createContingencyAnalysisAlgorithm(net, SenNotCached, true) + calculateDclf(INC_LOSS)
-  3. AclfNetSsaHelper(threads).baseCaseScan(scan %) | contingencyScan(contList, scan %)
+  3. AclfNetSsaHelper(threads).baseCaseScan | contingencyScan | both merged (genAdjBoth)
   4. AclfNetLoadFlowOptimizer(true) | AclfNetContigencyOptimizer(true).optimize(algo, result, optAdj %)
   5. calculateDclf + re-scan the SAME monitored set
   6. two DataFrames → stem_DF_optadj_gen.csv, stem_DF_optadj_branch.csv
-     (every mode writes that one pair since 0.9.4 — the last run of a case wins)
+     (every mode — genAdjBaseCase | genAdjCA_N-1 | genAdjBoth — writes that one pair since 0.9.4)
 ```
 
 `OptAdjRunner` serves the CLI, the bridge (`IpssAgentBridge.runOptAdjWithConfig`) and the chat tool
@@ -244,12 +245,13 @@ an explicit CLI contingency file pins the `custom` contingency mode to it; else 
 `wspace/<input_parent>/config/opt_adj_run.json`; else the built-in defaults (50 % scan / 100 %
 enforcement for basecase, all N-1 outages, sparse sensitivities, one SSA worker per processor). The
 OptAdj **mode** is not a file key: the CLI infers `genAdjCA_N-1` when a contingency path is present
-and otherwise runs `genAdjBaseCase`; the bridge / chat tool pass `optAdjType` as a separate argument.
-Only `genAdjCA_N-1` reads a contingency file — a basecase run rejects one. The chat tool layers its
-scalar file-key arguments and its `optAdjConfig` object over the same file, and resolves the mode as
-the tool argument → an `optAdjType` named in that object or the file → the CLI's inference (a
-contingency path means N-1) → basecase; the retired `genAdjCaN_1` spelling is folded onto
-`genAdjCA_N-1` wherever the mode is read, before the bridge sees it.
+and otherwise runs `genAdjBaseCase`; the bridge / chat tool pass `optAdjType` as a separate argument
+(`genAdjBaseCase` | `genAdjCA_N-1` | `genAdjBoth`). Only N-1 / combined modes read a contingency
+file — a basecase run rejects one. The chat tool layers its scalar file-key arguments and its
+`optAdjConfig` object over the same file, and resolves the mode as the tool argument → an
+`optAdjType` named in that object or the file → the CLI's inference (a contingency path means N-1) →
+basecase; the retired `genAdjCaN_1` spelling is folded onto `genAdjCA_N-1` wherever the mode is
+read, before the bridge sees it.
 
 ### Step 5 — Report generation
 
@@ -297,9 +299,9 @@ Analyzers (`VoltageAnalyzer`, `BranchLoadingAnalyzer`, `GeneratorQAnalyzer`, `Co
 | `AC_Loadflow_Report.md` | `report aclf` |
 | `NERC_TPL_001_5_Report.md` | `report nerc` |
 
-The Diagram tab (plugin **0.7.7+**) reads the two OptAdj **branch** tables for post-redispatch
-tooltip loadings (`loadingAfterPct`); Host `readCsv` must allow those families or the lines stay
-empty — see [oneline-diagram-process.md](oneline-diagram-process.md).
+The Diagram tab reads the OptAdj **branch** table on **CopiedCase** only (**0.9.5+**), labelling
+`OptAdj Basecase` / `OptAdj N-1` from `loadingType` (**0.9.10+**); Host `readCsv` must allow the
+OptAdj families or the lines stay empty — see [oneline-diagram-process.md](oneline-diagram-process.md).
 
 Legacy layout `wspace/result/<subdir>/` is still supported by `ReportCaseResolver` for older workflows.
 

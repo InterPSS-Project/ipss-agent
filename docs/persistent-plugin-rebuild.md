@@ -518,13 +518,13 @@ node --check lib/index.js && node --check lib/client.js
 COREPACK_ENABLE_PROJECT_SPEC=0 pnpm pack --pack-destination .   # npm pack where npm is on PATH
 
 # tarball == source (under pnpm pack the only difference is package.json's final newline)
-tar -xzf deepseek-ai-dsh-interpss-0.9.17.tgz -C /tmp/pkgv
+tar -xzf deepseek-ai-dsh-interpss-0.9.19.tgz -C /tmp/pkgv
 diff -q lib/index.js  /tmp/pkgv/package/lib/index.js
 diff -q lib/client.js /tmp/pkgv/package/lib/client.js
 
 # install into the Desktop profile — a NEW version only needs `add`; do not `pnpm remove` first.
 # In the Desktop app this is the plugin manager's own install action; the CLI equivalent is
-#   dsh plugin --profile desktop add <abs path>/deepseek-ai-dsh-interpss-0.9.17.tgz
+#   dsh plugin --profile desktop add <abs path>/deepseek-ai-dsh-interpss-0.9.19.tgz
 # Verify against the profile that actually serves the GUI (~/.dsh/profiles/desktop):
 diff -q lib/client.js ~/.dsh/profiles/desktop/node_modules/@deepseek-ai/dsh-interpss/lib/client.js
 ```
@@ -611,9 +611,9 @@ its 26 with neither `endArrow=none` nor `strokeColor` — was dropped from it):
   four layers that must agree on three things: the Java `OptAdjRunConfig`'s location and package
   (found by name, like §21), its mode tokens and default thresholds against the Host's
   `DEFAULT_OPTADJ_CONFIG` / `OPTADJ_TYPES` / `OPTADJ_SCAN_DEFAULTS` in **all three** Host halves
-  (basecase 50 %, N-1 90 %, enforce 100 %, `sparseSenMatrix` true, `threads` 0 — six **file** keys,
-  mode as a separate runner/bridge argument via `resolveOptAdjType` / `OptAdjRunConfig.parseType`, and
-  the runner must hand `sparseSenMatrix` to **both** optimizers rather than the old literal `true`), the
+  (basecase 50 %, N-1 / combined 90 %, enforce 100 %, `sparseSenMatrix` true, `threads` 0 —
+  **eight** file keys since the monitor pair landed in 0.9.11, mode as a separate runner/bridge
+  argument via `resolveOptAdjType` / `OptAdjRunConfig.parseType`, including `genAdjBoth`), the
   tool + RPC + card registration
   (`caseOptAdjTool` in `chatToolDefs`, `runOptAdj` in `METHODS`, the `tool.call.toolview` key in the
   persistent client), and the two result file names across Java (`OptAdjRunner`'s single suffix
@@ -622,19 +622,18 @@ its 26 with neither `endArrow=none` nor `strokeColor` — was dropped from it):
   `optAdjResultNames` mirror (run per half for the canonical mode, the retired `genAdjCaN_1` spelling
   and an unknown token, composing each half's own `canonicalOptAdjType` with its own token tables
   rather than matching text) and the client's
-  explorer kinds (`optadj_gen` / `optadj_branch`, whose `kindFileSuffixes` must match the `N1`
-  infix too — a bare `_DF_<kind>.csv` suffix match left the N-1 card empty with no error at all).
+  explorer kinds (`optadj_gen` / `optadj_branch`, bare `_DF_<kind>.csv` since 0.9.4).
   One more check pins the alias itself: every half's validator routes the raw token through
   `canonicalOptAdjType` and carries the legacy map, while the tool schema advertises the canonical
   token — because the Java record rejects the retired spelling, so the mapping has to happen in the
   Host.
-- §22 also pins the **0.7.11 mode split**, which is the shape a silent regression would take: the mode
-  left the Java record (the check reads the record's six-component signature, `parseType`, the static
-  `isCaN1(String)` / `scanLoadingThresholdOrDefault(String)`, `OptAdjRunner`'s
+- §22 also pins the **0.7.11 mode split** (and later monitor / `genAdjBoth` growth): the mode
+  left the Java record as a call argument (`parseType`, `isCaN1(String)` /
+  `scanLoadingThresholdOrDefault(String)`, `OptAdjRunner`'s
   `String optAdjType, OptAdjRunConfig config` and `IpssAgentBridge.runOptAdjWithConfig`'s
-  `String optAdjType, String optAdjConfigJson`), the payload builder is **run per half** and must
-  return exactly the six file keys with no `optAdjType` and a mode-dependent scan default (50 basecase
-  / 90 N-1, the retired spelling included), and every half must both pass the mode beside the payload
+  `String optAdjType, String optAdjConfigJson`); the payload builder is **run per half** and must
+  return the file keys with no `optAdjType` and a mode-dependent scan default (50 basecase /
+  90 N-1 and combined), and every half must both pass the mode beside the payload
   and keep reading it back from a file or object — the Host honors an `optAdjType` there because the
   bridge would ignore it in the JSON and silently run the basecase. It closes with the
   runner/bridge/config entry points
@@ -642,15 +641,11 @@ its 26 with neither `endArrow=none` nor `strokeColor` — was dropped from it):
   `ProjectPaths.caseOptAdjRunConfig`).
 - §11 compares the reference and the live case diagram **as parsed scenes**, not as bytes:
   draw.io re-serialises a file it opens (viewport offsets, attribute order), so byte equality
-  was never going to survive a round trip through the editor. Since 0.7.6 it also covers the branch
-  tooltip's four loading lines — the two OptAdj ones (`Basecase OptAdj Loading(%): …` under
-  `Basecase Loading(%)`, `Contingency OptAdj Loading(%): …` under `Contingency Loading(%)`), each
-  optional on its own and the plain tooltip unchanged without one — plus `drawioOptAdjLoads` (the
+  was never going to survive a round trip through the editor. OptAdj tooltip lines are
+  **CopiedCase-only** since 0.9.5 (`OptAdj Basecase Loading(%): …` / `OptAdj N-1 Loading(%): …`
+  from `loadingType`, 0.9.10+), plus `drawioOptAdjLoads` (the
   worst `loadingAfterPct` per `branchId` pair, never `loadingBeforePct`) and both Hosts'
-  `checkResult` file lists. That was not enough: 0.7.6 shipped those lines against a Host
-  `readCsv` whose result-path allow-list named only the five older families, so every OptAdj read
-  came back `Invalid result path` and the client, which treats a rejected read as "no data", left
-  both lines off — silently. Since 0.7.7 the check **extracts the shipped pattern from each of the
+  `checkResult` file lists. Since 0.7.7 the check **extracts the shipped pattern from each of the
   three Host halves and runs it** over every result family the client looks up (plus two negatives),
   so a family added on one side of the boundary fails here instead of in the GUI.
 - the case diagram must stay the reference's copy, which is what that check now says.

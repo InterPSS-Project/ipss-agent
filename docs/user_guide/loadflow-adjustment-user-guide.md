@@ -29,6 +29,7 @@ Engineering detail: [load-q-adjustment.md](../load-q-adjustment.md) (voltage) an
 | Two or more buses must land in the same band and move each other’s voltage | Adjust the loads **together using an** N×N `dV/dQ` sensitivity matrix |
 | Pre-contingency branch loading is above rating                             | LP-based Gen optimization adjustment **basecase** (`genAdjBaseCase`) |
 | Post-contingency (N-1 branch outage) loading is above rating               | LP-based Gen optimization adjustment **CA N-1** (`genAdjCA_N-1`)      |
+| Both pre- and post-contingency loadings need one redispatch                | Combined mode **`genAdjBoth`** (Chat skill `$ipss-adj-optgenp` default, **0.9.1+**) |
 
 
 Typical voltage goal: bring a depressed bus into a band such as **[0.90, 0.91]** pu by reducing bus load Q (active power left unchanged). The shipped IEEE14 fixtures use that band.
@@ -305,46 +306,53 @@ Save under the case `scripts/` folder (or pass inline) and run with `$ipss-case-
 # Part 2 — Gen Optimize Adjustment (OptAdj)
 
 Relieve **branch thermal overloads** by redispatching generator active power (P). An SSA
-(DC-sensitivity) scan collects branches — or post-contingency pairs — above a *scan* threshold; a Linear Programming approach moves control generators so monitored loadings stay under an *OptAdj* (enforce) threshold; the same monitored set is re-checked.
+(DC-sensitivity) scan collects branches — or post-contingency pairs — above a *scan* threshold; a Linear Programming approach moves control generators so monitored loadings stay under an *OptAdj* (enforce) threshold; the same monitored set is re-checked. Modes cover basecase only, N-1 only, or **both in one run** (`genAdjBoth`).
 
 Packaged as `$ipss-adj-optgenp` / `interpss_case_optadj`. Method, Java samples, and
 regression anchors: [gen_opt_adjustment.md](../gen_opt_adjustment.md).
 
 
-|                               | **Basecase OptAdj**                          | **N-1 contingency OptAdj**                            |
-| ----------------------------- | -------------------------------------------- | ----------------------------------------------------- |
-| When                          | Pre-contingency loading above rating         | Post-contingency (branch outage) loading above rating |
-| `optAdjType`                  | `genAdjBaseCase` (default)                   | `genAdjCA_N-1`                                         |
-| Typical scan / opt thresholds | 50% scan → 100% opt                          | 90% scan → 100% opt                                   |
-| Contingency input             | None (rejects a contingency file)            | All N-1, or a listed `contingencyFile`                |
-| Sensitivity path              | `sparseSenMatrix: true` (default)            | same key; `false` selects dense sensitivities          |
-| IEEE39 sample                 | `IEEE39_OptBasecase_SsaResult_Sparse_Sample` | `IEEE39_OptN1Scan_SsaResult_Sparse_Sample`            |
+|                               | **Basecase**                                 | **N-1 contingency**                                   | **Combined (`genAdjBoth`, 0.9.1+)**                    |
+| ----------------------------- | -------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------- |
+| When                          | Pre-contingency loading above rating         | Post-contingency (branch outage) loading above rating | Both families in one LP                               |
+| `optAdjType`                  | `genAdjBaseCase` (tool default)              | `genAdjCA_N-1`                                         | `genAdjBoth` (Chat skill `$ipss-adj-optgenp` default) |
+| Typical scan / opt thresholds | 50% scan → 100% opt                          | 90% scan → 100% opt                                   | 90% for **both** scans → 100% opt                     |
+| Contingency input             | None (rejects a contingency file)            | All N-1, or a listed `contingencyFile`                | Same as N-1 for the contingency half                  |
+| Sensitivity path              | `sparseSenMatrix: true` (default)            | same                                                  | same                                                  |
+| IEEE39 sample                 | `IEEE39_OptBasecase_SsaResult_Sparse_Sample` | `IEEE39_OptN1Scan_SsaResult_Sparse_Sample`            | `IEEE39_OptBoth_SsaResult_Sparse_Sample`              |
 
 The N-1 token was renamed from `genAdjCaN_1` to `genAdjCA_N-1` in 0.7.8. The bridge accepts the
 canonical token only and the Host maps the retired spelling wherever it reads the mode — the
 `optAdjType` argument above, an `optAdjType` inside `optAdjConfig`, or the one in a
 `config/opt_adj_run.json` written from an older copy of this guide — so such a file still runs. The
-mode is not one of the six file keys the record reads (0.7.11): when neither the argument nor the file
-names one, a contingency file means N-1 and otherwise the basecase, which is how a CLI run of the same
-file decides it.
+mode is not one of the **eight** file keys (`scan` / `opt` thresholds, contingency pair, monitor
+pair **0.9.11+**, `sparseSenMatrix`, `threads`): when neither the argument nor the file names one, a
+contingency file means N-1 and otherwise the basecase, which is how a CLI run of the same file
+decides it. When `opt_adj_run.json` omits the monitor pair, it is seeded from the case’s
+`ca_run.json` so OptAdj watches the same branches CA screens.
 
 **Preferred Chat path (working copy + apply).** Tool defaults for `onCopy` and `applyAndSolve` are
-both `false`. The Chat skill always passes them explicitly:
+both `false`; the tool’s own `optAdjType` default is `genAdjBaseCase`. The Chat skill
+`$ipss-adj-optgenp` always passes `onCopy` / `applyAndSolve` explicitly and defaults the mode to
+**`genAdjBoth`**:
 
 ```text
 interpss_case_load({ case: '…' })
 # … limit setup on the base if needed …
 interpss_case_copy()
-interpss_case_optadj({ optAdjType: 'genAdjBaseCase', onCopy: true, applyAndSolve: true })
+interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true, applyAndSolve: true })
 ```
+
+Pass `genAdjBaseCase` or `genAdjCA_N-1` only for a single-family study.
 
 **Base or working copy (0.8.46).** A plain run is the *base* run: it redispatches the cached base case even
 when a working copy exists, and leaves that copy untouched. Pass `onCopy: true` to redispatch the copy that
 `interpss_case_copy` made instead — the two result files then land under `result/copied` as
-`<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` (`_N1` infix in the N-1 mode), beside the
-copy's ACLF tables, and the stored case's `result/` files stay untouched. **Every** `onCopy: true` OptAdj
-call must be immediately preceded by `interpss_case_copy` (one copy per OptAdj call) — without it the run
-is refused. `onCopy` cannot be combined with `reload`, and it has no CLI equivalent.
+`<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` (one pair for **every** mode since
+**0.9.4**; `_N1` / `_both` infixes retired), beside the copy's ACLF tables, and the stored case's
+`result/` files stay untouched. **Every** `onCopy: true` OptAdj call must be immediately preceded by
+`interpss_case_copy` (one copy per OptAdj call) — without it the run is refused. `onCopy` cannot be
+combined with `reload`, and it has no CLI equivalent.
 
 **Applying the redispatch (0.8.47).** Without `applyAndSolve`, the LP's `adjP` lives only in the two CSVs
 and the model keeps its schedule. With `applyAndSolve: true` the run writes `genP + adjP` back onto the
@@ -395,8 +403,10 @@ CLI alternative (no Chat / no working copy): `IpssCmd optadj` — see [IpssCmd.m
    `applyAndSolve` dispatch unless you deliberately chain without refreshing.
 4. **DCLF, not AC OPF.** Confirm stressed solutions with ACLF when it matters (`applyAndSolve`
   does that in one step).
-5. **Config.** Thresholds and mode live in `OptAdjRunConfig` / optional
-  `config/opt_adj_run.json` beside `ca_run.json`. Tool scalars override the file.
+5. **Config.** Thresholds, contingency/monitor pairs, and solver knobs live in
+  `OptAdjRunConfig` / optional `config/opt_adj_run.json` beside `ca_run.json`. Mode is a call
+   argument (`optAdjType`), not a file key. Tool scalars override the file; an unset monitor
+   pair is seeded from `ca_run.json` (**0.9.11+**).
 
 ---
 
@@ -408,7 +418,7 @@ CLI alternative (no Chat / no working copy): `IpssCmd optadj` — see [IpssCmd.m
 1. Load case
 2. Apply gen P limits + branch ratingMva1 on the base  (if the case file does not already have them)
 3. interpss_case_copy
-4. interpss_case_optadj  (basecase or genAdjCA_N-1, onCopy: true, applyAndSolve: true)
+4. interpss_case_optadj  (genAdjBoth by default in Chat; or basecase / genAdjCA_N-1, onCopy: true, applyAndSolve: true)
 5. Read gen / branch OptAdj CSVs under result/copied  (or the card’s Explore results tables)
 6. Optional follow-on ACLF/CA on the copy if you need more than the applied solve already wrote
 ```
@@ -416,13 +426,14 @@ CLI alternative (no Chat / no working copy): `IpssCmd optadj` — see [IpssCmd.m
 Natural-language prompts the agent can map to tools:
 
 
-| You say                                          | Typical tools / skills                             |
-| ------------------------------------------------ | -------------------------------------------------- |
-| Load the IEEE39 case                             | `$ipss-case-load` / `interpss_case_load`           |
-| Apply IEEE39 gen limits and branch ratings       | `$ipss-case-script` / `interpss_run_gvy`           |
-| Relieve basecase overloads by redispatching gens | `$ipss-adj-optgenp` / `interpss_case_optadj`       |
-| Relieve N-1 overloads by redispatching gens      | `$ipss-adj-optgenp` with `optAdjType: genAdjCA_N-1` |
-| Confirm with AC load flow                        | `$ipss-case-aclf` / `interpss_run_aclf`            |
+| You say                                          | Typical tools / skills                               |
+| ------------------------------------------------ | ---------------------------------------------------- |
+| Load the IEEE39 case                             | `$ipss-case-load` / `interpss_case_load`             |
+| Apply IEEE39 gen limits and branch ratings       | `$ipss-case-script` / `interpss_run_gvy`             |
+| Relieve basecase + N-1 overloads (combined)      | `$ipss-adj-optgenp` / `optAdjType: genAdjBoth`       |
+| Relieve basecase overloads by redispatching gens | `$ipss-adj-optgenp` with `optAdjType: genAdjBaseCase` |
+| Relieve N-1 overloads by redispatching gens      | `$ipss-adj-optgenp` with `optAdjType: genAdjCA_N-1`  |
+| Confirm with AC load flow                        | `$ipss-case-aclf` / `interpss_run_aclf`              |
 
 
 ---
@@ -548,6 +559,47 @@ above 100% when gen limits bind — that is normal for the LP.
 
 
 
+## Example E — Combined OptAdj (`genAdjBoth`): IEEE39
+
+**Goal:** Relieve both pre-contingency and post-contingency overloads in **one** LP (Chat skill default).
+
+
+|               |                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Case          | `wspace/data/ieee/ieee39/ieee39.ieee`                                                                                    |
+| Config        | `optAdjType: genAdjBoth`, scan **90%** (both families), enforce **100%**                                                 |
+| Sample        | `IEEE39_OptBoth_SsaResult_Sparse_Sample`                                                                                 |
+| Result files  | Same pair as C/D: `result/copied/ieee39_copy_DF_optadj_gen.csv` / `…_optadj_branch.csv` (last run wins, **0.9.4+**)      |
+
+
+### Steps in Chat
+
+```text
+/ipss-case-load wspace/data/ieee/ieee39/ieee39.ieee; apply wspace/data/ieee/ieee39/scripts/ieee39_limit_setup.gvy
+/ipss-adj-optgenp
+```
+
+Equivalent tool sequence:
+
+```text
+interpss_case_load({ case: 'wspace/data/ieee/ieee39/ieee39.ieee' })
+interpss_run_gvy({ script: 'ieee39_limit_setup.gvy', reload: true })
+interpss_case_copy()
+interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true, applyAndSolve: true })
+```
+
+### What to expect
+
+- Branch CSV mixes basecase rows (empty `outageBranchId`) and N-1 pairs; `loadingType` is
+  `Basecase` or `N-1` (**0.9.10+**).
+- Card labels the combined inputs (`basecase + all N-1 outages`, **0.9.3+**).
+- Diagram **CopiedCase** tooltips show both OptAdj family lines from that one file (**0.9.5+** /
+  **0.9.10+**).
+
+---
+
+
+
 ## Reading OptAdj results
 
 
@@ -556,7 +608,7 @@ above 100% when gen limits bind — that is normal for the LP.
 | `overLimitBefore` / `overLimitAfter` | Entries at or above the OptAdj threshold, before and after                                                                                                                                                                |
 | `controlGens` / `gensAdjusted`       | Generators considered / moved by a material `adjP`                                                                                                                                                                        |
 | `<stem>_DF_optadj_gen.csv`           | `genName, genP, adjP, limitMax, limitMin` — MW; largest `adjP` first. **One pair for every mode since 0.9.4** (`_N1` / `_both` infixes retired; the last run of a case wins) |
-| `<stem>_DF_optadj_branch.csv`        | `branchId, outageBranchId, limitMW, …, loadingBeforePct, loadingAfterPct` — `outageBranchId` empty for a basecase row, named for an N-1 pair; copy runs write the same pair with the `<stem>_copy` prefix under `result/copied` |
+| `<stem>_DF_optadj_branch.csv`        | `branchId, outageBranchId, loadingType, limitMW, …, loadingBeforePct, loadingAfterPct` — `outageBranchId` empty for a basecase row, named for an N-1 pair; `loadingType` is `Basecase` / `N-1` (**0.9.10+**); copy runs write the same pair with the `<stem>_copy` prefix under `result/copied` |
 
 
 Suggested follow-on: `$ipss-case-aclf` / `$ipss-case-ca` on the redispatched model. After a Chat
@@ -571,12 +623,12 @@ need the file’s original dispatch on the base.
 ## Checklist for OptAdj on your own case
 
 1. Confirm every active generator has a **P gen limit** and every branch has **ratingMva1**.
-2. Decide **basecase** vs **N-1** (`genAdjBaseCase` / `genAdjCA_N-1`).
-3. Optionally persist defaults in `config/opt_adj_run.json`; override per call with tool args.
+2. Decide **combined** (`genAdjBoth`, Chat default), **basecase**, or **N-1**.
+3. Optionally persist defaults in `config/opt_adj_run.json` (including monitor pair); override per call with tool args.
 4. For Chat what-ifs: `interpss_case_copy` → `optadj` with `onCopy: true` and `applyAndSolve: true`.
 5. Run OptAdj → read gen / branch CSVs (or the card) → optional further ACLF/CA confirm.
 6. Remember: plain OptAdj mutates the base; copy runs leave the stored case alone. Each
-  `onCopy` call needs its own preceding `interpss_case_copy`.
+  `onCopy` call needs its own preceding `interpss_case_copy`. The last OptAdj mode wins the CSV pair.
 
 ---
 
@@ -616,11 +668,12 @@ need the file’s original dispatch on the base.
 - [dsh_plugin_user_guide.md](dsh_plugin_user_guide.md) — InterPSS tab, Chat tools, OptAdj overview
 - [batch_chat_user_guide.md](batch_chat_user_guide.md) — batch `/ipss-sim` style runs
 - [IpssCmd.md](../../IpssCmd.md) — CLI `optadj` subcommand
-- [Release-V0.9.17.md](../release_note/Release-V0.9.17.md) — CA/ACLF net labels; OptAdj trail in [Release-V0.9.16.md](../release_note/Release-V0.9.16.md) / [Release-V0.7.15.md](../release_note/Release-V0.7.15.md); flags in [interpss-tools.md](../interpss-tools.md)
+- [interpss-tools.md](../interpss-tools.md) — current package **0.9.19**; OptAdj trail in [Release-V0.9.16.md](../release_note/Release-V0.9.16.md) / [Release-V0.9.17.md](../release_note/Release-V0.9.17.md) / [Release-V0.7.15.md](../release_note/Release-V0.7.15.md)
 - Skills: `$ipss-adj-aclf-loadq` (load-Q), `$ipss-adj-optgenp` (gen redispatch), `$ipss-case-load`,
 `$ipss-case-copy`, `$ipss-case-aclf`, `$ipss-case-ca`, `$ipss-case-script`, `$ipss-case-summary`
 - Load-Q Example A scripts: `wspace/data/ieee/Ieee14Bus_LargeLoadQ/scripts/`
 - Load-Q Example B scripts: `wspace/data/ieee/Ieee14Bus_LargeLoadQ2/scripts/`
 - OptAdj IEEE39 limits: `wspace/data/ieee/ieee39/scripts/ieee39_limit_setup.gvy`
 - OptAdj samples: `src/main/java/org/interpss/sample/optadj/`
-  (`IEEE39_OptBasecase_SsaResult_Sparse_Sample`, `IEEE39_OptN1Scan_SsaResult_Sparse_Sample`)
+  (`IEEE39_OptBasecase_SsaResult_Sparse_Sample`, `IEEE39_OptN1Scan_SsaResult_Sparse_Sample`,
+  `IEEE39_OptBoth_SsaResult_Sparse_Sample`)

@@ -18,7 +18,7 @@ Reference implementation: `interpss-persistent/lib/index.js` (Host) and
 | `interpss_run_aclf` | Run an AC load flow (ACLF) and report convergence | Writes `<stem>_DF_{bus,branch,gen,load}.csv` and `<stem>_network_info.txt` under `wspace/<case dir>/result/` |
 | `interpss_case_summary` | Summarize the bridge-held case: net totals, or a top-N ranking by scope | None — reads the in-memory model |
 | `interpss_run_ca` | DC contingency analysis (N-1 screening) with the CA dialog bypassed, and report the overload summary | Writes `<stem>_DF_contingency.csv` under `wspace/<case dir>/result/` |
-| `interpss_case_optadj` | Generator redispatch (OptAdj) for basecase or N-1 overloads: SSA scan → linear-program redispatch → re-check, and report before/after counts | **Mutates the held model's generator P** (like `interpss_run_gvy`); writes `<stem>_DF_optadj_gen.csv` and `<stem>_DF_optadj_branch.csv` under `wspace/<case dir>/result/`, or the `<stem>_copy_…` pair under `result/copied` with `onCopy: true` |
+| `interpss_case_optadj` | Generator redispatch (OptAdj) for basecase, N-1, or combined (`genAdjBoth`) overloads: SSA scan → linear-program redispatch → re-check, and report before/after counts | **Mutates the held model's generator P** (like `interpss_run_gvy`); writes `<stem>_DF_optadj_gen.csv` and `<stem>_DF_optadj_branch.csv` under `wspace/<case dir>/result/`, or the `<stem>_copy_…` pair under `result/copied` with `onCopy: true` |
 | `interpss_run_gvy` | Apply Groovy to the bridge-held case — a `.gvy` file from the case folder's `scripts/` directory, the source itself (0.4.9+), or an array of those applied in order (0.4.11+) | Mutates the held model in place (no rollback); `reload: true` re-parses the case once, before the first script |
 
 All eight are registered once at the end of `apply()` and are **global to the host process**;
@@ -334,12 +334,12 @@ tool's contract.
 | --- | --- | --- |
 | `case` | tab selection | The case to run, resolved like every other tool (`data/…`, `wspace/data/…`, an absolute path under `/wspace/data/`, or a preset label) |
 | `optAdjType` | `genAdjBaseCase` | `genAdjBaseCase` relieves pre-contingency (basecase) loading; `genAdjCA_N-1` relieves post-contingency loading for single branch outages; `genAdjBoth` scans both at one threshold and optimizes them together (`IEEE39_OptBoth_SsaResult_Sparse_Sample`) |
-| `scanLoadingThreshold` | `50` / `90` | Candidate-collection percentage (`0 < t <= 1000`): 50 in the basecase mode, 90 in the N-1 mode, when unset — the two samples' values |
+| `scanLoadingThreshold` | `50` / `90` | Candidate-collection percentage (`0 < t <= 1000`): 50 in the basecase mode, 90 in the N-1 **and combined** modes, when unset |
 | `optAdjLoadingThreshold` | `100` | The percentage the optimizer enforces (`0 < t <= 1000`) |
-| `contingencyFile` | all N-1 outages | `genAdjCA_N-1` only: the contingency JSON, addressable exactly like the CA tool's `contingencyFile`. The basecase mode **rejects** it |
+| `contingencyFile` | all N-1 outages | `genAdjCA_N-1` / `genAdjBoth`: the contingency JSON, addressable exactly like the CA tool's `contingencyFile`. The basecase mode **rejects** it |
 | `optAdjConfig` | — | The same keys as one object (partial; an unknown key is rejected with the list of known ones). The scalar arguments above win per key |
 | `reload` | `false` | Re-parse the case file before running |
-| `onCopy` | `false` | Redispatch the working copy created by `interpss_case_copy` instead of the base, writing `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` (N1 infix included) under `result/copied`. The copy must exist for this case; the combination with `reload` is refused |
+| `onCopy` | `false` | Redispatch the working copy created by `interpss_case_copy` instead of the base, writing `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` under `result/copied` (one pair for every mode since 0.9.4). The copy must exist for this case; the combination with `reload` is refused |
 | `applyAndSolve` | `false` | Write the LP's per-generator `adjP` back onto the redispatch target (the base, or the copy with `onCopy`) as `genP + adjP`, then run an AC load flow on that net into the same result folder. Adds `aclfRan` / `aclfConverged` to the reply |
 
 The run configuration resolves most-specific-first: `optAdjConfig` → the scalar file-key arguments →
@@ -352,12 +352,13 @@ and `threads` (`0` = one SSA worker per available processor).
 
 The monitor pair (`monitorMode` / `monitoredBranchFile`, 0.9.11) restricts **which branches the scan and the LP watch**: `all` keeps every branch in the case, `custom` names a monitored-branch JSON (wspace-relative, exactly the CA table's file) and only those branches become constraints and rows of the result pair. A `custom` mode with no readable file is refused, like the contingency pair. **The pair opens from the case's `ca_run.json`**: when `opt_adj_run.json` does not name it, the CA config's `monitorMode` / `monitoredBranchFile` are copied in, so a case that already screens a named branch set redispatches against that same set; an explicit value in `opt_adj_run.json` always wins, so `monitorMode: "all"` stays an opt-out.
 
-`optAdjType` is **not** one of those keys — since 0.7.11 the Java record reads six and the mode
-travels as its own argument to the bridge, so the payload the Host sends never contains it. The Host
-is the layer that decides it: the tool argument wins, then an `optAdjType` named in `optAdjConfig` or
-in the case file (0.7.4–0.7.10 files name it there), and when neither names one a contingency file
-means N-1 and otherwise the basecase — the same inference the CLI makes, so a GUI-less run and a chat
-run of one file agree.
+`optAdjType` is **not** one of those keys — since 0.7.11 the mode travels as its own argument to the
+bridge (the record itself now holds the eight file keys above, including the monitor pair from
+0.9.11), so the payload the Host sends never contains the mode. The Host is the layer that decides
+it: the tool argument wins, then an `optAdjType` named in `optAdjConfig` or in the case file
+(0.7.4–0.7.10 files name it there), and when neither names one a contingency file means N-1 and
+otherwise the basecase — the same inference the CLI makes, so a GUI-less run and a chat run of one
+file agree.
 
 **Mode-token compatibility.** The Java record renamed the N-1 token to `genAdjCA_N-1` in 0.7.8 (the
 0.7.4–0.7.7 spelling was `genAdjCaN_1`). The bridge accepts only the canonical token, so every Host
@@ -391,9 +392,9 @@ is a basecase entry, a named one an N-1 pair, a combined run carries both).
 threshold (default **90 %** for both, the sample's `OptAdjRunConfig(90.0, 100.0)`), merged with
 `new SsaResultContainer(base, n1)` and optimized as a single constraint set by
 `AclfNetContigencyOptimizer`, then re-checked per family (`calBaseCaseLoading` for the base entries,
-`contingencyScan` for the outage pairs). The pair lands under the `_both` infix, so all three modes can
-share one `result/` folder. Pass `scanLoadingThreshold` to widen the basecase side — the single value
-applies to both scans.
+`contingencyScan` for the outage pairs). Since **0.9.4** it writes the same unified
+`_DF_optadj_*` pair as the other modes (the short-lived `_both` infix is retired). Pass
+`scanLoadingThreshold` to widen the basecase side — the single value applies to both scans.
 
 **Applying the redispatch (0.8.47).** The LP's `adjP` otherwise lives only in the two CSVs: the
 runner reports the move and leaves the model's schedule alone. `applyAndSolve: true` closes that gap —
@@ -410,9 +411,9 @@ entries), `overLimitBefore`/`overLimitAfter` (entries at or above the OptAdj thr
 `controlGens`, `gensAdjusted`, the two file names and the runner's `OptAdjSummary` text. The card
 renders that summary plus an **Explore results** row with a *Gen adjustments* and a *Branch loading*
 table, paged through the same `interpss/readCsv` endpoint the tab uses and opened worst
-`loadingAfterPct` first. Since **0.7.7** the Diagram tab also pages those OptAdj **branch** tables
-and adds `Basecase OptAdj Loading(%)` / `Contingency OptAdj Loading(%)` under the plain ACLF/CA
-lines on branch hover (`loadingAfterPct`, worst per bus pair).
+`loadingAfterPct` first. Since **0.9.5** the Diagram tab pages the OptAdj **branch** table on
+**CopiedCase** only and adds `OptAdj Basecase Loading(%)` / `OptAdj N-1 Loading(%)` from the row's
+`loadingType` (**0.9.10+**; plain `OptAdj Loading(%)` if the column is missing).
 
 Behaviour and caveats:
 
@@ -947,13 +948,15 @@ objects) so a card can render without re-deriving paths from the result text.
 
 | 0.9.15 | **Rolled back the CA Method engine selection.** `config/ca_run.json` has no `caMethod` key again (18 keys: the five case-input keys plus the thirteen solver knobs), the Host drops the key, its validation and the CA reply's `caMethod` field, the Java runner keeps `ParallelDclfContingencyAnalyzer` only (`createContingencyAnalysisAlgorithm(net)`; the `AclfNetSsaHelper` path, `runLodfOnNet` and the SSA CSV adapter are gone), and the **Run Contingency Analysis** dialog shows no `CA Method` row. Kept from 0.9.13: the 64 px, right-justified threshold field. A stale `caMethod` left in a saved `ca_run.json` is ignored (unknown keys fall through to the defaults), and passing `caMethod` in the tool's `caConfig` is rejected with the known-key list. A guard pin now fails if any half of the removed feature returns. 441 checks |
 
-| 0.9.16 | **CA and ACLF say which net they acted on, and the OptAdj/CA mismatch is documented.** The bridge's CA and ACLF replies gain `net` (`copy` when a working copy exists, else `base`), the CA card prints `screened: working copy / base case`, and the CA/OptAdj docs spell out the trap: CA screens the *copy*, which may carry an earlier redispatch and its AC solve, while OptAdj's `Before` column is always measured on a fresh copy of the pristine base — Texas 2K reads `Bus3101→Bus3104` 180.30 % before a redispatch and 102.44 % when CA screens the redispatched copy, and the two agree exactly (180.30 %) once the case is reloaded. 441 checks |## Troubleshooting
-
+| 0.9.16 | **CA and ACLF say which net they acted on, and the OptAdj/CA mismatch is documented.** The bridge's CA and ACLF replies gain `net` (`copy` when a working copy exists, else `base`), the CA card prints `screened: working copy / base case`, and the CA/OptAdj docs spell out the trap: CA screens the *copy*, which may carry an earlier redispatch and its AC solve, while OptAdj's `Before` column is always measured on a fresh copy of the pristine base — Texas 2K reads `Bus3101→Bus3104` 180.30 % before a redispatch and 102.44 % when CA screens the redispatched copy, and the two agree exactly (180.30 %) once the case is reloaded. 441 checks |
 | 0.9.17 | **The `net` label is declared, passed through and rendered on both surfaces** — a UAT fix. 0.9.16 added `net` to the bridge's CA/ACLF replies and set it on the CA tool result, but the tool `output.schema` (with `additionalProperties: false`) never declared it, so the Host rejected the CA payload and the `screened:` label never appeared; ACLF had no `net` at all. Now both schemas declare `net`, both ACLF bridge entries label themselves (`runAclfOnBase` → `base`, `runAclfOnCopy` → `copy`), the ACLF tool result carries it, the tab's `runCa` reply passes it through, and the two success lines read `✓ Contingency analysis complete · screened: working copy|base case` and `InterPSS AC load flow … · solved: working copy|base case`. 442 checks |
+| 0.9.18 | **The ACLF success line names the net it solved.** The tab's line reads `✓ Load flow converged · working copy` or `✓ Load flow converged · basecase`, matching the CA line's `screened:` suffix; the `runAclf` reply now forwards the bridge's `net` label (`runAclf` → the active net, `runAclfOnCopy` → the copy), and a stored-result row (`Previous results found`) deliberately carries no net because it describes an earlier run. 443 checks |
+| 0.9.19 | **`screened: basecase`, matching the ACLF line.** The CA success line and card said `screened: base case` while the ACLF line said `· basecase`; one word now covers both, so the two lines read `✓ Contingency analysis complete · screened: working copy\|basecase` and `✓ Load flow converged · working copy\|basecase`. 443 checks |
 
-| 0.9.18 | **The ACLF success line names the net it solved.** The tab's line reads `✓ Load flow converged · working copy` or `✓ Load flow converged · basecase`, matching the CA line's `screened:` suffix; the `runAclf` reply now forwards the bridge's `net` label (`runAclf` → the active net, `runAclfOnCopy` → the copy), and a stored-result row (`Previous results found`) deliberately carries no net because it describes an earlier run. 443 checks || Symptom | Fix |
+## Troubleshooting
 
-| 0.9.19 | **`screened: basecase`, matching the ACLF line.** The CA success line and card said `screened: base case` while the ACLF line said `· basecase`; one word now covers both, so the two lines read `✓ Contingency analysis complete · screened: working copy\|basecase` and `✓ Load flow converged · working copy\|basecase`. 443 checks || --- | --- |
+| Symptom | Fix |
+| --- | --- |
 | Tool missing from the registry | Check `$TMPDIR/dsh-interpss-diagnostic.log` for `chat tools registered: interpss_case_load, interpss_case_copy, interpss_network_info, interpss_run_aclf, interpss_case_summary, interpss_run_gvy, interpss_run_ca, interpss_case_optadj` and `tools=true`; a row that applied without the `tools` service logs the `NOT registered` line instead. If the file is **stale** — no line from this boot at all — the row never applied: the usual cause is a packaged `lib/index.js` that does not parse, so run `node --check` on the installed copy (0.7.8 shipped exactly that, a duplicated declaration) |
 | Edits from Groovy/OptAdj vanished after a reload | Expected with 0.8.30+: a working copy is discarded when the base is re-parsed. Call `interpss_case_copy` again after load if you need a fresh what-if slot |
 | Want to undo what-if edits without re-parsing | Call `interpss_case_copy` again — it refreshes the working copy from the still-pristine base |
