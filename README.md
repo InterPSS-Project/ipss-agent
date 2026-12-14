@@ -64,11 +64,12 @@ codex plugin add interpss-agent@interpss-workspace
 Start a new Codex chat and run `$ipss-setup`. The plugin reuses the existing
 InterPSS MCP implementation and adds sortable result tables and report actions
 through an interactive MCP Apps card. See
-[docs/codex-desktop-plugin.md](docs/codex-desktop-plugin.md).
+[docs/codex/codex-desktop-plugin.md](docs/codex/codex-desktop-plugin.md).
 
 ## User Guide
 
 - InterPSS DSH Plugin user guide [dsh_plugin_user_guide.md](docs/user_guide/dsh_plugin_user_guide.md)
+- InterPSS Codex Desktop Plugin user guide [codex_plugin_user_guide.md](docs/codex/user_guide/codex_plugin_user_guide.md)
 - InterPSS One-Line Diagram user guide [oneline_diagram_user_guide.md](docs/user_guide/oneline_diagram_user_guide.md)
 - InterPSS Loadflow Adjustment user guide [loadflow-adjustment-user-guide.md](docs/user_guide/loadflow-adjustment-user-guide.md)
 - Generator OptAdj (redispatch) method [gen_opt_adjustment.md](docs/gen_opt_adjustment.md) / skill `$ipss-adj-optgenp`
@@ -102,7 +103,8 @@ through an interactive MCP Apps card. See
 | `IpssCmd` (Java CLI) usage        | [IpssCmd.md](IpssCmd.md)                         |
 | Markdown report generator         | [GenReport.md](GenReport.md)                     |
 | DeepSeek Harness DSH plugin       | [InstallDSHPlugin.md](InstallDSHPlugin.md)       |
-| Codex Desktop plugin              | [docs/codex-desktop-plugin.md](docs/codex-desktop-plugin.md) |
+| Codex Desktop plugin              | [docs/codex/codex-desktop-plugin.md](docs/codex/codex-desktop-plugin.md) |
+| Codex Desktop user guide          | [docs/codex/user_guide/codex_plugin_user_guide.md](docs/codex/user_guide/codex_plugin_user_guide.md) |
 | InterPSS chat tools               | [docs/interpss-tools.md](docs/interpss-tools.md) |
 
 

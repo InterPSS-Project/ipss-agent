@@ -1,3 +1,6 @@
 [features]
 apps = true
 enable_mcp_apps = true
+
+[plugins."interpss-agent@interpss-workspace"]
+enabled = true

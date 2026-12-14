@@ -4,6 +4,9 @@ The Codex Desktop plugin is a chat-first port of the DSH InterPSS plugin. It
 reuses the existing `@deepseek-ai/dsh-interpss` MCP tool bodies, Java bridge, and
 simulation engine. It does not recreate the DSH InterPSS or Diagram tabs.
 
+For installation, configuration and chat workflows, see the
+[Codex Desktop plugin user guide](user_guide/codex_plugin_user_guide.md).
+
 ## Requirements
 
 | Component | Requirement |
@@ -103,8 +106,8 @@ The MCP Apps resource `ui://interpss/result.html` provides:
 - sortable and paged Bus, Branch, Gen, Load, Contingency, and OptAdj tables;
 - ACLF and NERC report actions;
 - automatic job polling while a simulation is running;
-- a `Send to Codex` action that asks the agent to open a generated report in the
-  native file surface.
+- automatic opening of a generated report in the Codex file viewer after the
+  report action completes.
 
 Clients without MCP Apps rendering still receive concise MCP text and
 `structuredContent`.

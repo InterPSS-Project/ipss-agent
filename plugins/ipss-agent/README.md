@@ -31,5 +31,11 @@ for development builds.
 Long operations return a `jobId` after 45 seconds. Poll
 `interpss_job_status` until `completed` or `failed`.
 
+The result card supports Bus/Branch/Gen/Load/Contingency/OptAdj tables. ACLF
+and NERC report buttons open the generated report automatically in the Codex
+file viewer.
+
 The repository-level build and installation guide is
-[`docs/codex-desktop-plugin.md`](../../docs/codex-desktop-plugin.md).
+[`docs/codex/codex-desktop-plugin.md`](../../docs/codex/codex-desktop-plugin.md).
+The end-user guide is
+[`docs/codex/user_guide/codex_plugin_user_guide.md`](../../docs/codex/user_guide/codex_plugin_user_guide.md).
