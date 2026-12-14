@@ -1,0 +1,45 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "interpss-agent",
+  "version": "1.0.1",
+  "description": "Run InterPSS power-system simulations and generate engineering artifacts from Codex chat.",
+  "author": {
+    "name": "InterPSS Project",
+    "url": "https://github.com/InterPSS-Project"
+  },
+  "homepage": "https://github.com/InterPSS-Project/ipss-agent",
+  "repository": "https://github.com/InterPSS-Project/ipss-agent",
+  "license": "LicenseRef-WattByte-Nexus-Community",
+  "keywords": [
+    "interpss",
+    "power-systems",
+    "load-flow",
+    "contingency-analysis",
+    "nerc"
+  ],
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/ipss-setup/SKILL.md",
+      "interface": {
+        "displayName": "InterPSS Agent",
+        "shortDescription": "Power-system simulation and NERC reporting",
+        "longDescription": "Use the existing InterPSS MCP implementation from Codex chat to load IEEE CDF, PSS/E RAW, or BPA DAT cases; run AC load flow, DC contingency analysis, working-copy studies, generator redispatch, and Groovy scenarios; inspect sortable result tables; and generate ACLF or NERC TPL-001-5 reports.",
+        "developerName": "InterPSS Project",
+        "category": "Engineering",
+        "capabilities": [
+          "Read",
+          "Write",
+          "Local processes"
+        ],
+        "websiteURL": "https://github.com/InterPSS-Project/ipss-agent",
+        "defaultPrompt": [
+          "Activate this InterPSS workspace and run AC load flow on IEEE 14.",
+          "Review the current InterPSS case and generate the applicable report."
+        ],
+        "brandColor": "#E75B16",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/icon.svg"
+      }
+    }
+  }
+}

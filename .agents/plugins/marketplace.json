@@ -1,0 +1,20 @@
+{
+  "name": "interpss-workspace",
+  "interface": {
+    "displayName": "InterPSS Agent"
+  },
+  "plugins": [
+    {
+      "name": "interpss-agent",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ipss-agent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Engineering"
+    }
+  ]
+}

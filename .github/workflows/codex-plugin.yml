@@ -1,0 +1,62 @@
+name: Codex Desktop plugin
+
+on:
+  push:
+    paths:
+      - "interpss-persistent/**"
+      - "plugins/ipss-agent/**"
+      - "scripts/build-codex-plugin.mjs"
+      - "scripts/fetch-codex-native-binaries.mjs"
+      - "scripts/package-codex-plugin.mjs"
+      - "src/**"
+      - "pom.xml"
+      - ".agents/plugins/**"
+      - ".github/workflows/codex-plugin.yml"
+  pull_request:
+    paths:
+      - "interpss-persistent/**"
+      - "plugins/ipss-agent/**"
+      - "scripts/build-codex-plugin.mjs"
+      - "scripts/fetch-codex-native-binaries.mjs"
+      - "scripts/package-codex-plugin.mjs"
+      - "src/**"
+      - "pom.xml"
+      - ".agents/plugins/**"
+      - ".github/workflows/codex-plugin.yml"
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            label: macOS arm64
+          - os: macos-13
+            label: macOS x64
+          - os: windows-2022
+            label: Windows x64
+          - os: ubuntu-22.04
+            label: Linux x64
+          - os: ubuntu-24.04-arm
+            label: Linux arm64
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build, test, and package the Codex plugin
+        run: node scripts/build-codex-plugin.mjs
+      - name: Verify standalone MCP compatibility
+        run: node scripts/test-interpss-mcp.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: interpss-agent-codex-${{ matrix.os }}
+          path: dist/interpss-agent-codex-1.0.1.tgz*

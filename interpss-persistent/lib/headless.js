@@ -9,24 +9,70 @@
 //
 // The `fs` shim mirrors the semantics the tool code relies on (verified against
 // every call site in lib/index.js):
-//   - resolve() returns something opaque that the other methods accept; a path
-//     string is enough, and listDir entries carry absolute `target` strings.
+//   - resolve() returns an absolute path after checking it stays beneath the
+//     workspace and resolves through symlinks to a location that is still inside;
+//     listDir entries carry absolute `target` strings.
 //   - stat() returns undefined for a missing path instead of throwing, which the
 //     call sites test with `!== undefined`.
 //   - listDir() throws for a missing directory, which the call sites catch.
 //   - listDir() entries are { name, type: 'file' | 'directory', target }.
-import { readdir, readFile, stat, writeFile, mkdir } from 'node:fs/promises'
-import { dirname, resolve as resolvePath } from 'node:path'
+import { lstat, readdir, readFile, realpath, stat, writeFile, mkdir } from 'node:fs/promises'
+import { dirname, resolve as resolvePath, sep } from 'node:path'
 
 import { createJavaBridgeProvider } from './index.js'
 
 // The three services the 8 chat tools reach for. `shell`, `subprocess`,
 // `sessions`, `agents`, `typert` and `interpss` are deliberately absent: the
 // tools have no shell-out path and no other host service dependency.
-function headlessFs() {
+function inside(root, target) {
+  return target === root || target.startsWith(root + sep)
+}
+
+function headlessFs(workspaceRoot) {
+  async function resolveWithinWorkspace(path) {
+    const absolute = resolvePath(String(path))
+    const root = resolvePath(workspaceRoot)
+    if (!inside(root, absolute)) {
+      const error = new Error('path is outside the active workspace: ' + absolute)
+      error.code = 'PATH_OUTSIDE_WORKSPACE'
+      throw error
+    }
+    const realRoot = await realpath(root)
+    let ancestor = absolute
+    for (;;) {
+      let info
+      try {
+        info = await lstat(ancestor)
+      } catch (error) {
+        if (!error || error.code !== 'ENOENT') throw error
+        const parent = dirname(ancestor)
+        if (parent === ancestor) {
+          throw new Error('cannot resolve a path inside the active workspace: ' + absolute)
+        }
+        ancestor = parent
+        continue
+      }
+      let real
+      try {
+        real = await realpath(ancestor)
+      } catch (error) {
+        const outside = new Error('path resolves through an unusable symbolic link: ' + absolute)
+        outside.code = 'PATH_OUTSIDE_WORKSPACE'
+        throw outside
+      }
+      if (!inside(realRoot, real)) {
+        const error = new Error('path resolves outside the active workspace: ' + absolute)
+        error.code = 'PATH_OUTSIDE_WORKSPACE'
+        throw error
+      }
+      break
+    }
+    return absolute
+  }
+
   return {
     async resolve(path) {
-      return resolvePath(String(path))
+      return await resolveWithinWorkspace(path)
     },
     async readText(path) {
       return await readFile(String(path), 'utf8')
@@ -70,7 +116,7 @@ function headlessFs() {
 // `resolveWorkspaceRoot` falls through to once `sessions` and `agents` are
 // absent — so every tool acts on `root` no matter which call path resolves it.
 export function createHeadlessContext({ root }) {
-  const fs = headlessFs()
+  const fs = headlessFs(root)
   const bridge = createJavaBridgeProvider()
   const sandboxPolicy = { workspaceRoot: root }
   return {

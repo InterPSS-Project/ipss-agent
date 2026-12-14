@@ -18,7 +18,7 @@
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { mkdir, cp, lstat, realpath, rename, rm, writeFile } from 'node:fs/promises'
-import { basename, dirname, resolve as resolvePath, sep } from 'node:path'
+import { basename, dirname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 
 // --- Workspace explorer mutations (0.8.14) ---------------------------------
@@ -266,7 +266,7 @@ function stripWspacePrefix(value) {
 
 // Accept a workspace-relative data/… path (optionally written as wspace/data/…), an
 // absolute path containing /wspace/data/, or an exact preset label.
-function resolveCaseArgument(raw) {
+export function resolveCaseArgument(raw) {
   const value = stripWspacePrefix(raw)
   if (value === '') return { ok: false, error: 'empty case selector' }
   for (const preset of IPSS_PRESETS) {
@@ -286,7 +286,7 @@ function resolveCaseArgument(raw) {
   }
 }
 
-function relativeCasePath(absPath) {
+export function relativeCasePath(absPath) {
   const marker = String(absPath).indexOf(WS_DATA_MARKER)
   return marker >= 0 ? 'data/' + String(absPath).slice(marker + WS_DATA_MARKER.length) : String(absPath)
 }
@@ -1593,6 +1593,18 @@ function rememberLoadedCounts(busCount, branchCount) {
   if (typeof branchCount === 'number' && Number.isFinite(branchCount)) lastLoadedBranchCount = branchCount
 }
 
+// Snapshot of the case the process-owned bridge currently holds. The standalone
+// MCP server and the Codex adapter use this for status without booting a JVM.
+export function loadedCaseSnapshot() {
+  const value = {
+    case: lastLoadedAbs === null ? '' : relativeCasePath(lastLoadedAbs),
+    bridgeStarted: bridgePromise !== null,
+  }
+  if (lastLoadedBusCount !== null) value.busCount = lastLoadedBusCount
+  if (lastLoadedBranchCount !== null) value.branchCount = lastLoadedBranchCount
+  return value
+}
+
 // Locate the uber JAR the embedded JVM loads. `IPSS_UBER_JAR` wins (the
 // standalone MCP server passes its `--jar` through it); otherwise the
 // highest-versioned <root>/target/ipss-agent-cmd-*-uber.jar, newest file on a
@@ -1801,6 +1813,70 @@ function applyCsvSort(rows, header, column, desc) {
   }
   const sorted = rows.slice().sort(compare)
   return { rows: sorted, column: names[index].trim(), desc: desc }
+}
+
+// Shared bounded CSV reader for the DSH RPC and Codex MCP Apps explorer. The
+// path pattern names every result family an app may page and rejects arbitrary
+// workspace files before the filesystem is touched.
+export async function readResultCsvPage(ctx, root, input) {
+  const fs = ctx.get('fs')
+  if (fs === undefined) return { ok: false, error: 'fs service unavailable' }
+  const path = input && typeof input.path === 'string' ? input.path : ''
+  if (!/^data\/[A-Za-z0-9_.\/-]+\/result\/(?:copied\/)?[A-Za-z0-9_.-]+_DF_(bus|branch|gen|load|contingency|optadj_branch|optadj_gen)\.csv$/.test(path)) {
+    return { ok: false, error: 'Invalid result path: ' + path }
+  }
+  const start = input && typeof input.start === 'number' && input.start > 0 ? Math.floor(input.start) : 0
+  const limit = input && typeof input.limit === 'number' && input.limit > 0 ? Math.floor(input.limit) : 200
+  if (typeof root !== 'string' || root === '') {
+    return { ok: false, error: 'could not resolve the session workspace root' }
+  }
+  let text
+  try {
+    const target = await fs.resolve(root + '/wspace/' + path)
+    if (typeof fs.processPath === 'function') {
+      const realWspace = await realpath(root + '/wspace')
+      const realTarget = await realpath(fs.processPath(target))
+      const rel = relative(realWspace, realTarget)
+      if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
+        return { ok: false, error: 'result path escapes wspace: ' + path }
+      }
+    }
+    text = await fs.readText(target)
+  } catch (e) {
+    if (e && e.code === 'PATH_OUTSIDE_WORKSPACE') {
+      return { ok: false, error: e.message }
+    }
+    return { ok: false, error: 'cannot read result file: ' + path }
+  }
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n')
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
+  if (lines.length === 0) {
+    return {
+      ok: true,
+      header: '',
+      rows: [],
+      totalRows: 0,
+      hasMore: false,
+      sortColumn: null,
+      sortDesc: false,
+    }
+  }
+  const header = lines[0]
+  const data = lines.slice(1)
+  const applied = applyCsvSort(data, header, input && input.sortColumn, input && input.sortDesc === true)
+  const totalRows = applied.rows.length
+  const dataStart = Math.min(start, totalRows)
+  const dataEnd = Math.min(dataStart + limit, totalRows)
+  return {
+    ok: true,
+    header: header,
+    rows: applied.rows.slice(dataStart, dataEnd),
+    totalRows: totalRows,
+    start: dataStart,
+    hasMore: dataEnd < totalRows,
+    sortColumn: applied.column,
+    sortDesc: applied.desc,
+  }
 }
 
 class InterpssService extends TypertRemoteService {
@@ -2207,52 +2283,9 @@ class InterpssService extends TypertRemoteService {
   }
 
   async readCsv(input) {
-    const fs = this.ctx.get('fs')
-    if (fs === undefined) return { ok: false, error: 'fs service unavailable' }
-    const path = input && typeof input.path === 'string' ? input.path : ''
-    // The result families the tab may page. This must name EVERY table a client read can ask for:
-    // the OptAdj pair was missing here in 0.7.6, so the Diagram tab's reads came back
-    // `Invalid result path`, the loading map stayed null and both OptAdj tooltip lines were silently
-    // empty (0.7.7). Guard §11 runs this very pattern against the names the client looks up.
-    if (!/^data\/[A-Za-z0-9_.\/-]+\/result\/(?:copied\/)?[A-Za-z0-9_.-]+_DF_(bus|branch|gen|load|contingency|optadj_branch|optadj_gen)\.csv$/.test(path)) {
-      return { ok: false, error: 'Invalid result path: ' + path }
-    }
-    const start = (input && typeof input.start === 'number' && input.start > 0) ? Math.floor(input.start) : 0
-    const limit = (input && typeof input.limit === 'number' && input.limit > 0) ? Math.floor(input.limit) : 200
     const root = this.resolveWorkspaceRoot(input && input.sessionId)
     if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
-    const wspace = root + '/wspace'
-    let text
-    try {
-      const target = await fs.resolve(wspace + '/' + path)
-      text = await fs.readText(target)
-    } catch (e) {
-      return { ok: false, error: 'cannot read result file: ' + path }
-    }
-    const lines = String(text).replace(/\r\n/g, '\n').split('\n')
-    while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
-    if (lines.length === 0) {
-      return { ok: true, header: '', rows: [], totalRows: 0, hasMore: false, sortColumn: null, sortDesc: false }
-    }
-    const header = lines[0]
-    let data = lines.slice(1)
-    // Sorting happens here, before the page is sliced, so a sorted table is sorted over
-    // the whole file rather than over the rows the caller happens to have loaded.
-    const applied = applyCsvSort(data, header, input && input.sortColumn, input && input.sortDesc === true)
-    data = applied.rows
-    const totalRows = data.length
-    const dataStart = Math.min(start, data.length)
-    const dataEnd = Math.min(dataStart + limit, data.length)
-    const rows = dataStart < data.length ? data.slice(dataStart, dataEnd) : []
-    return {
-      ok: true,
-      header: header,
-      rows: rows,
-      totalRows: totalRows,
-      hasMore: dataEnd < data.length,
-      sortColumn: applied.column,
-      sortDesc: applied.desc,
-    }
+    return await readResultCsvPage(this.ctx, root, input)
   }
 
       async busConnections(input) {

@@ -90,6 +90,15 @@ scrubbed environment, so neither `cwd` nor `IPSS_WORKSPACE` can be assumed.
 - **Not implemented:** request cancellation, progress notifications, resources,
   prompts, and more than one connection per process.
 
+## Codex Desktop adapter
+
+The installable Codex plugin under `plugins/ipss-agent` imports the same
+`createChatToolDefinitions` and `createHeadlessContext` implementation through
+`lib/mcp-runtime.js`. It adds workspace activation, bounded asynchronous jobs,
+report/CSV tools, and an MCP Apps result card; the standalone server above keeps
+its original eight-tool surface. Build and install the Codex package with
+`scripts/build-codex-plugin.mjs`.
+
 ## Verify
 
 ```

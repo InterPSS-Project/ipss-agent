@@ -1,0 +1,3 @@
+[features]
+apps = true
+enable_mcp_apps = true

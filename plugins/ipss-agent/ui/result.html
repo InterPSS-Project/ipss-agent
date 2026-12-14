@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>InterPSS Result</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: var(--color-background-primary, light-dark(rgb(255 255 255), rgb(24 24 24)));
+        --subtle: var(--color-background-secondary, light-dark(rgb(245 246 248), rgb(45 45 45)));
+        --subtle-strong: var(--color-background-tertiary, light-dark(rgb(238 240 243), rgb(54 54 54)));
+        --ink: var(--color-text-primary, light-dark(rgb(26 28 31), rgb(255 255 255)));
+        --muted: var(--color-text-secondary, light-dark(rgb(26 28 31 / 56%), rgb(255 255 255 / 52%)));
+        --line: var(--color-border-secondary, light-dark(rgb(26 28 31 / 10%), rgb(255 255 255 / 10%)));
+        --line-strong: var(--color-border-primary, light-dark(rgb(26 28 31 / 18%), rgb(255 255 255 / 18%)));
+        --brand: var(--color-text-info, light-dark(rgb(51 156 255), rgb(131 195 255)));
+        --brand-soft: var(--color-background-info, light-dark(rgb(229 242 255), rgb(13 39 63)));
+        --brand-ink: var(--color-text-inverse, light-dark(rgb(255 255 255), rgb(13 13 13)));
+        --ok: var(--color-text-success, light-dark(rgb(0 162 64), rgb(64 201 119)));
+        --warn: var(--color-text-warning, light-dark(rgb(226 85 7), rgb(255 133 73)));
+        --danger: var(--color-text-danger, light-dark(rgb(224 46 42), rgb(255 103 100)));
+        --font-ui: var(--font-sans, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+        --font-code: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      }
+      :root[data-theme="light"] { color-scheme: light; }
+      :root[data-theme="dark"] { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      html, body { background: transparent; }
+      body { margin: 0; color: var(--ink); font-family: var(--font-ui); }
+      button, select { font: inherit; }
+      .card {
+        min-width: min(100%, 320px);
+        border: 1px solid var(--line);
+        border-radius: var(--border-radius-lg, 14px);
+        background: var(--bg);
+        box-shadow: var(--shadow-sm, 0 1px 2px -1px rgb(0 0 0 / 8%));
+        padding: 14px;
+      }
+      .head { display: flex; align-items: center; gap: 10px; }
+      .mark {
+        width: 31px; height: 31px; border-radius: 9px; display: grid; place-items: center;
+        color: #fff; font-size: 11px; font-weight: 800;
+        background: linear-gradient(145deg, #f59e0b, #df4e14);
+      }
+      .title { min-width: 0; flex: 1; }
+      .title h2 { margin: 0; font-size: 14px; line-height: 1.25; }
+      .case {
+        margin-top: 3px; color: var(--muted); font: 11px var(--font-code);
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .badge {
+        padding: 4px 8px; border: 1px solid transparent; border-radius: 999px; background: var(--subtle);
+        color: var(--muted); font-size: 11px; font-weight: 650; white-space: nowrap;
+      }
+      .badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--subtle)); }
+      .badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--subtle)); }
+      .badge.fail { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--subtle)); }
+      .metrics {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+        gap: 8px; margin-top: 12px;
+      }
+      .metric { min-width: 0; padding: 8px 10px; border-radius: 9px; background: var(--subtle); }
+      .metric .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+      .metric .value { margin-top: 3px; font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .message { margin-top: 10px; font-size: 12px; line-height: 1.45; white-space: pre-wrap; }
+      .message.error { color: var(--danger); }
+      details { margin-top: 10px; }
+      summary { cursor: pointer; color: var(--brand); font-size: 12px; font-weight: 650; }
+      pre {
+        margin: 8px 0 0; padding: 10px; max-height: 210px; overflow: auto;
+        border-radius: 9px; background: var(--subtle); color: var(--ink);
+        font: 11px/1.45 var(--font-code); white-space: pre-wrap;
+      }
+      .files { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+      .files li { padding: 3px 7px; border-radius: 999px; background: var(--subtle); color: var(--muted); font: 10px var(--font-code); }
+      .toolbar {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+        margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line);
+      }
+      .toolbar .spacer { flex: 1; }
+      .btn {
+        min-height: 29px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 8px;
+        background: var(--subtle); color: var(--ink); cursor: pointer; font-size: 11px; font-weight: 600;
+      }
+      .btn:hover { border-color: var(--brand); background: var(--subtle-strong); }
+      .btn[aria-pressed="true"] { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+      .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+      .btn:disabled { opacity: .55; cursor: progress; }
+      .table-panel { margin-top: 9px; }
+      .table-status { min-height: 16px; color: var(--muted); font-size: 11px; }
+      .table-wrap { margin-top: 6px; max-height: 310px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; }
+      table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11px; }
+      th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      th {
+        position: sticky; top: 0; z-index: 1; text-align: left; cursor: pointer;
+        background: var(--subtle); color: var(--ink); font-weight: 650;
+      }
+      td { color: var(--ink); font-family: var(--font-code); }
+      tr:last-child td { border-bottom: 0; }
+      .loading { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border: 2px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .empty { padding: 10px 0; color: var(--muted); font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="root" class="card">
+      <div class="head">
+        <div class="mark">iP</div>
+        <div class="title"><h2>InterPSS result</h2><div class="case">Waiting for tool result...</div></div>
+      </div>
+    </div>
+    <script type="module">
+      const root = document.getElementById("root");
+      const pending = new Map();
+      let nextId = 0;
+      let bridgeReady;
+      let currentValue = null;
+      let currentData = null;
+      let currentTool = "";
+      let pollGeneration = 0;
+      let hostContext = null;
+      const tableState = {
+        scope: "",
+        path: "",
+        header: [],
+        rows: [],
+        totalRows: 0,
+        hasMore: false,
+        sortColumn: "",
+        sortDesc: false,
+        loading: false,
+      };
+
+      function post(message) {
+        window.parent.postMessage(message, "*");
+      }
+
+      function rpc(method, params) {
+        return new Promise((resolve, reject) => {
+          const id = ++nextId;
+          pending.set(id, { resolve, reject });
+          post({ jsonrpc: "2.0", id, method, params });
+        });
+      }
+
+      function notify(method, params) {
+        post({ jsonrpc: "2.0", method, params });
+      }
+
+      window.addEventListener("message", (event) => {
+        if (event.source !== window.parent) return;
+        const message = event.data;
+        if (!message || message.jsonrpc !== "2.0") return;
+        if (typeof message.id === "number") {
+          const entry = pending.get(message.id);
+          if (!entry) return;
+          pending.delete(message.id);
+          if (message.error) entry.reject(message.error);
+          else entry.resolve(message.result);
+          return;
+        }
+        if (message.method === "ui/notifications/tool-input") {
+          currentTool = String(message.params?.name || message.params?.toolName || "");
+        }
+        if (message.method === "ui/notifications/host-context-changed") {
+          applyHostContext(message.params);
+        }
+        if (message.method === "ui/notifications/tool-result") {
+          render(message.params);
+        }
+      }, { passive: true });
+
+      function applyHostContext(context) {
+        if (!context || typeof context !== "object") return;
+        hostContext = {
+          ...(hostContext || {}),
+          ...context,
+          styles: {
+            ...(hostContext?.styles || {}),
+            ...(context.styles || {}),
+            variables: {
+              ...(hostContext?.styles?.variables || {}),
+              ...(context.styles?.variables || {}),
+            },
+            css: {
+              ...(hostContext?.styles?.css || {}),
+              ...(context.styles?.css || {}),
+            },
+          },
+        };
+        const documentRoot = document.documentElement;
+        if (hostContext.theme === "light" || hostContext.theme === "dark") {
+          documentRoot.dataset.theme = hostContext.theme;
+          documentRoot.style.colorScheme = hostContext.theme;
+        }
+        for (const [name, value] of Object.entries(hostContext.styles.variables)) {
+          if (typeof value === "string" && value !== "") {
+            documentRoot.style.setProperty(name, value);
+          }
+        }
+        const fonts = hostContext.styles.css?.fonts;
+        if (typeof fonts === "string" && fonts.trim() !== "") {
+          let hostFonts = document.getElementById("host-fonts");
+          if (!hostFonts) {
+            hostFonts = document.createElement("style");
+            hostFonts.id = "host-fonts";
+            document.head.appendChild(hostFonts);
+          }
+          hostFonts.textContent = fonts;
+        }
+      }
+
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+      }
+
+      function unwrap(params) {
+        if (!params) return null;
+        const direct = params.structuredContent;
+        if (direct) return direct;
+        if (params.result?.structuredContent) return params.result.structuredContent;
+        if (params.result && typeof params.result === "object") return params.result;
+        if (params.content && !params.result) return params;
+        return params;
+      }
+
+      function number(value) {
+        return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+      }
+
+      function isJob(value) {
+        return value && typeof value.jobId === "string" && typeof value.status === "string";
+      }
+
+      function payloadData(value) {
+        if (!value) return null;
+        if (isJob(value) && value.result && typeof value.result === "object") return value.result;
+        return value;
+      }
+
+      function titleFor(value, data) {
+        if (value?.status === "failed" || data?.ok === false) return "InterPSS operation failed";
+        if (data?.converged === true) return "AC load flow solved";
+        if (data?.reportType) return String(data.reportType).toUpperCase() + " report generated";
+        if (data?.networkInfo) return "InterPSS network information";
+        if (value?.type) return String(value.type).replaceAll("_", " ");
+        return "InterPSS result";
+      }
+
+      function badgeFor(value, data) {
+        if (value?.status === "failed" || data?.ok === false) return ["Failed", "fail"];
+        if (value?.status === "queued" || value?.status === "running") return [value.stage || value.status, "warn"];
+        if (data?.converged === true) return ["Converged", "ok"];
+        if (value?.status === "completed" || data?.ok === true) return ["Completed", "ok"];
+        return ["Ready", ""];
+      }
+
+      function fileEnding(files, suffix) {
+        if (!Array.isArray(files)) return "";
+        return files.find((name) => typeof name === "string" && name.endsWith(suffix)) || "";
+      }
+
+      function tableActions(data) {
+        if (!data || typeof data !== "object") return [];
+        const actions = [];
+        const directory = typeof data.resultDir === "string" ? data.resultDir : "";
+        const files = Array.isArray(data.files) ? data.files : [];
+        if (directory !== "") {
+          for (const [scope, label, suffix] of [
+            ["bus", "Bus", "_DF_bus.csv"],
+            ["branch", "Branch", "_DF_branch.csv"],
+            ["gen", "Gen", "_DF_gen.csv"],
+            ["load", "Load", "_DF_load.csv"],
+          ]) {
+            const name = fileEnding(files, suffix);
+            if (name !== "") actions.push({ scope, label, path: directory + "/" + name });
+          }
+        }
+        const contingency = typeof data.contingencyCsv === "string"
+          ? data.contingencyCsv
+          : fileEnding(files, "_DF_contingency.csv");
+        if (typeof data.contingencyCsv === "string" && directory !== "") {
+          actions.push({ scope: "contingency", label: "Contingency", path: directory + "/" + contingency });
+        } else if (contingency !== "" && directory !== "") {
+          actions.push({ scope: "contingency", label: "Contingency", path: directory + "/" + contingency });
+        }
+        if (directory !== "") {
+          const gen = typeof data.genFile === "string" ? data.genFile : fileEnding(files, "_DF_optadj_gen.csv");
+          const branch = typeof data.branchFile === "string"
+            ? data.branchFile
+            : fileEnding(files, "_DF_optadj_branch.csv");
+          if (gen !== "") actions.push({ scope: "optadj-gen", label: "OptAdj Gen", path: directory + "/" + gen });
+          if (branch !== "") actions.push({ scope: "optadj-branch", label: "OptAdj Branch", path: directory + "/" + branch });
+        }
+        return actions;
+      }
+
+      function reportActions(data) {
+        if (!data || typeof data !== "object") return [];
+        if (data.reportType === "aclf" || data.reportType === "nerc") return [];
+        const actions = [];
+        const files = Array.isArray(data.files) ? data.files : [];
+        const hasContingency = typeof data.contingencyCsv === "string"
+          || files.some((name) => String(name).endsWith("_DF_contingency.csv"));
+        if (hasContingency) actions.push({ type: "nerc", label: "NERC Report" });
+        if (files.some((name) => String(name).endsWith("_DF_bus.csv"))) {
+          actions.push({ type: "aclf", label: "ACLF Report" });
+        }
+        return actions;
+      }
+
+      function metrics(data, value) {
+        const entries = [];
+        if (number(data?.busCount)) entries.push(["Active buses", number(data.busCount)]);
+        if (number(data?.branchCount)) entries.push(["Active branches", number(data.branchCount)]);
+        if (typeof data?.converged === "boolean") entries.push(["Converged", data.converged ? "Yes" : "No"]);
+        if (number(value?.elapsedMs || data?.elapsedMs)) entries.push(["Elapsed", `${number(value?.elapsedMs || data?.elapsedMs)} ms`]);
+        if (data?.threshold !== undefined) entries.push(["Threshold", `${data.threshold}%`]);
+        if (data?.overloads !== undefined) entries.push(["Overloads", String(data.overloads)]);
+        if (data?.gensAdjusted !== undefined) entries.push(["Gens adjusted", String(data.gensAdjusted)]);
+        return entries;
+      }
+
+      function resetTable() {
+        Object.assign(tableState, {
+          scope: "", path: "", header: [], rows: [], totalRows: 0, hasMore: false,
+          sortColumn: "", sortDesc: false, loading: false,
+        });
+      }
+
+      function render(params) {
+        const value = unwrap(params);
+        if (!value) return;
+        currentValue = value;
+        currentData = payloadData(value);
+        resetTable();
+        drawCard();
+        if (isJob(value) && (value.status === "queued" || value.status === "running")) {
+          pollJob(value.jobId, ++pollGeneration);
+        }
+      }
+
+      function drawCard() {
+        const value = currentValue;
+        const data = currentData;
+        if (!data && !value) return;
+        const failed = value?.status === "failed" || data?.ok === false;
+        const running = value?.status === "queued" || value?.status === "running";
+        const [badge, badgeClass] = badgeFor(value, data);
+        const caseName = data?.case || value?.input?.case || "";
+        const message = failed
+          ? String(value?.error?.message || value?.error || data?.error || "Unknown InterPSS error")
+          : running
+            ? String(value.stage || "InterPSS operation is running")
+            : "";
+        const metricRows = metrics(data, value);
+        const files = [
+          ...(Array.isArray(data?.files) ? data.files : []),
+          data?.contingencyCsv,
+          data?.genFile,
+          data?.branchFile,
+          data?.reportPath,
+        ].filter(Boolean);
+        const uniqueFiles = [...new Set(files.map(String))];
+        const tables = tableActions(data);
+        const reports = reportActions(data);
+        const networkInfo = data?.networkInfo || "";
+        root.innerHTML = `
+          <div class="head">
+            <div class="mark">iP</div>
+            <div class="title">
+              <h2>${escapeHtml(titleFor(value, data))}</h2>
+              <div class="case">${escapeHtml(caseName || data?.resultDir || "InterPSS")}</div>
+            </div>
+            <span class="badge ${badgeClass}">${resetRunning(running)}${escapeHtml(badge)}</span>
+          </div>
+          ${metricRows.length ? `<div class="metrics">${metricRows.map(([label, metric]) => `
+            <div class="metric"><div class="label">${escapeHtml(label)}</div><div class="value">${escapeHtml(metric)}</div></div>
+          `).join("")}</div>` : ""}
+          ${message ? `<div class="message ${failed ? "error" : ""}">${escapeHtml(message)}</div>` : ""}
+          ${networkInfo ? `<details><summary>Network information</summary><pre>${escapeHtml(networkInfo)}</pre></details>` : ""}
+          ${uniqueFiles.length ? `<ul class="files">${uniqueFiles.map((file) => `<li>${escapeHtml(file)}</li>`).join("")}</ul>` : ""}
+          ${tables.length || reports.length ? `<div class="toolbar">
+            ${tables.map((action) => `<button class="btn" data-table="${escapeHtml(action.scope)}" data-path="${escapeHtml(action.path)}">${escapeHtml(action.label)}</button>`).join("")}
+            <span class="spacer"></span>
+            ${reports.map((action) => `<button class="btn primary" data-report="${escapeHtml(action.type)}">${escapeHtml(action.label)}</button>`).join("")}
+          </div>` : ""}
+          <div id="reportMessage"></div>
+          <div id="tablePanel" class="table-panel"></div>
+        `;
+        root.querySelectorAll("[data-table]").forEach((button) => {
+          button.addEventListener("click", () => openTable(button.dataset.table, button.dataset.path));
+        });
+        root.querySelectorAll("[data-report]").forEach((button) => {
+          button.addEventListener("click", () => generateReport(button.dataset.report, button));
+        });
+      }
+
+      function resetRunning(running) {
+        return running ? '<span class="loading" aria-hidden="true"></span>' : "";
+      }
+
+      async function pollJob(jobId, generation) {
+        let job = currentValue;
+        while (job && (job.status === "queued" || job.status === "running") && generation === pollGeneration) {
+          try {
+            const response = await callTool("interpss_job_status", { jobId, waitSeconds: 10 });
+            job = unwrap(response);
+            if (!job) break;
+            currentValue = job;
+            currentData = payloadData(job);
+            drawCard();
+          } catch (error) {
+            showReportMessage("Job polling failed: " + (error?.message || error), true);
+            break;
+          }
+        }
+      }
+
+      async function callTool(name, args) {
+        await bridgeReady;
+        return await rpc("tools/call", { name, arguments: args || {} });
+      }
+
+      function showReportMessage(message, error = false) {
+        const host = document.getElementById("reportMessage");
+        if (!host) return;
+        host.innerHTML = `<div class="message ${error ? "error" : ""}">${escapeHtml(message)}</div>`;
+      }
+
+      function parseHeader(value) {
+        return String(value || "").split(",").map((name) => name.trim()).filter(Boolean);
+      }
+
+      function parseRow(value) {
+        return String(value || "").split(",");
+      }
+
+      async function openTable(scope, path) {
+        if (!path) return;
+        if (tableState.scope === scope && tableState.path === path) {
+          resetTable();
+          drawTable();
+          return;
+        }
+        resetTable();
+        tableState.scope = scope;
+        tableState.path = path;
+        await loadTablePage(true);
+      }
+
+      async function loadTablePage(append) {
+        if (tableState.loading || !tableState.path) return;
+        tableState.loading = true;
+        drawTable();
+        try {
+          const response = await callTool("interpss_read_rows", {
+            path: tableState.path,
+            start: append ? tableState.rows.length : 0,
+            limit: 100,
+            sortColumn: tableState.sortColumn || undefined,
+            sortDesc: tableState.sortDesc,
+          });
+          const page = unwrap(response);
+          if (!page || page.ok !== true) throw new Error(page?.error || "Could not read result rows");
+          tableState.header = parseHeader(page.header);
+          const nextRows = Array.isArray(page.rows) ? page.rows.map(parseRow) : [];
+          tableState.rows = append ? tableState.rows.concat(nextRows) : nextRows;
+          tableState.totalRows = Number(page.totalRows || tableState.rows.length);
+          tableState.hasMore = page.hasMore === true;
+          tableState.sortColumn = page.sortColumn || tableState.sortColumn;
+          tableState.sortDesc = page.sortDesc === true;
+        } catch (error) {
+          showReportMessage("Table load failed: " + (error?.message || error), true);
+        } finally {
+          tableState.loading = false;
+          drawTable();
+        }
+      }
+
+      function drawTable() {
+        const host = document.getElementById("tablePanel");
+        if (!host) return;
+        if (!tableState.scope) {
+          host.innerHTML = "";
+          return;
+        }
+        if (tableState.header.length === 0 && tableState.loading) {
+          host.innerHTML = '<div class="table-status"><span class="loading"></span>Loading result table...</div>';
+          return;
+        }
+        const rows = tableState.rows.map((row) => `<tr>${tableState.header.map((_, index) => `<td>${escapeHtml(row[index] ?? "")}</td>`).join("")}</tr>`).join("");
+        host.innerHTML = `
+          <div class="table-status">${tableState.rows.length} of ${tableState.totalRows} rows${tableState.loading ? " - loading..." : ""}</div>
+          <div class="table-wrap" id="tableWrap">
+            <table>
+              <thead><tr>${tableState.header.map((name) => {
+                const active = tableState.sortColumn.toLowerCase() === name.toLowerCase();
+                const mark = active ? (tableState.sortDesc ? " ▼" : " ▲") : "";
+                return `<th data-column="${escapeHtml(name)}">${escapeHtml(name + mark)}</th>`;
+              }).join("")}</tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        `;
+        root.querySelectorAll("[data-table]").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.table === tableState.scope));
+        });
+        host.querySelectorAll("th[data-column]").forEach((cell) => {
+          cell.addEventListener("click", async () => {
+            const column = cell.dataset.column;
+            tableState.sortDesc = tableState.sortColumn === column ? !tableState.sortDesc : false;
+            tableState.sortColumn = column;
+            tableState.rows = [];
+            await loadTablePage(false);
+          });
+        });
+        const wrap = document.getElementById("tableWrap");
+        wrap?.addEventListener("scroll", () => {
+          if (!tableState.hasMore || tableState.loading) return;
+          if (wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 40) loadTablePage(true);
+        }, { passive: true });
+      }
+
+      async function generateReport(reportType, button) {
+        button.disabled = true;
+        showReportMessage("Generating " + reportType.toUpperCase() + " report...");
+        try {
+          let value = unwrap(await callTool("interpss_generate_report", {
+            case: currentData?.case,
+            reportType,
+          }));
+          while (isJob(value) && (value.status === "queued" || value.status === "running")) {
+            value = unwrap(await callTool("interpss_job_status", {
+              jobId: value.jobId,
+              waitSeconds: 10,
+            }));
+          }
+          const data = payloadData(value);
+          if (value?.status === "failed" || data?.ok === false) {
+            throw new Error(value?.error?.message || data?.error || "Report generation failed");
+          }
+          const reportPath = data?.reportPath || "";
+          showReportMessage("Report generated: wspace/" + reportPath);
+          const host = document.getElementById("reportMessage");
+          if (reportPath && host) {
+            const openButton = document.createElement("button");
+            openButton.className = "btn";
+            openButton.textContent = "Send to Codex";
+            openButton.style.marginTop = "7px";
+            openButton.addEventListener("click", () => requestOpen(reportPath));
+            host.appendChild(openButton);
+          }
+        } catch (error) {
+          showReportMessage(error?.message || String(error), true);
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      async function requestOpen(reportPath) {
+        await bridgeReady;
+        await rpc("ui/message", {
+          role: "user",
+          content: [{
+            type: "text",
+            text: "Open the generated InterPSS report at wspace/" + reportPath + " in the Codex file viewer.",
+          }],
+        });
+      }
+
+      bridgeReady = (async () => {
+        try {
+          const initialized = await rpc("ui/initialize", {
+            appInfo: { name: "interpss-result", version: "1.0.1" },
+            appCapabilities: {},
+            protocolVersion: "2026-01-26",
+          });
+          applyHostContext(initialized?.hostContext || initialized || {});
+          if (hostContext?.theme === undefined && window.openai?.theme) {
+            applyHostContext({ theme: window.openai.theme });
+          }
+          notify("ui/notifications/initialized", {});
+        } catch (error) {
+          root.innerHTML = `<div class="empty">Could not initialize the InterPSS result card: ${escapeHtml(error?.message || error)}</div>`;
+          throw error;
+        }
+      })();
+    </script>
+  </body>
+</html>

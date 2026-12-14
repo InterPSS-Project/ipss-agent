@@ -51,6 +51,21 @@ Install(update) InterPSS DSH plugin
 
 Open the iPSS Agent folder as a workspace in DSH. You can then run the power system simulation workflow or chat following the DSH plugin user guide.
 
+#### Codex Desktop plugin setup
+
+Build and install the Codex plugin after opening this repository:
+
+```bash
+node scripts/build-codex-plugin.mjs
+codex plugin marketplace add .
+codex plugin add interpss-agent@interpss-workspace
+```
+
+Start a new Codex chat and run `$ipss-setup`. The plugin reuses the existing
+InterPSS MCP implementation and adds sortable result tables and report actions
+through an interactive MCP Apps card. See
+[docs/codex-desktop-plugin.md](docs/codex-desktop-plugin.md).
+
 ## User Guide
 
 - InterPSS DSH Plugin user guide [dsh_plugin_user_guide.md](docs/user_guide/dsh_plugin_user_guide.md)
@@ -87,6 +102,7 @@ Open the iPSS Agent folder as a workspace in DSH. You can then run the power sys
 | `IpssCmd` (Java CLI) usage        | [IpssCmd.md](IpssCmd.md)                         |
 | Markdown report generator         | [GenReport.md](GenReport.md)                     |
 | DeepSeek Harness DSH plugin       | [InstallDSHPlugin.md](InstallDSHPlugin.md)       |
+| Codex Desktop plugin              | [docs/codex-desktop-plugin.md](docs/codex-desktop-plugin.md) |
 | InterPSS chat tools               | [docs/interpss-tools.md](docs/interpss-tools.md) |
 
 

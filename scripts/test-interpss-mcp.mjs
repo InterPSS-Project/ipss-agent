@@ -28,9 +28,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN_DIR = join(ROOT, 'interpss-persistent');
-const NPM_CACHE = process.env.IPSS_NPM_CACHE || '/tmp/npm-cache-ipss';
+const NPM_CACHE = process.env.IPSS_NPM_CACHE || join(tmpdir(), 'npm-cache-ipss');
 const WORKSPACE = ROOT;
 const TEMP = join(tmpdir(), 'interpss-mcp-guard-' + process.pid);
+const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 let failures = 0;
 function check(label, cond, detail) {
@@ -39,9 +40,10 @@ function check(label, cond, detail) {
 }
 
 function npm(args, options) {
-  return execFileSync('npm', args, {
+  return execFileSync(NPM, args, {
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
+    shell: process.platform === 'win32',
     ...options,
     env: { ...process.env, npm_config_cache: NPM_CACHE, ...(options && options.env ? options.env : {}) },
   });

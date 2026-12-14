@@ -18,11 +18,11 @@
 import { existsSync, readFileSync, appendFileSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 
-import { Server } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 
 import { createChatToolDefinitions, resolveUberJar } from './index.js'
 import { createHeadlessContext, createSerialQueue } from './headless.js'
+import { createInterpssMcpServer } from './mcp-runtime.js'
 
 const PACKAGE_VERSION = (() => {
   try {
@@ -116,83 +116,6 @@ function note(line) {
   }
 }
 
-// --- argument validation ---------------------------------------------------
-// The DSH tool registry validates model arguments before execution; over MCP
-// there is no registry, so the same outer contract is enforced here: an object,
-// no unknown keys when the tool declares additionalProperties:false, required
-// keys present, and top-level types honored. Nested schemas are left to the tool
-// bodies, which already parse and reject their own config objects.
-function typeProblem(spec, value, key) {
-  const type = spec && typeof spec.type === 'string' ? spec.type : ''
-  if (type === 'string' && typeof value !== 'string') return 'argument "' + key + '" must be a string'
-  if (type === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) {
-    return 'argument "' + key + '" must be a number'
-  }
-  if (type === 'integer' && (!Number.isInteger(value))) return 'argument "' + key + '" must be an integer'
-  if (type === 'boolean' && typeof value !== 'boolean') return 'argument "' + key + '" must be a boolean'
-  if (type === 'array' && !Array.isArray(value)) return 'argument "' + key + '" must be an array'
-  if (type === 'object' && (value === null || typeof value !== 'object' || Array.isArray(value))) {
-    return 'argument "' + key + '" must be an object'
-  }
-  if (Array.isArray(spec && spec.enum) && spec.enum.indexOf(value) < 0) {
-    return 'argument "' + key + '" must be one of: ' + spec.enum.join(', ')
-  }
-  return null
-}
-
-function checkArguments(schema, raw) {
-  const value = raw === undefined || raw === null ? {} : raw
-  if (typeof value !== 'object' || Array.isArray(value)) return { ok: false, error: 'arguments must be an object' }
-  const properties = schema && typeof schema.properties === 'object' ? schema.properties : {}
-  if (schema && schema.additionalProperties === false) {
-    for (const key of Object.keys(value)) {
-      if (Object.prototype.hasOwnProperty.call(properties, key)) continue
-      return { ok: false, error: 'unknown argument: ' + key }
-    }
-  }
-  const required = Array.isArray(schema && schema.required) ? schema.required : []
-  for (const key of required) {
-    if (Object.prototype.hasOwnProperty.call(value, key)) continue
-    return { ok: false, error: 'missing required argument: ' + key }
-  }
-  for (const [key, spec] of Object.entries(properties)) {
-    if (!Object.prototype.hasOwnProperty.call(value, key)) continue
-    if (spec === null || typeof spec !== 'object') continue
-    const problem = typeProblem(spec, value[key], key)
-    if (problem !== null) return { ok: false, error: problem }
-  }
-  return { ok: true }
-}
-
-// --- results ---------------------------------------------------------------
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-// Reuse the tool's own card renderer, so an MCP client sees the same text the
-// DSH card shows. It returns DSH content blocks; only text survives the hop.
-function renderContent(definition, args, value) {
-  const render = definition && definition.output ? definition.output.render : undefined
-  if (typeof render === 'function') {
-    let blocks = null
-    try { blocks = render(args, value) } catch (e) { blocks = null }
-    if (Array.isArray(blocks)) {
-      const text = blocks
-        .filter((block) => block && block.type === 'text' && typeof block.text === 'string')
-        .map((block) => ({ type: 'text', text: block.text }))
-      if (text.length > 0) return text
-    }
-  }
-  return [{ type: 'text', text: isPlainObject(value) || Array.isArray(value) ? JSON.stringify(value, null, 2) : String(value) }]
-}
-
-function callResult(content, value, failed) {
-  const result = { content }
-  if (isPlainObject(value)) result.structuredContent = value
-  if (failed) result.isError = true
-  return result
-}
-
 // --- main ------------------------------------------------------------------
 function main() {
   const cli = parseArgs(process.argv.slice(2))
@@ -238,52 +161,16 @@ function main() {
 
   const ctx = createHeadlessContext({ root })
   const definitions = createChatToolDefinitions(ctx)
-  const byName = new Map(definitions.map((definition) => [definition.name, definition]))
   const enqueue = createSerialQueue()
-
-  const tools = definitions.map((definition) => {
-    let readOnly = false
-    try {
-      const call = typeof definition.presentCall === 'function' ? definition.presentCall({}) : null
-      readOnly = Boolean(call && call.kind === 'read')
-    } catch (e) {}
-    return {
-      name: definition.name,
-      description: definition.description,
-      inputSchema: definition.parameters,
-      annotations: { readOnlyHint: readOnly },
-    }
-  })
-
-  const server = new Server(
-    { name: 'interpss', version: PACKAGE_VERSION },
-    { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
-  )
-
-  server.setRequestHandler('tools/list', async () => ({ tools }))
-
-  server.setRequestHandler('tools/call', async (request) => {
-    const name = request && request.params && typeof request.params.name === 'string' ? request.params.name : ''
-    const args = request && request.params ? request.params.arguments : undefined
-    const definition = byName.get(name)
-    if (definition === undefined) {
-      return callResult([{ type: 'text', text: 'Unknown tool: ' + name }], null, true)
-    }
-    const checked = checkArguments(definition.parameters, args)
-    if (checked.ok !== true) {
-      return callResult([{ type: 'text', text: 'Invalid arguments for ' + name + ': ' + checked.error }], null, true)
-    }
-    note(name + ' ' + JSON.stringify(args === undefined ? {} : args).slice(0, 400))
-    let value
-    try {
-      value = await enqueue(() => definition.execute(args === undefined ? {} : args, { agent: { id: 'mcp' } }))
-    } catch (e) {
-      const message = e && e.message ? e.message : String(e)
-      note(name + ' failed: ' + message)
-      return callResult([{ type: 'text', text: name + ' failed: ' + message }], null, true)
-    }
-    const failed = isPlainObject(value) && value.ok === false
-    return callResult(renderContent(definition, args === undefined ? {} : args, value), value, failed)
+  const { server, tools } = createInterpssMcpServer({
+    name: 'interpss',
+    version: PACKAGE_VERSION,
+    instructions: INSTRUCTIONS,
+    definitions,
+    onLog: note,
+    execute: (definition, args) => enqueue(
+      () => definition.execute(args, { agent: { id: 'mcp' } }),
+    ),
   })
 
   const handle = serveStdio(() => server, {

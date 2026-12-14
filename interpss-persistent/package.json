@@ -25,6 +25,12 @@
     "./mcp": {
       "default": "./lib/mcp.js"
     },
+    "./mcp-runtime": {
+      "default": "./lib/mcp-runtime.js"
+    },
+    "./headless": {
+      "default": "./lib/headless.js"
+    },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -46,6 +52,7 @@
     "lib/index.js",
     "lib/headless.js",
     "lib/mcp.js",
+    "lib/mcp-runtime.js",
     "assets",
     "lib/client.js",
     "cordis.patch.yml",
