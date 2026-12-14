@@ -254,6 +254,33 @@ enabled = false
 
 Start a new chat after changing plugin enablement.
 
+### Global Codex skill copies
+
+The installed plugin already supplies its skills to Codex chats. For workflows
+that need standalone copies under the standard personal skills root, install
+the complete plugin skill bundles:
+
+```bash
+SYNC_CODEX_SKILLS=1 scripts/sync_ipss_skills.sh
+```
+
+This copies each skill, including bundled scripts and reference files, to:
+
+```text
+~/.agents/skills/<skill-name>/
+```
+
+For compatibility with older setups that still invoke custom prompts under
+`~/.codex/prompts`, regenerate those from the same plugin skill tree:
+
+```bash
+SYNC_CODEX_PROMPTS=1 scripts/sync_ipss_skills.sh
+```
+
+Legacy custom prompts are snapshots only. The authoritative Codex instructions
+are under `plugins/ipss-agent/skills/`; DSH continues to use
+`.agents/skills/`.
+
 ### Runtime environment variables
 
 Set these in the environment that launches Codex Desktop.

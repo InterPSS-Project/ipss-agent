@@ -363,14 +363,21 @@ Invocation modes:
 
 ### Installing the skills
 
-`scripts/sync_ipss_skills.sh` installs the canonical tree into the roots each agent scans:
+`scripts/sync_ipss_skills.sh` distinguishes the two agent-specific skill trees:
+
+- `.agents/skills/` is the canonical DSH tree.
+- `plugins/ipss-agent/skills/` is the canonical Codex tree bundled by the plugin.
+
+It installs them into the roots each client scans:
 
 | Target | Command | Effect |
 |--------|---------|--------|
 | `~/.dsh/skills/<name>/SKILL.md` | `SYNC_DSH_SKILLS=1` | `/<name>` in the DSH composer of **every** session, whatever the workspace |
-| `~/.codex/prompts/<name>.md` | `SYNC_CODEX_PROMPTS=1` | Codex custom prompt (slash command) carrying the full skill text |
-| `~/.codex/skills/ipss-sim/SKILL.md` | `SYNC_CODEX=1` | Verbatim copy kept for Codex skill discovery |
+| `~/.agents/skills/<name>/` | `SYNC_CODEX_SKILLS=1` | Complete Codex plugin skill bundle, including scripts and references |
+| `~/.codex/prompts/<name>.md` | `SYNC_CODEX_PROMPTS=1` | Legacy Codex custom prompt generated from the plugin skill |
+| `~/.codex/skills/<existing-name>/SKILL.md` | `SYNC_CODEX_SKILLS=1` | Updates an older Codex skill copy when the directory already exists |
 
+`SYNC_CODEX=1` remains a backward-compatible alias for `SYNC_CODEX_SKILLS=1`.
 A bare run does nothing and prints that usage. Installed copies are snapshots outside the
 repository, so re-run the relevant flag after editing a canonical skill.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -104,6 +104,16 @@ assert.match(uiHtml, /styles\.variables/)
 assert.match(uiHtml, /documentRoot\.dataset\.theme/)
 assert.match(uiHtml, /await requestOpen\(reportPath\)/)
 assert.doesNotMatch(uiHtml, /Send to Codex/)
+const skillRoot = join(PLUGIN, 'skills')
+const skillDirs = (await readdir(skillRoot, { withFileTypes: true }))
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+assert.equal(skillDirs.length, 17)
+for (const name of skillDirs) {
+  await access(join(skillRoot, name, 'SKILL.md'))
+}
+await access(join(skillRoot, 'nerc-report-html', 'scripts', 'generate_nerc_html.py'))
+await access(join(skillRoot, 'nerc-report-slides', 'references', 'deck-guidance.md'))
 
 console.log('2. FIFO job queue')
 {
