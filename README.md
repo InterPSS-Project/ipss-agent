@@ -73,7 +73,7 @@ Open the iPSS Agent folder as a workspace in DSH. You can then run the power sys
 
 ## Release notes
 
-- Latest: [Release-V1.0.0.md](docs/release_note/Release-V1.0.0.md) (`@deepseek-ai/dsh-interpss` **1.0.0**)
+- Latest: [Release-V1.0.1.md](docs/release_note/Release-V1.0.1.md) (`@deepseek-ai/dsh-interpss` **1.0.1** — the eight chat tools served over MCP by a standalone `interpss-mcp`)
 - Earlier: [docs/release_note/](docs/release_note/)
 
 

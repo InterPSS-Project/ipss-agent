@@ -24,18 +24,19 @@ visible to the other.
 
 | Artifact | Description |
 | --- | --- |
-| `interpss-persistent/deepseek-ai-dsh-interpss-<version>.tgz` | npm-pack tarball of the plugin package — the primary distributable. Current: **1.0.0** (kept alongside: **0.9.17**, **0.9.16**, **0.9.0**, **0.8.41**, **0.8.24**; superseded intermediate 0.9.x patches were dropped). |
+| `interpss-persistent/deepseek-ai-dsh-interpss-<version>.tgz` | npm-pack tarball of the plugin package — the primary distributable. Current: **1.0.1** (kept alongside: **1.0.0**, **0.9.17**, **0.9.16**, **0.9.0**, **0.8.41**, **0.8.24**; superseded intermediate 0.9.x patches were dropped). |
 | `interpss-persistent/` (the unpacked package source) | Point an install at this directory instead of the tarball. |
 | `InstallDSHPlugin.md` | This file. |
 
 The package declares `dsh.bundle.patch`, so installing it adds the package as a profile layer and
 its `cordis.patch.yml` inserts the `interpss` row automatically — no manual patch editing. It also
-declares `java-bridge` and `@deepseek-ai/dsh-typert-protocol` as dependencies, which come in with
-it.
+declares `java-bridge`, `@deepseek-ai/dsh-typert-protocol` and `@modelcontextprotocol/server` as
+dependencies, which come in with it. The last one belongs to the standalone MCP entry the package
+also ships (`interpss-mcp`, `lib/mcp.js`) — see the plugin README's *MCP server* section.
 
 Verified in this repository on **DSH Desktop 0.1.7-rc.2** (nightly, macOS arm64; the harness is
 bundled at `…/DeepSeek Harness.app/Contents/Resources/app.asar/dsh`) with `@deepseek-ai/dsh-interpss`
-**1.0.0**, installed into `~/.dsh/profiles/desktop` — the profile the Desktop app serves the GUI
+**1.0.1**, installed into `~/.dsh/profiles/desktop` — the profile the Desktop app serves the GUI
 from. **The Desktop profile is the only supported target at this stage.** The `dsh web` surface
 runs its harness from `$DSH_HOME/profiles/node_modules` with its own, older profile, so a UI
 difference seen there is not a plugin bug.
@@ -46,7 +47,7 @@ difference seen there is not a plugin bug.
 - An **iPSS Agent** workspace (the InterPSS tab activates only when the workspace `README.md`'s
   first `# H1` is exactly `iPSS Agent`), including:
   - **Java JDK 21** on `PATH`
-  - Built CLI: `target/ipss-agent-cmd-1.0.0-uber.jar` (run `./mvnw -q clean package` from the project root; see [Setup.md](Setup.md))
+  - Built CLI: `target/ipss-agent-cmd-*-uber.jar` (run `./mvnw -q clean package` from the project root; see [Setup.md](Setup.md)) — the plugin loads the highest versioned one it finds
   - `src/`, `wspace/data/**`, and `config/` (including `config/aclf_run.json`)
 - The in-process Java bridge for the tab: run `scripts/setup-java-bridge.sh`, then restart the
   deployment (see [Setup.md](Setup.md) for the `-Xmx8g` bridge heap guidance).
@@ -69,7 +70,7 @@ list the plugin bundles in this profile
 ```
 
 ```text
-install the bundle at /Users/<you>/Documents/wspace/gitRepo/ipss-agent/interpss-persistent/deepseek-ai-dsh-interpss-1.0.0.tgz
+install the bundle at /Users/<you>/Documents/wspace/gitRepo/ipss-agent/interpss-persistent/deepseek-ai-dsh-interpss-1.0.1.tgz
 ```
 
 The tool requires the full-access permission mode and asks for approval before it changes the
@@ -219,13 +220,13 @@ refresh the window first.
 - **`profile "desktop" is managed exclusively by the Electron application`** — expected for *any*
   `dsh` CLI command aimed at the app's profile, including `dsh plugin`. Use Method 1.
 - **The plugin stops loading after the repository moves or is renamed** — each profile pins an
-  absolute `file:` path (e.g. `file:/…/ipss-agent/interpss-persistent/deepseek-ai-dsh-interpss-1.0.0.tgz`).
+  absolute `file:` path (e.g. `file:/…/ipss-agent/interpss-persistent/deepseek-ai-dsh-interpss-1.0.1.tgz`).
   Reinstall from the new location after `git clone` to a different directory.
-- **Version skew between the two profiles** — the `desktop` profile pins 1.0.0. The `web`
+- **Version skew between the two profiles** — the `desktop` profile pins 1.0.1. The `web`
   profile is on **0.7.11** and is deliberately **out of scope at this stage**: it carries an
   older plugin build, so do not read a difference there as a regression.
   Bringing it forward needs its dependency re-pointed at an existing tarball, e.g.
-  `dsh plugin --profile web add /path/to/deepseek-ai-dsh-interpss-1.0.0.tgz`.
+  `dsh plugin --profile web add /path/to/deepseek-ai-dsh-interpss-1.0.1.tgz`.
 - **Tab does not appear** — confirm the `interpss` row is present in
   `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (or in `dsh.profile.bundles` in that profile's
   `package.json` after Method 1/2) and that the package files exist under

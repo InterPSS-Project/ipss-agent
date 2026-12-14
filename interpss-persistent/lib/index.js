@@ -9,9 +9,14 @@
 // The activation gate is unchanged from the dynamic plugin: the tab only
 // offers the tool when the workspace README.md's first H1 is exactly
 // "iPSS Agent".
+//
+// This module is also the single source of the tool bodies for the standalone
+// MCP server (`lib/mcp.js`, bin `interpss-mcp`, 1.0.1). That entry point imports
+// the two factories exported at the bottom of this file and never calls
+// `apply`, so the MCP tool list cannot drift from the chat tool list.
 
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import { writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { mkdir, cp, lstat, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, resolve as resolvePath, sep } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -1588,6 +1593,40 @@ function rememberLoadedCounts(busCount, branchCount) {
   if (typeof branchCount === 'number' && Number.isFinite(branchCount)) lastLoadedBranchCount = branchCount
 }
 
+// Locate the uber JAR the embedded JVM loads. `IPSS_UBER_JAR` wins (the
+// standalone MCP server passes its `--jar` through it); otherwise the
+// highest-versioned <root>/target/ipss-agent-cmd-*-uber.jar, newest file on a
+// version tie; then the fixed name this plugin hard-coded before 1.0.1, so an
+// older checkout keeps working. Shared by the DSH plugin and `lib/mcp.js`, so a
+// rebuilt JAR is picked up by both instead of requiring a source edit.
+export function resolveUberJar(root) {
+  const override = typeof process.env.IPSS_UBER_JAR === 'string' ? process.env.IPSS_UBER_JAR.trim() : ''
+  if (override !== '') return override
+  const dir = (typeof root === 'string' && root !== '' ? root : '') + '/target'
+  const legacy = dir + '/ipss-agent-cmd-1.0.0-uber.jar'
+  let names = []
+  try {
+    names = readdirSync(dir)
+  } catch (e) {
+    return legacy
+  }
+  const jars = names.filter((name) => /^ipss-agent-cmd-\d+\.\d+\.\d+-uber\.jar$/.test(name))
+  if (jars.length === 0) return legacy
+  const versionOf = (name) => name.split('-')[3].split('.').map((part) => Number(part))
+  const mtimeOf = (name) => {
+    try { return statSync(dir + '/' + name).mtimeMs } catch (e) { return 0 }
+  }
+  jars.sort((a, b) => {
+    const left = versionOf(a)
+    const right = versionOf(b)
+    for (let i = 0; i < left.length; i += 1) {
+      if (left[i] !== right[i]) return left[i] - right[i]
+    }
+    return mtimeOf(a) - mtimeOf(b)
+  })
+  return dir + '/' + jars[jars.length - 1]
+}
+
 async function ensureBridge(root) {
   // A module instance loaded after the first one must adopt the live bridge before
   // touching java-bridge: importing/ensureJvm again would try a second JVM.
@@ -1622,16 +1661,26 @@ async function ensureBridge(root) {
       // The embedded JVM's log4j2 RollingFile goes to the workspace's own
       // wspace/logs/ (the bridge is one JVM per process, so the first workspace
       // that boots it owns the file), instead of wherever dsh's cwd happens to be.
-      const bridgeOpts = ['-Xmx8g']
+      // `IPSS_XMX` lowers the heap for a second JVM (the standalone MCP server
+      // next to a running DSH) without touching this source.
+      const heap = typeof process.env.IPSS_XMX === 'string' && process.env.IPSS_XMX.trim() !== ''
+        ? process.env.IPSS_XMX.trim()
+        : '8g'
+      const bridgeOpts = ['-Xmx' + heap]
       if (typeof root === 'string' && root !== '') {
         const logDir = root.replace(/[/\\]+$/, '') + '/wspace/logs'
         try { mkdirSync(logDir, { recursive: true }) } catch (e) {}
         bridgeOpts.push('-Dipss.log.file=' + logDir + '/ipss.agent.log')
       }
+      // The standalone MCP server owns its process's stdout for JSON-RPC framing, so
+      // the log4j2 Console appender has to go: the log file keeps everything. The
+      // DSH host leaves this unset — its terminal is not a protocol channel. See
+      // config/log4j2.xml (`-Dipss.log.console.threshold=off`).
+      if (process.env.IPSS_LOG_CONSOLE === 'off') bridgeOpts.push('-Dipss.log.console.threshold=off')
       diag(new Date().toISOString() + ' ensureBridge: booting JVM root=' + root
         + ' log=' + (bridgeOpts.length > 1 ? bridgeOpts[1] : '(log4j default)'))
       await jb.ensureJvm({ opts: bridgeOpts })
-      jb.appendClasspath([root + '/target/ipss-agent-cmd-1.0.0-uber.jar'])
+      jb.appendClasspath([resolveUberJar(root)])
       const BridgeClass = await jb.importClass('org.interpss.agent.bridge.IpssAgentBridge')
       return BridgeClass.newInstanceAsync()
     })().catch((e) => {
@@ -5071,6 +5120,325 @@ function signed(after, before) {
   return (delta >= 0 ? '+' : '') + delta.toFixed(2)
 }
 
+// The workspace root of an absolute case path. The case path is always
+// <workspace>/wspace/data/…, but the DSH home itself may live under a directory
+// also named "wspace" (e.g. ~/Documents/wspace/…), so anchor on the unique
+// "/wspace/data/" marker instead of the first "/wspace/". Module scope because
+// both `apply` and the standalone MCP server reach it through the bridge
+// provider.
+function rootFor(absCase) {
+  if (typeof absCase === 'string') {
+    const i = absCase.indexOf('/wspace/data/')
+    if (i >= 0) return absCase.slice(0, i)
+  }
+  return ''
+}
+
+// The chat tool definitions, in registration order. `apply` registers them on
+// the DSH tool registry and `lib/mcp.js` serves the same array over MCP, so the
+// model-facing name, description and JSON Schema of every tool has exactly one
+// definition. Read-only because it only builds closures over `ctx`.
+export function createChatToolDefinitions(ctx) {
+  return [
+    caseLoadTool(ctx),
+    caseCopyTool(ctx),
+    networkInfoTool(ctx),
+    runAclfTool(ctx),
+    caseSummaryTool(ctx),
+    runGvyTool(ctx),
+    runCaTool(ctx),
+    caseOptAdjTool(ctx),
+  ]
+}
+
+// The in-process `javaBridge` provider: the lazy-JVM wrappers the chat tools and
+// the tab RPCs call. Factored out of `apply` in 1.0.1 so the standalone MCP
+// server (`lib/mcp.js`) can provide the same bridge without a Cordis context. It
+// closes over no `apply` state: `root` in these bodies is a method parameter.
+export function createJavaBridgeProvider() {
+  return {
+    async loadCase(format, absCase) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      const raw = await bridge.loadCase(format, absCase)
+      rememberLoadedCase(raw, absCase)
+      return raw
+    },
+    async runAclf(format, absCase, absCfg, absResults, stem) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      const cap = captureStdio()
+      let raw
+      try {
+        raw = await bridge.runAclf(format, absCase, absCfg, absResults, stem)
+      } finally {
+        cap.stop()
+      }
+      // Attach the intercepted stdout/stderr so the GUI "Show log info"
+      // panel can render them instead of the dsh terminal.
+      try {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.ok === true) {
+            lastLoadedAbs = absCase
+            const counts = parseNetworkCounts(parsed.networkInfo)
+            rememberLoadedCounts(counts.busCount, counts.branchCount)
+          }
+          parsed.stdout = cap.out()
+          parsed.stderr = cap.err()
+          raw = JSON.stringify(parsed)
+        }
+      } catch (e) {}
+      return raw
+    },
+    async runAclfOnBase(format, absCase, absCfg, absResults, stem) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      const cap = captureStdio()
+      let raw
+      try {
+        raw = await bridge.runAclfOnBase(format, absCase, absCfg, absResults, stem)
+      } finally {
+        cap.stop()
+      }
+      try {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.ok === true) {
+            lastLoadedAbs = absCase
+            const counts = parseNetworkCounts(parsed.networkInfo)
+            rememberLoadedCounts(counts.busCount, counts.branchCount)
+          }
+          parsed.stdout = cap.out()
+          parsed.stderr = cap.err()
+          raw = JSON.stringify(parsed)
+        }
+      } catch (e) {}
+      return raw
+    },
+    async runAclfOnCopy(format, absCase, absCfg, absResults, stem) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      const cap = captureStdio()
+      let raw
+      try {
+        raw = await bridge.runAclfOnCopy(format, absCase, absCfg, absResults, stem)
+      } finally {
+        cap.stop()
+      }
+      try {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.ok === true) {
+            const counts = parseNetworkCounts(parsed.networkInfo)
+            rememberLoadedCounts(counts.busCount, counts.branchCount)
+          }
+          parsed.stdout = cap.out()
+          parsed.stderr = cap.err()
+          raw = JSON.stringify(parsed)
+        }
+      } catch (e) {}
+      return raw
+    },
+    async summarize(scope, sortRule, numRec, root) {
+      const bridge = await ensureBridge(root || rootFor(''))
+      return bridge.summarize(scope, sortRule, numRec)
+    },
+    // Deep-copy the held base case into the working-copy slot (jsonCopy). Later
+    // bridge reads/mutations prefer that copy until a load/reload clears it.
+    async copyCase(root) {
+      const bridge = await ensureBridge(root || rootFor(''))
+      return bridge.copyCase()
+    },
+    // Apply a Groovy scenario script to the held case. Mutations are in place, so
+    // `absCase` becomes the case the JVM holds — the same bookkeeping `runAclf`
+    // does. stdout/stderr are attached like runAclf's, which is how a script's
+    // println output reaches the caller instead of the dsh terminal.
+    async runGvy(format, absCase, absScript, reload) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      return gvyThrough(() => bridge.runGvy(format, absCase, absScript, reload === true), absCase)
+    },
+    // The adapter's inline entry point: the same evaluation without a .gvy file.
+    // Kept beside runGvy so both share the stdio capture and held-case bookkeeping.
+    async runGvySource(format, absCase, source, reload) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      return gvyThrough(() => bridge.runGvySource(format, absCase, source, reload === true), absCase)
+    },
+    async runGvyOnCopy(format, absCase, absScript, reload) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      return gvyThrough(() => bridge.runGvyOnCopy(format, absCase, absScript, reload === true), absCase)
+    },
+    async runGvySourceOnCopy(format, absCase, source, reload) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      return gvyThrough(() => bridge.runGvySourceOnCopy(format, absCase, source, reload === true), absCase)
+    },
+    async networkInfo(root) {
+      const bridge = await ensureBridge(root || rootFor(''))
+      return bridge.getNetworkInfo()
+    },
+    // Network info for one case, or for whatever the JVM already holds when
+    // `absCase` is blank. Loading is part of the call; a case the JVM already
+    // holds is reused so a converged AC load flow is preserved. Returns a JSON
+    // string like the other bridge methods.
+    async caseInfo(format, absCase) {
+      const want = typeof absCase === 'string' ? absCase.trim() : ''
+      if (want === '' && lastLoadedAbs === null) {
+        return JSON.stringify({ ok: false, error: 'no simulation case is loaded in the InterPSS bridge' })
+      }
+      const target = want === '' ? lastLoadedAbs : want
+      // `target` is always an absolute case path here, so the JVM (if this is
+      // the first bridge call) boots with the real workspace classpath.
+      const bridge = await ensureBridge(rootFor(target))
+      let reused = true
+      if (target !== lastLoadedAbs) {
+        const raw = await bridge.loadCase(normalizeCaseFormat(format, target), target)
+        let parsed = null
+        try { parsed = JSON.parse(raw) } catch (e) {}
+        if (!parsed || parsed.ok !== true) return raw
+        lastLoadedAbs = target
+        reused = false
+      }
+      const info = await bridge.getNetworkInfo()
+      const text = typeof info === 'string' ? info : ''
+      if (text === '') {
+        return JSON.stringify({ ok: false, error: 'the InterPSS bridge returned no network information for ' + target })
+      }
+      const counts = parseNetworkCounts(text)
+      rememberLoadedCounts(counts.busCount, counts.branchCount)
+      return JSON.stringify({
+        ok: true,
+        input: target,
+        reused: reused,
+        busCount: counts.busCount,
+        branchCount: counts.branchCount,
+        lfConverged: /Loadflow converged:\s*true/i.test(text),
+        networkInfo: text,
+      })
+    },
+    async runReport(reportType, displayName, projectRoot, resultDirRelative, csvPrefix) {
+      const bridge = await ensureBridge(projectRoot || rootFor(''))
+      return bridge.runReport(reportType, displayName, projectRoot, resultDirRelative, csvPrefix)
+    },
+    async runContingency(format, absCase, absCont, absMon, absResults, stem, overloadThreshold) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      const cap = captureStdio()
+      const threshold = typeof overloadThreshold === 'number' && Number.isFinite(overloadThreshold)
+        ? overloadThreshold
+        : 90
+      let raw
+      try {
+        raw = await bridge.runContingency(format, absCase, absCont, absMon, absResults, stem, threshold)
+      } finally {
+        cap.stop()
+      }
+      return withCaStdio(raw, cap, absCase)
+    },
+    // The whole `ca_run.json` payload (threshold plus every solver knob) as JSON. A jar with
+    // only the 7-argument `runContingency` is still usable: it runs with its own defaults.
+    async runContingencyWithConfig(format, absCase, absCont, absMon, absResults, stem, caConfigJson) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      const cap = captureStdio()
+      let raw
+      try {
+        raw = typeof bridge.runContingencyWithConfig === 'function'
+          ? await bridge.runContingencyWithConfig(format, absCase, absCont, absMon, absResults, stem,
+            caConfigJson)
+          : await bridge.runContingency(format, absCase, absCont, absMon, absResults, stem, 90)
+      } finally {
+        cap.stop()
+      }
+      return withCaStdio(raw, cap, absCase)
+    },
+    // Mode as a separate argument; the rest is the `opt_adj_run.json` payload (thresholds,
+    // contingency input, sparse flag, worker count) as JSON. A jar without
+    // `runOptAdjWithConfig` cannot do the redispatch at all, so this reports the missing entry
+    // point instead of silently doing something else.
+    async runOptAdjWithConfig(format, absCase, absCont, absResults, stem, reload, optAdjType,
+        optAdjConfigJson) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.runOptAdjWithConfig !== 'function') {
+        return JSON.stringify({
+          ok: false,
+          error: 'this bridge JAR has no runOptAdjWithConfig entry point; rebuild the uber JAR',
+        })
+      }
+      const cap = captureStdio()
+      let raw
+      try {
+        raw = await bridge.runOptAdjWithConfig(format, absCase, absCont, absResults, stem,
+          reload === true, optAdjType, optAdjConfigJson)
+      } finally {
+        cap.stop()
+      }
+      return withCaStdio(raw, cap, absCase)
+    },
+    // The same redispatch on the working copy, so a what-if run leaves the base case and its
+    // result/ files alone. No `reload`: re-parsing replaces the base and clears the copy.
+    async runOptAdjOnCopy(format, absCase, absCont, absResults, stem, optAdjType,
+        optAdjConfigJson) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.runOptAdjOnCopy !== 'function') {
+        return JSON.stringify({
+          ok: false,
+          error: 'this bridge JAR has no runOptAdjOnCopy entry point; rebuild the uber JAR',
+        })
+      }
+      const cap = captureStdio()
+      let raw
+      try {
+        raw = await bridge.runOptAdjOnCopy(format, absCase, absCont, absResults, stem,
+          optAdjType, optAdjConfigJson)
+      } finally {
+        cap.stop()
+      }
+      return withCaStdio(raw, cap, absCase)
+    },
+    // The "apply and solve" half: the LP's per-generator adjP is written back onto the redispatch
+    // target (base, or the copy when onCopy) and that net is then solved in AC, so the adjusted
+    // operating point reaches the held model instead of living only in the two CSVs.
+    async runOptAdjAndSolve(format, absCase, absCont, absResults, stem, reload, optAdjType,
+        optAdjConfigJson, aclfConfigPath) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.runOptAdjAndSolve !== 'function') {
+        return JSON.stringify({
+          ok: false,
+          error: 'this bridge JAR has no runOptAdjAndSolve entry point; rebuild the uber JAR',
+        })
+      }
+      const cap = captureStdio()
+      let raw
+      try {
+        raw = await bridge.runOptAdjAndSolve(format, absCase, absCont, absResults, stem,
+          reload === true, optAdjType, optAdjConfigJson, aclfConfigPath)
+      } finally {
+        cap.stop()
+      }
+      return withCaStdio(raw, cap, absCase)
+    },
+    async runOptAdjOnCopyAndSolve(format, absCase, absCont, absResults, stem, optAdjType,
+        optAdjConfigJson, aclfConfigPath) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.runOptAdjOnCopyAndSolve !== 'function') {
+        return JSON.stringify({
+          ok: false,
+          error: 'this bridge JAR has no runOptAdjOnCopyAndSolve entry point; rebuild the uber JAR',
+        })
+      }
+      const cap = captureStdio()
+      let raw
+      try {
+        raw = await bridge.runOptAdjOnCopyAndSolve(format, absCase, absCont, absResults, stem,
+          optAdjType, optAdjConfigJson, aclfConfigPath)
+      } finally {
+        cap.stop()
+      }
+      return withCaStdio(raw, cap, absCase)
+    },
+    // Resolved `java` launcher for the dynamic plugin's CLI shell fallback.
+    // Synchronous, does NOT start the JVM; safe to call even when java-bridge
+    // is not installed (JDK discovery uses only node:fs + process).
+    javaLauncher() {
+      return javaBin()
+    },
+  }
+}
+
 export default {
   // Wait for the `typert` registry before applying: loader entries activate in
   // parallel, and without this dependency `ctx.get('typert')` can still be
@@ -5092,299 +5460,8 @@ export default {
     // `ctx.get('javaBridge')`. Provided unconditionally: the uber-JAR root is
     // derived from the case path (rootFor), never from sandboxPolicy, which
     // may not be available when this row applies early.
-    function rootFor(absCase) {
-      if (typeof absCase === 'string') {
-        // The case path is always <workspace>/wspace/data/…, but the DSH home
-        // itself may live under a directory also named "wspace" (e.g.
-        // ~/Documents/wspace/…), so anchor on the unique "/wspace/data/" marker
-        // instead of the first "/wspace/".
-        const i = absCase.indexOf('/wspace/data/')
-        if (i >= 0) return absCase.slice(0, i)
-      }
-      return ''
-    }
 
-    ctx.provide('javaBridge', {
-      async loadCase(format, absCase) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        const raw = await bridge.loadCase(format, absCase)
-        rememberLoadedCase(raw, absCase)
-        return raw
-      },
-      async runAclf(format, absCase, absCfg, absResults, stem) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        const cap = captureStdio()
-        let raw
-        try {
-          raw = await bridge.runAclf(format, absCase, absCfg, absResults, stem)
-        } finally {
-          cap.stop()
-        }
-        // Attach the intercepted stdout/stderr so the GUI "Show log info"
-        // panel can render them instead of the dsh terminal.
-        try {
-          const parsed = JSON.parse(raw)
-          if (parsed && typeof parsed === 'object') {
-            if (parsed.ok === true) {
-              lastLoadedAbs = absCase
-              const counts = parseNetworkCounts(parsed.networkInfo)
-              rememberLoadedCounts(counts.busCount, counts.branchCount)
-            }
-            parsed.stdout = cap.out()
-            parsed.stderr = cap.err()
-            raw = JSON.stringify(parsed)
-          }
-        } catch (e) {}
-        return raw
-      },
-      async runAclfOnBase(format, absCase, absCfg, absResults, stem) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        const cap = captureStdio()
-        let raw
-        try {
-          raw = await bridge.runAclfOnBase(format, absCase, absCfg, absResults, stem)
-        } finally {
-          cap.stop()
-        }
-        try {
-          const parsed = JSON.parse(raw)
-          if (parsed && typeof parsed === 'object') {
-            if (parsed.ok === true) {
-              lastLoadedAbs = absCase
-              const counts = parseNetworkCounts(parsed.networkInfo)
-              rememberLoadedCounts(counts.busCount, counts.branchCount)
-            }
-            parsed.stdout = cap.out()
-            parsed.stderr = cap.err()
-            raw = JSON.stringify(parsed)
-          }
-        } catch (e) {}
-        return raw
-      },
-      async runAclfOnCopy(format, absCase, absCfg, absResults, stem) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        const cap = captureStdio()
-        let raw
-        try {
-          raw = await bridge.runAclfOnCopy(format, absCase, absCfg, absResults, stem)
-        } finally {
-          cap.stop()
-        }
-        try {
-          const parsed = JSON.parse(raw)
-          if (parsed && typeof parsed === 'object') {
-            if (parsed.ok === true) {
-              const counts = parseNetworkCounts(parsed.networkInfo)
-              rememberLoadedCounts(counts.busCount, counts.branchCount)
-            }
-            parsed.stdout = cap.out()
-            parsed.stderr = cap.err()
-            raw = JSON.stringify(parsed)
-          }
-        } catch (e) {}
-        return raw
-      },
-      async summarize(scope, sortRule, numRec, root) {
-        const bridge = await ensureBridge(root || rootFor(''))
-        return bridge.summarize(scope, sortRule, numRec)
-      },
-      // Deep-copy the held base case into the working-copy slot (jsonCopy). Later
-      // bridge reads/mutations prefer that copy until a load/reload clears it.
-      async copyCase(root) {
-        const bridge = await ensureBridge(root || rootFor(''))
-        return bridge.copyCase()
-      },
-      // Apply a Groovy scenario script to the held case. Mutations are in place, so
-      // `absCase` becomes the case the JVM holds — the same bookkeeping `runAclf`
-      // does. stdout/stderr are attached like runAclf's, which is how a script's
-      // println output reaches the caller instead of the dsh terminal.
-      async runGvy(format, absCase, absScript, reload) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        return gvyThrough(() => bridge.runGvy(format, absCase, absScript, reload === true), absCase)
-      },
-      // The adapter's inline entry point: the same evaluation without a .gvy file.
-      // Kept beside runGvy so both share the stdio capture and held-case bookkeeping.
-      async runGvySource(format, absCase, source, reload) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        return gvyThrough(() => bridge.runGvySource(format, absCase, source, reload === true), absCase)
-      },
-      async runGvyOnCopy(format, absCase, absScript, reload) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        return gvyThrough(() => bridge.runGvyOnCopy(format, absCase, absScript, reload === true), absCase)
-      },
-      async runGvySourceOnCopy(format, absCase, source, reload) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        return gvyThrough(() => bridge.runGvySourceOnCopy(format, absCase, source, reload === true), absCase)
-      },
-      async networkInfo(root) {
-        const bridge = await ensureBridge(root || rootFor(''))
-        return bridge.getNetworkInfo()
-      },
-      // Network info for one case, or for whatever the JVM already holds when
-      // `absCase` is blank. Loading is part of the call; a case the JVM already
-      // holds is reused so a converged AC load flow is preserved. Returns a JSON
-      // string like the other bridge methods.
-      async caseInfo(format, absCase) {
-        const want = typeof absCase === 'string' ? absCase.trim() : ''
-        if (want === '' && lastLoadedAbs === null) {
-          return JSON.stringify({ ok: false, error: 'no simulation case is loaded in the InterPSS bridge' })
-        }
-        const target = want === '' ? lastLoadedAbs : want
-        // `target` is always an absolute case path here, so the JVM (if this is
-        // the first bridge call) boots with the real workspace classpath.
-        const bridge = await ensureBridge(rootFor(target))
-        let reused = true
-        if (target !== lastLoadedAbs) {
-          const raw = await bridge.loadCase(normalizeCaseFormat(format, target), target)
-          let parsed = null
-          try { parsed = JSON.parse(raw) } catch (e) {}
-          if (!parsed || parsed.ok !== true) return raw
-          lastLoadedAbs = target
-          reused = false
-        }
-        const info = await bridge.getNetworkInfo()
-        const text = typeof info === 'string' ? info : ''
-        if (text === '') {
-          return JSON.stringify({ ok: false, error: 'the InterPSS bridge returned no network information for ' + target })
-        }
-        const counts = parseNetworkCounts(text)
-        rememberLoadedCounts(counts.busCount, counts.branchCount)
-        return JSON.stringify({
-          ok: true,
-          input: target,
-          reused: reused,
-          busCount: counts.busCount,
-          branchCount: counts.branchCount,
-          lfConverged: /Loadflow converged:\s*true/i.test(text),
-          networkInfo: text,
-        })
-      },
-      async runReport(reportType, displayName, projectRoot, resultDirRelative, csvPrefix) {
-        const bridge = await ensureBridge(projectRoot || rootFor(''))
-        return bridge.runReport(reportType, displayName, projectRoot, resultDirRelative, csvPrefix)
-      },
-      async runContingency(format, absCase, absCont, absMon, absResults, stem, overloadThreshold) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        const cap = captureStdio()
-        const threshold = typeof overloadThreshold === 'number' && Number.isFinite(overloadThreshold)
-          ? overloadThreshold
-          : 90
-        let raw
-        try {
-          raw = await bridge.runContingency(format, absCase, absCont, absMon, absResults, stem, threshold)
-        } finally {
-          cap.stop()
-        }
-        return withCaStdio(raw, cap, absCase)
-      },
-      // The whole `ca_run.json` payload (threshold plus every solver knob) as JSON. A jar with
-      // only the 7-argument `runContingency` is still usable: it runs with its own defaults.
-      async runContingencyWithConfig(format, absCase, absCont, absMon, absResults, stem, caConfigJson) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        const cap = captureStdio()
-        let raw
-        try {
-          raw = typeof bridge.runContingencyWithConfig === 'function'
-            ? await bridge.runContingencyWithConfig(format, absCase, absCont, absMon, absResults, stem,
-              caConfigJson)
-            : await bridge.runContingency(format, absCase, absCont, absMon, absResults, stem, 90)
-        } finally {
-          cap.stop()
-        }
-        return withCaStdio(raw, cap, absCase)
-      },
-      // Mode as a separate argument; the rest is the `opt_adj_run.json` payload (thresholds,
-      // contingency input, sparse flag, worker count) as JSON. A jar without
-      // `runOptAdjWithConfig` cannot do the redispatch at all, so this reports the missing entry
-      // point instead of silently doing something else.
-      async runOptAdjWithConfig(format, absCase, absCont, absResults, stem, reload, optAdjType,
-          optAdjConfigJson) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        if (typeof bridge.runOptAdjWithConfig !== 'function') {
-          return JSON.stringify({
-            ok: false,
-            error: 'this bridge JAR has no runOptAdjWithConfig entry point; rebuild the uber JAR',
-          })
-        }
-        const cap = captureStdio()
-        let raw
-        try {
-          raw = await bridge.runOptAdjWithConfig(format, absCase, absCont, absResults, stem,
-            reload === true, optAdjType, optAdjConfigJson)
-        } finally {
-          cap.stop()
-        }
-        return withCaStdio(raw, cap, absCase)
-      },
-      // The same redispatch on the working copy, so a what-if run leaves the base case and its
-      // result/ files alone. No `reload`: re-parsing replaces the base and clears the copy.
-      async runOptAdjOnCopy(format, absCase, absCont, absResults, stem, optAdjType,
-          optAdjConfigJson) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        if (typeof bridge.runOptAdjOnCopy !== 'function') {
-          return JSON.stringify({
-            ok: false,
-            error: 'this bridge JAR has no runOptAdjOnCopy entry point; rebuild the uber JAR',
-          })
-        }
-        const cap = captureStdio()
-        let raw
-        try {
-          raw = await bridge.runOptAdjOnCopy(format, absCase, absCont, absResults, stem,
-            optAdjType, optAdjConfigJson)
-        } finally {
-          cap.stop()
-        }
-        return withCaStdio(raw, cap, absCase)
-      },
-      // The "apply and solve" half: the LP's per-generator adjP is written back onto the redispatch
-      // target (base, or the copy when onCopy) and that net is then solved in AC, so the adjusted
-      // operating point reaches the held model instead of living only in the two CSVs.
-      async runOptAdjAndSolve(format, absCase, absCont, absResults, stem, reload, optAdjType,
-          optAdjConfigJson, aclfConfigPath) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        if (typeof bridge.runOptAdjAndSolve !== 'function') {
-          return JSON.stringify({
-            ok: false,
-            error: 'this bridge JAR has no runOptAdjAndSolve entry point; rebuild the uber JAR',
-          })
-        }
-        const cap = captureStdio()
-        let raw
-        try {
-          raw = await bridge.runOptAdjAndSolve(format, absCase, absCont, absResults, stem,
-            reload === true, optAdjType, optAdjConfigJson, aclfConfigPath)
-        } finally {
-          cap.stop()
-        }
-        return withCaStdio(raw, cap, absCase)
-      },
-      async runOptAdjOnCopyAndSolve(format, absCase, absCont, absResults, stem, optAdjType,
-          optAdjConfigJson, aclfConfigPath) {
-        const bridge = await ensureBridge(rootFor(absCase))
-        if (typeof bridge.runOptAdjOnCopyAndSolve !== 'function') {
-          return JSON.stringify({
-            ok: false,
-            error: 'this bridge JAR has no runOptAdjOnCopyAndSolve entry point; rebuild the uber JAR',
-          })
-        }
-        const cap = captureStdio()
-        let raw
-        try {
-          raw = await bridge.runOptAdjOnCopyAndSolve(format, absCase, absCont, absResults, stem,
-            optAdjType, optAdjConfigJson, aclfConfigPath)
-        } finally {
-          cap.stop()
-        }
-        return withCaStdio(raw, cap, absCase)
-      },
-      // Resolved `java` launcher for the dynamic plugin's CLI shell fallback.
-      // Synchronous, does NOT start the JVM; safe to call even when java-bridge
-      // is not installed (JDK discovery uses only node:fs + process).
-      javaLauncher() {
-        return javaBin()
-      },
-    })
+    ctx.provide('javaBridge', createJavaBridgeProvider())
     diag('javaBridge provided unconditionally')
 
     const typert = ctx.get('typert')
@@ -5404,7 +5481,7 @@ export default {
     // call is gated on the iPSS Agent workspace activation check.
     const tools = ctx.get('tools')
     if (tools !== undefined) {
-      const chatToolDefs = [caseLoadTool(ctx), caseCopyTool(ctx), networkInfoTool(ctx), runAclfTool(ctx), caseSummaryTool(ctx), runGvyTool(ctx), runCaTool(ctx), caseOptAdjTool(ctx)]
+      const chatToolDefs = createChatToolDefinitions(ctx)
       for (const definition of chatToolDefs) {
         ctx.effect(() => tools.register(definition))
       }

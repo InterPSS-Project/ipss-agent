@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **1.0.0**.
+`interpss-persistent/lib/client.js` (Client). Current version: **1.0.1**.
 
 ## Tool surface
 
@@ -626,6 +626,57 @@ interpss_run_gvy({ script: "aclfnet.getBus('Bus14').getContributeLoad('Bus14-L1'
 interpss_run_aclf()          # solves the edited case and rewrites the result CSVs
 ```
 
+## MCP server (1.0.1)
+
+The same eight tools are served over the **Model Context Protocol** by
+`interpss-mcp` (`lib/mcp.js`, bin `interpss-mcp`), a standalone stdio process
+that needs no DeepSeek Harness around it. It is an alternative *surface* for the
+tools, not a second implementation:
+
+- **One source of truth.** `lib/mcp.js` calls `createChatToolDefinitions(ctx)`
+  exported from `lib/index.js` — the exact array `apply()` registers — so each
+  name, description and JSON Schema is declared once. The tool names are the
+  eight `interpss_*` names above, unchanged.
+- **A headless context.** `lib/headless.js` supplies the three services the tool
+  bodies read (`fs`, `javaBridge`, `sandboxPolicy.workspaceRoot`); `shell`,
+  `subprocess`, `sessions` and `agents` are absent because no tool needs them.
+  `fs` is a node:fs shim that keeps the contract the Host's filesystem service
+  has (stat → `undefined` when missing, listDir entries carry `target`).
+- **Its own bridge.** The process owns a separate JVM and its own base/copy pair;
+  `interpss_case_copy` and `onCopy` runs act on that state only, independent of
+  the tab and the chat agent. The workspace is fixed at startup, so case
+  resolution is: `case` argument → the last case this server loaded → none.
+- **Results.** `content` carries the tool's own `output.render` text (the same
+  line/table the chat card prints); `structuredContent` carries the canonical
+  value; `isError: true` marks `{ok: false}` and thrown errors. Unknown tool names
+  and unknown arguments (`additionalProperties: false`) are rejected before the
+  tool runs, mirroring the registry's argument validation.
+- **stdout is the protocol.** Diagnostics go to stderr, `console.log` is
+  redirected, and the JVM boots with `-Dipss.log.console.threshold=off`
+  (`IPSS_LOG_CONSOLE=off`) so log4j2 cannot write a frame; the file appender under
+  `wspace/logs/` keeps every line. `scripts/test-interpss-mcp.mjs` asserts that
+  every stdout line parses as JSON-RPC.
+
+```sh
+interpss-mcp --workspace /path/to/ipss-agent            # or IPSS_WORKSPACE
+interpss-mcp --workspace … --jar /path/to/ipss-agent-cmd-1.0.0-uber.jar
+interpss-mcp --workspace … --xmx 4g                     # or IPSS_XMX
+```
+
+The workspace must contain `wspace/` and a built uber JAR (the highest
+`target/ipss-agent-cmd-*-uber.jar` wins, or `--jar` / `IPSS_UBER_JAR`). The
+activation gate is unchanged: a workspace whose README first H1 is not `iPSS
+Agent` still starts, and every tool returns that failure. Not implemented:
+request cancellation, progress notifications, resources and prompts.
+
+The guard is separate from the client guard because it packs and installs the
+plugin in a temp directory first — that is the only way to catch a `files` entry
+that drops `lib/mcp.js` or `lib/headless.js` from the tarball:
+
+```sh
+node scripts/test-interpss-mcp.mjs
+```
+
 ## Tool cards
 
 Cards are registered in the session-scoped `tool.call.toolview` slot, keyed by the wire
@@ -964,7 +1015,9 @@ objects) so a card can render without re-deriving paths from the result text.
 
 | 0.9.27 | **The Diagram toolbar states convergence beside the flag counts.** `Convergence: true` / `Convergence: false` (success / error colour) from the `converged` flag `checkResult` already parses out of `<stem>_network_info.txt`, shown for the result set the drawing is annotated from — including the copy when **CopiedCase** is selected. It renders even when nothing is flagged, so `Convergence: false` with no flags reads as "solved and clean of thresholds, but not converged". 448 checks || Edits from Groovy/OptAdj vanished after a reload | Expected with 0.8.30+: a working copy is discarded when the base is re-parsed. Call `interpss_case_copy` again after load if you need a fresh what-if slot |
 
-| **1.0.0** | **First stable release.** The 0.9 line closed with the copy-screened result routing (0.9.26) and the Diagram toolbar's convergence indicator (0.9.27). 1.0.0 is a version bump, not a behaviour change: the tool surface, the config schemas (`aclf_run.json`, `ca_run.json`, `opt_adj_run.json`, `net_diagram.json`), the result CSV columns and the skill set are what 0.9.27 shipped, now declared stable instead of provisional. 448 checks || Want to undo what-if edits without re-parsing | Call `interpss_case_copy` again — it refreshes the working copy from the still-pristine base |
+| **1.0.0** | **First stable release.** The 0.9 line closed with the copy-screened result routing (0.9.26) and the Diagram toolbar's convergence indicator (0.9.27). 1.0.0 is a version bump, not a behaviour change: the tool surface, the config schemas (`aclf_run.json`, `ca_run.json`, `opt_adj_run.json`, `net_diagram.json`), the result CSV columns and the skill set are what 0.9.27 shipped, now declared stable instead of provisional. 448 checks |
+| Want to undo what-if edits without re-parsing | Call `interpss_case_copy` again — it refreshes the working copy from the still-pristine base |
+| **1.0.1** | **The eight chat tools are also served over MCP, from a standalone process.** New `lib/mcp.js` (bin `interpss-mcp`, export `./mcp`) speaks MCP over stdio with its own JVM, so Claude Desktop / Cursor / another harness can drive InterPSS with no DSH running. It serves `createChatToolDefinitions` — the array factory now exported from the Host half and used by `apply()` — so names, descriptions and JSON Schemas cannot drift, and `lib/headless.js` supplies the `fs` / `javaBridge` / `sandboxPolicy` context the tool bodies read. Results carry the tool's own rendered card text plus `structuredContent`; unknown tool names and unknown arguments are rejected before the tool runs, mirroring the registry. stdout stays protocol-only (`console.log` redirected, `-Dipss.log.console.threshold=off` for the log4j2 Console appender), the uber JAR is discovered (`IPSS_UBER_JAR` → highest `target/ipss-agent-cmd-*-uber.jar` → the old fixed name) instead of hard-coded, `IPSS_XMX` sets the heap, and a workspace README that is not `iPSS Agent` still fails every tool with the activation message. New `scripts/test-interpss-mcp.mjs` packs and installs the plugin in a temp directory, completes a handshake, checks the eight schemas and runs load → copy → ACLF over the real transport. 453 checks |
 | Summary absent from a card | The card needs 0.3.4+ (network info) or 0.3.2+ (ACLF). Older cards fall back to the generic row, collapsed by default |
 | `alreadyLoaded: true` when a reload was wanted | The tool reuses the held model by design; the tab's **Load** button is the way to force a re-parse |
 | The picker shows a different case than the tools use | Fixed in 0.3.19: the picker mirrors the bridge through `getBridgeCase`. On an older plugin, reload the page after a tool load — or pass `case` explicitly |

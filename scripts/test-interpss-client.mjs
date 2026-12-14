@@ -586,7 +586,7 @@ check('the chat tools are present in the host', rd(LIB_HOST).indexOf('interpss_r
 // first copy's JVM is still alive; the state must therefore live on globalThis (stable symbol),
 // and a later instance must adopt it instead of calling ensureJvm again.
 const bridgeBootAt = rd(LIB_HOST).indexOf('await jb.ensureJvm({ opts: bridgeOpts })')
-const bridgeClasspathAt = rd(LIB_HOST).indexOf("jb.appendClasspath([root + '/target/ipss-agent-cmd-1.0.0-uber.jar'])")
+const bridgeClasspathAt = rd(LIB_HOST).indexOf("jb.appendClasspath([resolveUberJar(root)])")
 check('the embedded JVM logs into the workspace wspace/logs',
   rd(LIB_HOST).indexOf("'-Dipss.log.file=' + logDir + '/ipss.agent.log'") >= 0
   && rd(LIB_HOST).indexOf("'/wspace/logs'") >= 0
@@ -3172,16 +3172,62 @@ check('the ACLF panel drops the Files row',
   && rd(LIB_CLIENT).indexOf("'Results written to: ' + result.resultDir") >= 0
   && rd(LIB_CLIENT).indexOf("'Explore result files:'") >= 0);
 
-// 1.0.0: the version is declared in two places that ship — the bundle manifest and the README the
-// Start-page card reads — so the release is one number, not a number and a footnote.
-check('the bundle and the docs agree on version 1.0.0',
+// 1.0.1: the version is declared in two places that ship — the bundle manifest and the README the
+// Start-page card reads — and the MCP server derives its `initialize` reply from the manifest, so
+// the release is one number, not a number and a footnote.
+check('the bundle and the docs agree on version 1.0.1',
   (function () {
     const pkg = JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json')))
     const readme = rd(join(ROOT, 'interpss-persistent', 'README.md'))
     const tools = rd(join(ROOT, 'docs', 'interpss-tools.md'))
-    return pkg.version === '1.0.0'
-      && readme.indexOf('**1.0.0**') >= 0
-      && tools.indexOf('Current version: **1.0.0**') >= 0;
+    return pkg.version === '1.0.1'
+      && readme.indexOf('**1.0.1**') >= 0
+      && tools.indexOf('Current version: **1.0.1**') >= 0;
+  })());
+
+// 1.0.1: the standalone MCP server serves the DSH chat tools, not a second copy of them. The
+// definitions are built by one factory in the host and served by one import in the MCP entry, so
+// a tool name, description or schema can only be declared in one place.
+const MCP_ENTRY = join(ROOT, 'interpss-persistent', 'lib', 'mcp.js');
+const HEADLESS = join(ROOT, 'interpss-persistent', 'lib', 'headless.js');
+check('the MCP server reuses the chat tool factory instead of re-declaring the tools',
+  (function () {
+    const host = rd(LIB_HOST);
+    const mcp = rd(MCP_ENTRY);
+    return host.indexOf('export function createChatToolDefinitions(ctx) {') >= 0
+      && host.indexOf('const chatToolDefs = createChatToolDefinitions(ctx)') >= 0
+      && mcp.indexOf("import { createChatToolDefinitions, resolveUberJar } from './index.js'") >= 0
+      && mcp.indexOf('const definitions = createChatToolDefinitions(ctx)') >= 0
+      // mcp.js may name a tool in its prose, never declare one
+      && mcp.indexOf("name: 'interpss_") < 0
+      && mcp.indexOf('inputSchema: {') < 0;
+  })());
+check('the MCP entry keeps stdout for the protocol',
+  (function () {
+    const mcp = rd(MCP_ENTRY);
+    return mcp.indexOf('console.log = console.error') >= 0
+      && mcp.indexOf('console.log(') < 0
+      && mcp.indexOf("process.env.IPSS_LOG_CONSOLE = 'off'") >= 0
+      && rd(LIB_HOST).indexOf("process.env.IPSS_LOG_CONSOLE === 'off'") >= 0
+      && rd(LIB_HOST).indexOf("'-Dipss.log.console.threshold=off'") >= 0;
+  })());
+check('the headless context supplies exactly the services the chat tools read',
+  (function () {
+    const headless = rd(HEADLESS);
+    return headless.indexOf("if (name === 'fs') return fs") >= 0
+      && headless.indexOf("if (name === 'javaBridge') return bridge") >= 0
+      && headless.indexOf("if (name === 'sandboxPolicy') return sandboxPolicy") >= 0
+      && headless.indexOf('export function createSerialQueue()') >= 0
+      && headless.indexOf("return undefined") >= 0;
+  })());
+check('the package ships and declares the MCP entry',
+  (function () {
+    const pkg = JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json')))
+    const files = Array.isArray(pkg.files) ? pkg.files : [];
+    return pkg.bin !== undefined && pkg.bin['interpss-mcp'] === './lib/mcp.js'
+      && pkg.exports['./mcp'] !== undefined && pkg.exports['./mcp'].default === './lib/mcp.js'
+      && pkg.dependencies['@modelcontextprotocol/server'] === '2.2.0'
+      && files.indexOf('lib/mcp.js') >= 0 && files.indexOf('lib/headless.js') >= 0;
   })());
 
 check('the ACLF verdict follows convergence, on the card and in the tab',

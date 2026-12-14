@@ -1,15 +1,19 @@
 {
   "name": "@deepseek-ai/dsh-interpss",
-  "description": "InterPSS power-system AC load flow + NERC TPL-001-5 report tab and chat tools: a persistent dual-face Cordis plugin (Host service + browser Client view) for the DeepSeek Harness web GUI.",
-  "version": "1.0.0",
+  "description": "InterPSS power-system AC load flow + NERC TPL-001-5 report tab and chat tools: a persistent dual-face Cordis plugin (Host service + browser Client view) for the DeepSeek Harness web GUI, plus a standalone MCP server (interpss-mcp) serving the same tools over stdio.",
+  "version": "1.0.1",
   "publishConfig": {
     "access": "public"
   },
   "type": "module",
   "main": "lib/index.js",
+  "bin": {
+    "interpss-mcp": "./lib/mcp.js"
+  },
   "dependencies": {
     "java-bridge": "^2.6.0",
-    "@deepseek-ai/dsh-typert-protocol": "^0.1.1-rc.2"
+    "@deepseek-ai/dsh-typert-protocol": "^0.1.1-rc.2",
+    "@modelcontextprotocol/server": "2.2.0"
   },
   "exports": {
     ".": {
@@ -17,6 +21,9 @@
     },
     "./client": {
       "default": "./lib/client.js"
+    },
+    "./mcp": {
+      "default": "./lib/mcp.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
@@ -37,6 +44,8 @@
   },
   "files": [
     "lib/index.js",
+    "lib/headless.js",
+    "lib/mcp.js",
     "assets",
     "lib/client.js",
     "cordis.patch.yml",

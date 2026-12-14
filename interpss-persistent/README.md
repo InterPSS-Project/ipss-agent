@@ -1,10 +1,13 @@
 # InterPSS — persistent Cordis plugin for DeepSeek Harness
 
 A persistent, installable dual-face Cordis plugin for the DeepSeek Harness web
-GUI (**1.0.0**). It adds an **InterPSS** tab (next to Chat) for running power-system AC load
+GUI (**1.0.1**). It adds an **InterPSS** tab (next to Chat) for running power-system AC load
 flow on IEEE CDF / PSS/E RAW / BPA Dat cases, exploring the bus/branch/gen/load results,
 and generating a **NERC TPL-001-5** contingency report — plus a **Diagram** tab
 (0.6.8; search / filter / gear / green centre-on-OK through 0.6.37, packaged as **1.0.0**) that draws the selected case's draw.io one-line diagram full-size. The Start page also gains an **InterPSS Workspace** card that browses only the workspace's `wspace/` folder (0.7.18).
+
+The same package ships a standalone **MCP server** (`interpss-mcp`, 1.0.1) that
+serves the eight chat tools over stdio to any MCP client, with no Harness running.
 
 Unlike a dynamic per-session injection, this is a real persistent composition
 row: a Host half plus a browser Client half, mounted through the profile's
@@ -176,6 +179,66 @@ come from the case-folder `config/aclf_run.json` when present, otherwise
 does not converge is still a successful call (`converged: false`); large cases
 can take minutes.
 
+## MCP server
+
+Since **1.0.1** the same eight tools are also served over the Model Context
+Protocol by a standalone process, `interpss-mcp`. It runs without DeepSeek
+Harness: point any MCP client (Claude Desktop, Cursor, another harness, a pipe)
+at it and it drives its own InterPSS JVM.
+
+```sh
+interpss-mcp --workspace /path/to/ipss-agent
+# from an installed copy, with no bin on PATH:
+node <profile>/node_modules/@deepseek-ai/dsh-interpss/lib/mcp.js --workspace /path/to/ipss-agent
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-w, --workspace <dir>` | `cwd` | InterPSS workspace root: it must contain `wspace/` |
+| `--jar <path>` | `target/ipss-agent-cmd-*-uber.jar` | uber JAR to load; the highest versioned one found wins |
+| `--xmx <size>` | `8g` | JVM max heap (`IPSS_XMX`) |
+| `--log <file>` | — | also append diagnostics to this file (stderr always gets them) |
+
+Environment fallbacks: `IPSS_WORKSPACE`, `IPSS_UBER_JAR`, `IPSS_XMX`.
+
+An `mcpServers` entry (Claude Desktop / Cursor) for a checkout at
+`/path/to/ipss-agent`:
+
+```json
+{
+  "mcpServers": {
+    "interpss": {
+      "command": "interpss-mcp",
+      "args": ["--workspace", "/path/to/ipss-agent"]
+    }
+  }
+}
+```
+
+What it keeps and what it changes:
+
+- **Same tools, same schemas.** `lib/mcp.js` serves `createChatToolDefinitions(ctx)`
+  from the Host half, so the names, descriptions and JSON Schemas cannot drift from
+  the chat tools. Results carry the tool's own card text plus `structuredContent`.
+- **Its own bridge.** The MCP process owns a separate JVM and its own base/copy
+  pair: `interpss_case_copy` and `onCopy` runs there act on that process's state,
+  independent of anything the InterPSS tab or the chat agent is doing.
+- **No tab, no session selection.** A call resolves its case from the `case`
+  argument, then the last case this server loaded, then nothing. `interpss_case_load`
+  is the explicit first step, and every tool still loads on demand.
+- **Same workspace gate.** The workspace README's first H1 must be `iPSS Agent`;
+  otherwise every tool returns the same activation error the chat tools return.
+- **stdio only**, one connection per process. Not implemented: request
+  cancellation, progress notifications, MCP resources and prompts.
+- **stdout is the protocol.** Diagnostics go to stderr, the JVM's log4j2 console
+  output is switched off for this process (`-Dipss.log.console.threshold=off`; the
+  file appender under `wspace/logs/` keeps everything), and `console.log` is
+  redirected, so a stray print cannot corrupt a frame.
+
+Run `node scripts/test-interpss-mcp.mjs` after changing the entry: it packs and
+installs the plugin in a temp directory, completes an MCP handshake, checks the
+eight schemas, and runs a load → copy → ACLF round trip over the real transport.
+
 ### Result explorer on the ACLF card
 
 `runAclfTool` projects a small `presentationMeta` (`case`, `source`, `resultDir`,
@@ -218,7 +281,7 @@ The tab activates only inside an **iPSS Agent** workspace (see *Activation
 gate* below). That workspace must contain the runtime the Host half calls:
 
 - **Java JDK 21** on `PATH`
-- `target/ipss-agent-cmd-1.0.0-uber.jar` built from the project root (`./mvnw -q clean package`; see [Setup.md](../Setup.md))
+- `target/ipss-agent-cmd-*-uber.jar` built from the project root (`./mvnw -q clean package`; see [Setup.md](../Setup.md)) — the Host loads the highest versioned one it finds, or `IPSS_UBER_JAR` when set (1.0.1+)
 - `wspace/data/**` case files
 - `config/aclf_run.json`
 
