@@ -546,16 +546,11 @@
             throw new Error(value?.error?.message || data?.error || "Report generation failed");
           }
           const reportPath = data?.reportPath || "";
-          showReportMessage("Report generated: wspace/" + reportPath);
-          const host = document.getElementById("reportMessage");
-          if (reportPath && host) {
-            const openButton = document.createElement("button");
-            openButton.className = "btn";
-            openButton.textContent = "Send to Codex";
-            openButton.style.marginTop = "7px";
-            openButton.addEventListener("click", () => requestOpen(reportPath));
-            host.appendChild(openButton);
+          if (reportPath === "") {
+            throw new Error("Report was generated without a report path");
           }
+          showReportMessage("Report generated. Opening in Codex: wspace/" + reportPath);
+          await requestOpen(reportPath);
         } catch (error) {
           showReportMessage(error?.message || String(error), true);
         } finally {

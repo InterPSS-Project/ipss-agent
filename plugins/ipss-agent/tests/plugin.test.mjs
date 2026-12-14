@@ -102,6 +102,8 @@ assert.match(uiHtml, /var\(--color-background-primary, light-dark\(/)
 assert.match(uiHtml, /ui\/notifications\/host-context-changed/)
 assert.match(uiHtml, /styles\.variables/)
 assert.match(uiHtml, /documentRoot\.dataset\.theme/)
+assert.match(uiHtml, /await requestOpen\(reportPath\)/)
+assert.doesNotMatch(uiHtml, /Send to Codex/)
 
 console.log('2. FIFO job queue')
 {
