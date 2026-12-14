@@ -3172,6 +3172,18 @@ check('the ACLF panel drops the Files row',
   && rd(LIB_CLIENT).indexOf("'Results written to: ' + result.resultDir") >= 0
   && rd(LIB_CLIENT).indexOf("'Explore result files:'") >= 0);
 
+// 1.0.0: the version is declared in two places that ship — the bundle manifest and the README the
+// Start-page card reads — so the release is one number, not a number and a footnote.
+check('the bundle and the docs agree on version 1.0.0',
+  (function () {
+    const pkg = JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json')))
+    const readme = rd(join(ROOT, 'interpss-persistent', 'README.md'))
+    const tools = rd(join(ROOT, 'docs', 'interpss-tools.md'))
+    return pkg.version === '1.0.0'
+      && readme.indexOf('**1.0.0**') >= 0
+      && tools.indexOf('Current version: **1.0.0**') >= 0;
+  })());
+
 check('the ACLF verdict follows convergence, on the card and in the tab',
   (function () {
     const client = rd(LIB_CLIENT);

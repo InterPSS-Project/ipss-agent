@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **0.9.27**.
+`interpss-persistent/lib/client.js` (Client). Current version: **1.0.0**.
 
 ## Tool surface
 
@@ -963,7 +963,8 @@ objects) so a card can render without re-deriving paths from the result text.
 | 0.9.26 | **A run on the working copy writes under `result/copied`.** The tab's ACLF (and CA) run on the *active* net — the copy when one exists — but still wrote `<stem>_DF_*.csv` into the base `result/`, overwriting the stored case's tables and leaving the card pointing at them. The bridge now routes any copy-screened run to `<case dir>/result/copied` with the `<stem>_copy` stem, for ACLF **and** CA, replies with `subDir` / `stem` so the Host reports the real directory and file names, and the cards follow: `Results written to: data/ieee/Ieee118Bus/result/copied`. Same rule OptAdj's copy runs already used. 446 checks || Tool missing from the registry | Check `$TMPDIR/dsh-interpss-diagnostic.log` for `chat tools registered: interpss_case_load, interpss_case_copy, interpss_network_info, interpss_run_aclf, interpss_case_summary, interpss_run_gvy, interpss_run_ca, interpss_case_optadj` and `tools=true`; a row that applied without the `tools` service logs the `NOT registered` line instead. If the file is **stale** — no line from this boot at all — the row never applied: the usual cause is a packaged `lib/index.js` that does not parse, so run `node --check` on the installed copy (0.7.8 shipped exactly that, a duplicated declaration) |
 
 | 0.9.27 | **The Diagram toolbar states convergence beside the flag counts.** `Convergence: true` / `Convergence: false` (success / error colour) from the `converged` flag `checkResult` already parses out of `<stem>_network_info.txt`, shown for the result set the drawing is annotated from — including the copy when **CopiedCase** is selected. It renders even when nothing is flagged, so `Convergence: false` with no flags reads as "solved and clean of thresholds, but not converged". 448 checks || Edits from Groovy/OptAdj vanished after a reload | Expected with 0.8.30+: a working copy is discarded when the base is re-parsed. Call `interpss_case_copy` again after load if you need a fresh what-if slot |
-| Want to undo what-if edits without re-parsing | Call `interpss_case_copy` again — it refreshes the working copy from the still-pristine base |
+
+| **1.0.0** | **First stable release.** The 0.9 line closed with the copy-screened result routing (0.9.26) and the Diagram toolbar's convergence indicator (0.9.27). 1.0.0 is a version bump, not a behaviour change: the tool surface, the config schemas (`aclf_run.json`, `ca_run.json`, `opt_adj_run.json`, `net_diagram.json`), the result CSV columns and the skill set are what 0.9.27 shipped, now declared stable instead of provisional. 448 checks || Want to undo what-if edits without re-parsing | Call `interpss_case_copy` again — it refreshes the working copy from the still-pristine base |
 | Summary absent from a card | The card needs 0.3.4+ (network info) or 0.3.2+ (ACLF). Older cards fall back to the generic row, collapsed by default |
 | `alreadyLoaded: true` when a reload was wanted | The tool reuses the held model by design; the tab's **Load** button is the way to force a re-parse |
 | The picker shows a different case than the tools use | Fixed in 0.3.19: the picker mirrors the bridge through `getBridgeCase`. On an older plugin, reload the page after a tool load — or pass `case` explicitly |
