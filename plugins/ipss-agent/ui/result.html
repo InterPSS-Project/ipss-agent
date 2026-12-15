@@ -452,8 +452,12 @@
 
       const fourDecimalColumns = new Set([
         "genp", "genq", "genqmax", "genqmin",
+        "loadp", "loadq",
         "adjustableshuntb", "adjustableshuntbmax", "adjustableshuntbmin",
         "businjp", "businjq", "flow@fromside",
+      ]);
+      const twoDecimalColumns = new Set([
+        "adjp", "limitmax", "limitmin", "loadingbeforepct", "shiftedflowmwafter", "loadingafterpct",
       ]);
 
       function formatCellValue(header, value) {
@@ -462,7 +466,8 @@
         if (normalized === "voltmag") return formatDecimal(value, 4);
         if (normalized === "voltang") return formatDecimal(value, 2);
         if (normalized.startsWith("limmva")) return formatDecimal(value, 2);
-        if (normalized === "loading%" || normalized === "loadingpercent" || normalized.endsWith("mw")) {
+        if (normalized === "loading%" || normalized === "loadingpercent" || normalized.endsWith("mw")
+          || twoDecimalColumns.has(normalized)) {
           return formatDecimal(value, 2);
         }
         if (normalized.startsWith("p") || normalized.startsWith("q") || fourDecimalColumns.has(normalized)) {

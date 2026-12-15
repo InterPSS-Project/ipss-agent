@@ -63,6 +63,8 @@ const initialResult = {
   elapsedMs: 95,
   resultDir: 'data/ieee/Ieee14Bus/result',
   contingencyCsv: 'ieee14_DF_contingency.csv',
+  genFile: 'ieee14_DF_optadj_gen.csv',
+  branchFile: 'ieee14_DF_optadj_branch.csv',
   files: [
     'ieee14_DF_bus.csv',
     'ieee14_DF_branch.csv',
@@ -122,14 +124,32 @@ const html = `<!doctype html>
       }
       if (message.method === 'tools/call' && message.params?.name === 'interpss_read_rows') {
         const path = String(message.params.arguments?.path || '');
+        const optadjGen = path.includes('_DF_optadj_gen');
+        const optadjBranch = path.includes('_DF_optadj_branch');
         const contingency = path.includes('_DF_contingency');
         const branch = path.includes('_DF_branch');
-        const header = contingency
+        const header = optadjGen
+          ? 'genName,genP,adjP,limitMax,limitMin'
+          : optadjBranch
+            ? 'branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct'
+          : contingency
           ? 'BranchID,BranchName,OutageBranchName,BasecaseFlowMW,PostFlowMW,LineRatingMW,LoadingPercent'
           : branch
             ? 'FromBus,ToBus,LimMvaA,LimMvaB,LimMvaC,PFrom2To,QFrom2To,Flow@FromSide,Loading%'
-            : 'BusID,Name,VoltMag,VoltAng,GenP,GenQ,GenQMax,GenQMin,AdjustableShuntB,AdjustableShuntBMax,AdjustableShuntBMin,BusInjP,BusInjQ,PGen,QGen';
-        const rows = contingency
+            : 'BusID,Name,VoltMag,VoltAng,GenP,GenQ,GenQMax,GenQMin,LoadP,LoadQ,AdjustableShuntB,AdjustableShuntBMax,AdjustableShuntBMin,BusInjP,BusInjQ,PGen,QGen';
+        const rows = optadjGen
+          ? [
+              'Gen:1(4077),52.900000000000006,123.45,176.33,52.900000000000006',
+              'Gen:1(4010),151.2,-90.72,201.6,60.480000000000004',
+              'Gen:1(4047),195.7,-79.71688864850246,195.7,0.0',
+            ]
+          : optadjBranch
+            ? [
+                'Bus4044->Bus4119(1),,Basecase,221.0,220.1750108669852,99.62670174976705,0.0,58.5811852067012',
+                'Bus1008->Bus1032(1),Bus1038->Bus1082(1),N-1,112.69999999999999,58.238869368482895,93.26490533239632,46.870678941127764,92.83802643774965',
+                'Bus1041->Bus1065(1),Bus1056->Bus1065(1),N-1,112.69999999999999,-14.679623937443765,93.47223394664746,-90.66358372042791,93.030007521857',
+              ]
+          : contingency
           ? [
               'Bus3101->Bus3104(1),Bus3101_to_Bus3104_cirId_1,Bus3104_to_Bus6156_cirId_1,58.23865741211637,105.1092,112.69999999999999,93.26457395928672',
               'Bus1056->Bus1065(1),Bus1056_to_Bus1065_cirId_1,Bus1065_to_Bus1066_cirId_1,-14.67970969382357,-105.3432,112.69999999999999,93.47223394664736',
@@ -140,15 +160,15 @@ const html = `<!doctype html>
                 'Bus-2,Bus-3,600,800,0,1.23456,-0.000004,-0.00004,42.197',
               ]
             : [
-                'Bus-1,North,1.06,-4.71524,0.25730000000000003,-0.049400000000000006,0.449456,-0.303856,1.23456,-0.000004,0.00004,-0.20781,-0.05888,1.23456,0.987654',
-                'Bus-2,South,1.045,0.004,0,0,0,0,0,0,0,0,0,0,0',
-                'Bus-3,East,1.010,-0.0,2,3,4,5,6,7,8,9,10,11,12',
+                'Bus-1,North,1.06,-4.71524,0.25730000000000003,-0.049400000000000006,0.449456,-0.303856,0.63039,0.17861000000000002,1.23456,-0.000004,0.00004,-0.20781,-0.05888,1.23456,0.987654',
+                'Bus-2,South,1.045,0.004,0,0,0,0,0,0,0,0,0,0,0,0,0',
+                'Bus-3,East,1.010,-0.0,2,3,4,5,0.10013999999999998,0.02837,6,7,8,9,10,11,12',
               ];
         reply(message.id, toolResult({
           ok: true,
           header,
           rows,
-          totalRows: contingency ? 2 : branch ? 2 : 3,
+          totalRows: optadjGen || optadjBranch ? 3 : contingency ? 2 : branch ? 2 : 3,
           hasMore: false,
           sortColumn: message.params.arguments?.sortColumn || null,
           sortDesc: message.params.arguments?.sortDesc === true,
