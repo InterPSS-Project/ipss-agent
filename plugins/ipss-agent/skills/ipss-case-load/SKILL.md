@@ -1,8 +1,8 @@
 ---
 name: ipss-case-load
-description: Use when asked to load a power-system simulation case into the embedded InterPSS bridge — the case held in the InterPSS bridge, or a named IEEE CDF / PSS/E RAW / BPA Dat case — and to report its active bus and branch counts, including switching the bridge to a different case, re-parsing the held case from disk ("reload"), and loading with a Groovy .gvy script applied in the same call.
+description: Use when asked to load or refresh a power-system simulation case into the embedded InterPSS bridge — the case held in the InterPSS bridge, or a named IEEE CDF / PSS/E RAW / BPA Dat case — and to report its active bus and branch counts. A normal load refreshes the case from disk by default, discarding prior solved state and any working copy, and can apply a Groovy .gvy script in the same call.
 metadata:
-  short-description: Load a simulation case, optionally with a .gvy script
+  short-description: Refresh-load a simulation case, optionally with a .gvy script
 ---
 ## Codex Desktop runtime
 
@@ -13,26 +13,23 @@ metadata:
 
 # InterPSS Case Load
 
-Load a simulation case into the **embedded InterPSS bridge** and report what it holds. This is the
-explicit first step of every other DSH tool: the loaded case is the "current simulation case" the
-chat works on until another case replaces it.
+**Refresh load is the default for every load request.** Load a simulation case into the
+**embedded InterPSS bridge** by re-parsing it from disk, replacing any previously held state, and
+report what it holds. The refreshed case is the "current simulation case" the chat works on until
+another case replaces it.
 
 Loading **parses the case into the model and caches it** — it does not solve anything. Follow with
 `$ipss-case-aclf` when solved values are needed.
 
-A load request may also name a **Groovy script** — "reload this case and run `x.gvy`", or a call
-carrying a `.gvy` path. That is the scripted-reset form of the same step, not `interpss_case_load`:
-see **Loading with a script (reload + apply)** below.
+A load request may also name a **Groovy script** — "load this case and run `x.gvy`", or a call
+carrying a `.gvy` path. The default refresh path evaluates that script immediately after parsing;
+see **Loading with a script** below.
 
 ## Preferred path (DeepSeek Harness)
 
-### Step 1 — load
+### Step 1 — resolve the case
 
-```
-interpss_case_load()
-```
-
-With no argument the tool resolves the case exactly like the other tools:
+With no `case` argument, `interpss_run_gvy` resolves the case exactly like the other tools:
 
 1. the `case` argument, when supplied;
 2. the case currently held by the active InterPSS bridge;
@@ -41,9 +38,9 @@ With no argument the tool resolves the case exactly like the other tools:
 Pass `case` to switch to a specific case — required when the loaded bridge case is not the case you mean:
 
 ```
-interpss_case_load({ case: 'IEEE 118-bus' })
-interpss_case_load({ case: 'data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW' })
-interpss_case_load({ case: 'wspace/data/ieee/Ieee14Bus/ieee14.ieee' })
+interpss_run_gvy({ case: 'IEEE 118-bus', reload: true, script: "println 'solved=' + aclfnet.isLfConverged()" })
+interpss_run_gvy({ case: 'data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW', reload: true, script: "println 'solved=' + aclfnet.isLfConverged()" })
+interpss_run_gvy({ case: 'wspace/data/ieee/Ieee14Bus/ieee14.ieee', reload: true, script: "println 'solved=' + aclfnet.isLfConverged()" })
 ```
 
 | `case` form | Example |
@@ -56,23 +53,45 @@ interpss_case_load({ case: 'wspace/data/ieee/Ieee14Bus/ieee14.ieee' })
 
 Anything else fails with `unrecognized case selector …` before the bridge is touched.
 
-### Reading the result
+### Step 2 — refresh-load it (default)
+
+Use `interpss_run_gvy` with `reload: true` and the one-line read-only probe below. This is the
+default load path because `interpss_case_load` cannot force a re-parse: when the bridge already
+holds the same case, it is only a no-op.
+
+```
+interpss_run_gvy({
+  case: '<resolved case>',
+  reload: true,
+  script: "println 'solved=' + aclfnet.isLfConverged()"
+})
+```
+
+Omit `case` when the active bridge-held case is the intended target. `reload: true` re-parses the
+case **from disk** before the probe runs, so the call always produces a fresh, unsolved base model,
+even when that same case was already held. It also discards any prior AC solution, Groovy edits, and
+the working copy.
+
+The probe is read-only: it prints only whether the freshly parsed model is solved and does not
+modify the case. Follow with `$ipss-case-aclf` when solved values are needed.
+
+### Reading the refresh result
 
 | Field | Meaning |
 |---|---|
 | `case` | The workspace-relative case path the bridge now holds |
 | `source` | Where it came from: `argument`, `selection` (the tab) or `bridge` |
-| `alreadyLoaded` | `true` when the bridge already held that exact case — nothing was re-parsed |
-| `busCount` / `branchCount` | Active (in-service, non-islanded) equipment in the loaded model |
+| `reload` | `true` — the case was re-parsed from disk rather than reused |
+| `buses` / `branches` | Active (in-service, non-islanded) equipment in the refreshed model |
+| `lfConverged` | `false` after a plain refresh, because the probe did not solve the case |
+| `stdout` | The probe output, e.g. `solved=false` |
 | `error` | Set instead of the above when the load failed |
 
 A large case (PSS/E 2K-bus and up) takes seconds to parse; the call is otherwise instant.
 
-### Loading with a script (reload + apply)
+### Loading with a script
 
-`interpss_case_load` takes a **case** selector only and cannot force a re-parse: on a case the bridge
-already holds it answers `alreadyLoaded: true` and touches nothing. When the request names a `.gvy`
-file, or asks to **reload** the case, the step is a scripted reset instead:
+When the request names a `.gvy` file, use it in place of the probe while keeping `reload: true`:
 
 ```
 interpss_run_gvy({ case: 'data/ieee/Ieee14Bus_LargeLoadQ2/ieee14.ieee',
@@ -98,14 +117,6 @@ Reading a call that carries a script path:
 A `.gvy` path is never a valid `case` selector: `interpss_case_load` refuses it with
 `unrecognized case selector …` before the bridge is touched.
 
-**Re-parse with no edit.** `interpss_run_gvy` always requires a script, so pass a one-line read-only
-probe and read the state it prints back:
-
-```
-interpss_run_gvy({ case: '…', reload: true,
-  script: "println 'Q13=' + aclfnet.getBus('Bus13').loadQ + ' solved=' + aclfnet.isLfConverged()" })
-```
-
 **After the call** the model is the freshly parsed case plus the script's edit — still **unsolved**
 unless the script solves it itself (some adjuster scripts run their own load flow). Follow with
 `$ipss-case-aclf` when solved values are needed. The card carries the script, the case and its
@@ -114,7 +125,21 @@ unless the script solves it itself (some adjuster scripts run their own load flo
 The full script contract — file vs inline source, the `wspace/script/` fixtures folder, the array
 form, the 20-script limit — belongs to `$ipss-case-script`.
 
-## What loading does — and what it destroys
+### Non-refresh load (explicit request only)
+
+Use `interpss_case_load` only when the caller explicitly asks to load without refreshing or to
+reuse the currently held model:
+
+```
+interpss_case_load({ case: 'IEEE 118-bus' })
+```
+
+It resolves the case in the same order but cannot force a re-parse. Its result carries `case`,
+`source`, `alreadyLoaded`, `busCount`, and `branchCount`; `alreadyLoaded: true` means the bridge
+already held that exact case and nothing changed. A different case is still parsed fresh, replaces
+the base, and clears the working copy.
+
+## What refresh loading does — and what it destroys
 
 - The case becomes the bridge's **base case**: the object `interpss_network_info`,
   `interpss_run_aclf`, `interpss_run_gvy` and `interpss_case_summary` all read.
@@ -124,41 +149,37 @@ form, the 20-script limit — belongs to `$ipss-case-script`.
   view and the tab, 0.3.23+), and the next no-argument tool call resolves
   to it instead of the case the tab had selected. Before 0.3.19 the picker kept showing the old case —
   pass `case` explicitly on every call when in doubt.
-- It is a **no-op** (`alreadyLoaded: true`) when the bridge already holds that exact path — so
-  calling it repeatedly is safe, and it will *not* reset anything.
-- Loading **a different case replaces the held model**. A converged load flow and any
-  `interpss_run_gvy` script edits live only on the held model, so they are gone afterwards. That,
-  and the tab's **Load** button, are the reset paths:
-  - same case, want a re-parse → the tab's **Load** button re-parses even when the bridge holds the
-    case; from chat, `interpss_run_gvy({ script: '…', reload: true })` re-parses before evaluating;
-  - `interpss_case_load` on the same case cannot force that re-parse.
+- A default refresh load **re-parses from disk even when the same case is already held**. Any
+  converged AC solution, `interpss_run_gvy` script edits, and working copy are discarded; the base
+  returns to the unsolved state stored in the case file.
 - Loading does **not** write, read or invalidate the result CSVs under
   `wspace/<case dir>/result/`; those belong to a run, not to the model.
-- `interpss_case_load` never solves: `Loadflow converged: false` from `$ipss-case-info` right after a
-  load is the normal base-case state, not a failure.
+- Refresh loading and `interpss_case_load` never solve: `Loadflow converged: false` from
+  `$ipss-case-info` right after a load is the normal base-case state, not a failure.
 
 ### Replying after a call
 
-The tool card carries the case, its `source` and the counts; do not restate them. Reply with at most
-a one-line confirmation. Add prose only when the caller needs something the card cannot carry:
+The tool card carries the case, `source`, counts, reload status, and probe/script output; do not
+restate them. Reply with at most a one-line confirmation. Add prose only when the caller needs
+something the card cannot carry:
 
 - the load **failed** — report the message (an unrecognized selector, a missing file, an unreadable
   case);
 - it loaded an **unexpected case** — for example `source: selection` picked up a tab that changed,
   or a preset label was misread;
-- a **decision** is required — the case you just replaced held unsolved script edits or a solved
-  state that is now gone, or the requested case and the loaded case disagree (say which case the next
-  call will resolve to).
+- a refresh **discarded** a solved state, script edits, or a working copy, and the caller needs to
+  know that before continuing;
+- the requested case and the loaded case disagree — say which case the next call will resolve to.
 
 ### Choosing the right tool
 
 | Want | Use |
 |---|---|
-| Parse a case into the bridge and report its counts | `interpss_case_load` |
+| Refresh-load a case from disk (default for `$ipss-case-load`) | `interpss_run_gvy({ case?, reload: true, script: <probe> })` |
+| Load or reuse the held case without refreshing | `interpss_case_load` |
 | Show the loaded case's network info, without solving | `interpss_network_info` |
 | Solve the loaded case and write result CSVs | `interpss_run_aclf` |
 | Apply a scenario edit to the loaded case | `interpss_run_gvy` |
-| Re-parse the held case from disk, optionally applying a `.gvy` in the same call | `interpss_run_gvy({ script: '…', reload: true })` |
 | Summarize the loaded case | `interpss_case_summary` |
 
 The other tools load on demand, so a missing step 0 costs an extra parse, not a failure.
@@ -188,11 +209,11 @@ CLI invocation re-parses the case.
 |---|---|
 | `unrecognized case selector` | Use a `data/…` (or `wspace/data/…`) path, an absolute path containing `/wspace/data/`, or one of the three preset labels |
 | `no simulation case is selected` | Nothing is in the tab and the bridge is empty — pass `case` explicitly |
-| `alreadyLoaded: true` when a re-parse was wanted | The tool reuses the held model by design — it cannot re-parse. Use the tab's **Load** button, or `interpss_run_gvy({ script: '…', reload: true })`, which is also how a load is combined with a script |
+| `alreadyLoaded: true` when a refresh was intended | You used `interpss_case_load`, which cannot re-parse the held case. Use `interpss_run_gvy` with `reload: true` and the probe |
 | A `.gvy` path passed as `case` | A script is not a case: `interpss_case_load` answers `unrecognized case selector`. Name the case (the `.ieee` / `.RAW` above `scripts/`) and pass the script to `interpss_run_gvy` separately |
 | `script not found: … (no .gvy files there)` | The **case folder** in that path does not exist — it was renamed or moved, so its `scripts/` folder is missing too. Check `wspace/data/…` for the current folder name and pass that case; on a folder that exists the message instead lists the `.gvy` files it holds |
 | The loaded case is not the one expected | Trust `source`: `selection` is the tab, `argument` is what you passed; pass `case` to be explicit |
-| A solved state or a script edit vanished | Another case was loaded (by this tool or the tab), which replaced the held model; re-apply the edit and re-solve |
+| A solved state, script edit, or working copy vanished | A refresh load replaces the base from disk and clears the copy. Re-apply any edit and solve again |
 | `InterPSS is not available in this workspace` | The workspace `README.md` first heading must be exactly `iPSS Agent` |
 | `the in-process InterPSS bridge is unavailable` | Install `java-bridge` and build the uber JAR (`scripts/setup-java-bridge.sh`), then restart `dsh web` |
 | Very large case is slow or runs out of memory | The bridge JVM runs with `-Xmx8g` (4g before plugin 0.3.20); see `Setup.md` for heap guidance |
