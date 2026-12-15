@@ -62,6 +62,7 @@ const initialResult = {
   branchCount: 20,
   elapsedMs: 95,
   resultDir: 'data/ieee/Ieee14Bus/result',
+  contingencyCsv: 'ieee14_DF_contingency.csv',
   files: [
     'ieee14_DF_bus.csv',
     'ieee14_DF_branch.csv',
@@ -120,14 +121,34 @@ const html = `<!doctype html>
         return;
       }
       if (message.method === 'tools/call' && message.params?.name === 'interpss_read_rows') {
-        const branch = String(message.params.arguments?.path || '').includes('_DF_branch');
+        const path = String(message.params.arguments?.path || '');
+        const contingency = path.includes('_DF_contingency');
+        const branch = path.includes('_DF_branch');
+        const header = contingency
+          ? 'BranchID,BranchName,OutageBranchName,BasecaseFlowMW,PostFlowMW,LineRatingMW,LoadingPercent'
+          : branch
+            ? 'FromBus,ToBus,LimMvaA,LimMvaB,LimMvaC,PFrom2To,QFrom2To,Flow@FromSide,Loading%'
+            : 'BusID,Name,VoltMag,VoltAng,GenP,GenQ,GenQMax,GenQMin,AdjustableShuntB,AdjustableShuntBMax,AdjustableShuntBMin,BusInjP,BusInjQ,PGen,QGen';
+        const rows = contingency
+          ? [
+              'Bus3101->Bus3104(1),Bus3101_to_Bus3104_cirId_1,Bus3104_to_Bus6156_cirId_1,58.23865741211637,105.1092,112.69999999999999,93.26457395928672',
+              'Bus1056->Bus1065(1),Bus1056_to_Bus1065_cirId_1,Bus1065_to_Bus1066_cirId_1,-14.67970969382357,-105.3432,112.69999999999999,93.47223394664736',
+            ]
+          : branch
+            ? [
+                'Bus-1,Bus-2,221.0,254.14999999999998,279.5651,0.679396,0.105082,0.6874755398394297,31.10749049047193',
+                'Bus-2,Bus-3,600,800,0,1.23456,-0.000004,-0.00004,42.197',
+              ]
+            : [
+                'Bus-1,North,1.06,-4.71524,0.25730000000000003,-0.049400000000000006,0.449456,-0.303856,1.23456,-0.000004,0.00004,-0.20781,-0.05888,1.23456,0.987654',
+                'Bus-2,South,1.045,0.004,0,0,0,0,0,0,0,0,0,0,0',
+                'Bus-3,East,1.010,-0.0,2,3,4,5,6,7,8,9,10,11,12',
+              ];
         reply(message.id, toolResult({
           ok: true,
-          header: branch ? 'FromBus,ToBus,LoadingPercent' : 'BusID,Name,VoltMag',
-          rows: branch
-            ? ['Bus-1,Bus-2,88.5', 'Bus-2,Bus-3,42.1']
-            : ['Bus-1,North,1.060', 'Bus-2,South,1.045', 'Bus-3,East,1.010'],
-          totalRows: branch ? 2 : 3,
+          header,
+          rows,
+          totalRows: contingency ? 2 : branch ? 2 : 3,
           hasMore: false,
           sortColumn: message.params.arguments?.sortColumn || null,
           sortDesc: message.params.arguments?.sortDesc === true,

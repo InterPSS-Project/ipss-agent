@@ -104,6 +104,41 @@ assert.match(uiHtml, /styles\.variables/)
 assert.match(uiHtml, /documentRoot\.dataset\.theme/)
 assert.match(uiHtml, /await requestOpen\(reportPath\)/)
 assert.doesNotMatch(uiHtml, /Send to Codex/)
+const formatStart = uiScript.indexOf('function formatDecimal')
+const formatEnd = uiScript.indexOf('async function openTable')
+assert.ok(formatStart >= 0 && formatEnd > formatStart)
+const formatCellValue = new Function(
+  uiScript.slice(formatStart, formatEnd) + '\nreturn formatCellValue',
+)()
+for (const [column, raw, expected] of [
+  ['VoltMag', '1.06', '1.0600'],
+  ['VoltAng', '-4.71524', '-4.72'],
+  ['GenP', '0.25730000000000003', '0.2573'],
+  ['GenQ', '-0.049400000000000006', '-0.0494'],
+  ['GenQMax', '0.449456', '0.4495'],
+  ['GenQMin', '-0.303856', '-0.3039'],
+  ['AdjustableShuntB', '1.23456', '1.2346'],
+  ['AdjustableShuntBMax', '-0.000004', '0.0000'],
+  ['AdjustableShuntBMin', '0', '0.0000'],
+  ['BusInjP', '-0.20781', '-0.2078'],
+  ['BusInjQ', '-0.05888', '-0.0589'],
+  ['PFrom2To', '0.679396', '0.6794'],
+  ['QFrom2To', '-0.000004', '0.0000'],
+  ['LimMvaA', '221.0', '221.00'],
+  ['LimMvaB', '254.14999999999998', '254.15'],
+  ['LimMvaC', '279.5651', '279.57'],
+  ['Flow@FromSide', '0.6874755398394297', '0.6875'],
+  ['Loading%', '31.10749049047193', '31.11'],
+  ['BasecaseFlowMW', '58.23865741211637', '58.24'],
+  ['PostFlowMW', '105.1092', '105.11'],
+  ['LineRatingMW', '112.69999999999999', '112.70'],
+  ['baseFlowMW', '-827.2444', '-827.24'],
+  ['limitMW', '800.0', '800.00'],
+  ['LoadingPercent', '93.26457395928672', '93.26'],
+  ['Name', 'North', 'North'],
+]) {
+  assert.equal(formatCellValue(column, raw), expected, column)
+}
 const skillRoot = join(PLUGIN, 'skills')
 const skillDirs = (await readdir(skillRoot, { withFileTypes: true }))
   .filter((entry) => entry.isDirectory())

@@ -441,6 +441,36 @@
         return String(value || "").split(",");
       }
 
+      function formatDecimal(value, digits) {
+        const text = String(value ?? "").trim();
+        if (text === "") return text;
+        const numeric = Number(text);
+        if (!Number.isFinite(numeric)) return text;
+        const formatted = numeric.toFixed(digits);
+        return /^-0(?:\.0+)?$/.test(formatted) ? formatted.slice(1) : formatted;
+      }
+
+      const fourDecimalColumns = new Set([
+        "genp", "genq", "genqmax", "genqmin",
+        "adjustableshuntb", "adjustableshuntbmax", "adjustableshuntbmin",
+        "businjp", "businjq", "flow@fromside",
+      ]);
+
+      function formatCellValue(header, value) {
+        const name = String(header || "").trim();
+        const normalized = name.toLowerCase();
+        if (normalized === "voltmag") return formatDecimal(value, 4);
+        if (normalized === "voltang") return formatDecimal(value, 2);
+        if (normalized.startsWith("limmva")) return formatDecimal(value, 2);
+        if (normalized === "loading%" || normalized === "loadingpercent" || normalized.endsWith("mw")) {
+          return formatDecimal(value, 2);
+        }
+        if (normalized.startsWith("p") || normalized.startsWith("q") || fourDecimalColumns.has(normalized)) {
+          return formatDecimal(value, 4);
+        }
+        return value ?? "";
+      }
+
       async function openTable(scope, path) {
         if (!path) return;
         if (tableState.scope === scope && tableState.path === path) {
@@ -494,7 +524,7 @@
           host.innerHTML = '<div class="table-status"><span class="loading"></span>Loading result table...</div>';
           return;
         }
-        const rows = tableState.rows.map((row) => `<tr>${tableState.header.map((_, index) => `<td>${escapeHtml(row[index] ?? "")}</td>`).join("")}</tr>`).join("");
+        const rows = tableState.rows.map((row) => `<tr>${tableState.header.map((name, index) => `<td>${escapeHtml(formatCellValue(name, row[index]))}</td>`).join("")}</tr>`).join("");
         host.innerHTML = `
           <div class="table-status">${tableState.rows.length} of ${tableState.totalRows} rows${tableState.loading ? " - loading..." : ""}</div>
           <div class="table-wrap" id="tableWrap">
