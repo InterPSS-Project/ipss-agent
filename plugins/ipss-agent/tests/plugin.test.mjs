@@ -152,6 +152,19 @@ for (const [column, raw, expected] of [
 ]) {
   assert.equal(formatCellValue(column, raw), expected, column)
 }
+const titleStart = uiScript.indexOf('function titleFor')
+const titleEnd = uiScript.indexOf('function badgeFor', titleStart)
+assert.ok(titleStart >= 0 && titleEnd > titleStart)
+const titleFor = new Function(
+  uiScript.slice(titleStart, titleEnd) + '\nreturn titleFor',
+)()
+assert.equal(titleFor({}, { converged: true, net: 'base' }), 'AC load flow solved (Basecase)')
+assert.equal(titleFor({}, { converged: true, net: 'copy' }), 'AC load flow solved (Copy)')
+assert.equal(titleFor({}, { converged: true }), 'AC load flow solved')
+assert.equal(titleFor({}, { caSummary: 'Threshold=90.0', net: 'base' }), 'InterPSS result (Basecase)')
+assert.equal(titleFor({}, { caSummary: 'Threshold=90.0', net: 'copy' }), 'InterPSS result (Copy)')
+assert.equal(titleFor({}, { caSummary: 'Threshold=90.0' }), 'InterPSS result')
+assert.equal(titleFor({}, { reportType: 'nerc', caSummary: 'Threshold=90.0', net: 'copy' }), 'NERC report generated')
 const skillRoot = join(PLUGIN, 'skills')
 const skillDirs = (await readdir(skillRoot, { withFileTypes: true }))
   .filter((entry) => entry.isDirectory())

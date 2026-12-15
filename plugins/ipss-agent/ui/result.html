@@ -245,8 +245,17 @@
 
       function titleFor(value, data) {
         if (value?.status === "failed" || data?.ok === false) return "InterPSS operation failed";
-        if (data?.converged === true) return "AC load flow solved";
+        const net = String(data?.net || "").toLowerCase();
+        if (data?.converged === true) {
+          if (net === "base") return "AC load flow solved (Basecase)";
+          if (net === "copy") return "AC load flow solved (Copy)";
+          return "AC load flow solved";
+        }
         if (data?.reportType) return String(data.reportType).toUpperCase() + " report generated";
+        if (typeof data?.caSummary === "string") {
+          if (net === "base") return "InterPSS result (Basecase)";
+          if (net === "copy") return "InterPSS result (Copy)";
+        }
         if (data?.networkInfo) return "InterPSS network information";
         if (value?.type) return String(value.type).replaceAll("_", " ");
         return "InterPSS result";

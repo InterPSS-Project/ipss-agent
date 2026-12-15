@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 const PLUGIN = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const port = Number(process.env.PORT || 43123)
 const resultState = process.env.RESULT_STATE === 'running' ? 'running' : 'success'
+const resultNet = process.env.RESULT_NET === 'copy' ? 'copy' : 'base'
+const resultKind = process.env.RESULT_KIND === 'ca' ? 'ca' : 'aclf'
 const theme = process.env.THEME === 'light' ? 'light' : 'dark'
 const hostStyles = theme === 'dark'
   ? {
@@ -51,12 +53,12 @@ const hostContext = {
 }
 const hostBackground = theme === 'dark' ? '#181818' : '#ffffff'
 const hostForeground = theme === 'dark' ? '#ffffff' : '#1a1c1f'
-const initialResult = {
+const aclfResult = {
   ok: true,
   case: 'data/ieee/Ieee14Bus/ieee14.ieee',
   source: 'argument',
   format: 'ieee',
-  net: 'base',
+  net: resultNet,
   converged: true,
   busCount: 14,
   branchCount: 20,
@@ -74,6 +76,23 @@ const initialResult = {
   ],
   networkInfo: 'Number of Active Buses: 14\nNumber of Active Branches: 20\nLoadflow converged: true',
 }
+const initialResult = resultKind === 'ca'
+  ? {
+      ok: true,
+      case: 'data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW',
+      source: 'selection',
+      format: 'psse',
+      net: resultNet,
+      resultDir: 'data/psse/Texas2K/result' + (resultNet === 'copy' ? '/copied' : ''),
+      contingencyCsv: 'Texas2k_series24_case1_2016summerPeak_v36'
+        + (resultNet === 'copy' ? '_copy' : '') + '_DF_contingency.csv',
+      caSummary: 'ContAnalysisSummary:\nThreshold=90.0\nContingencies=2359\nMonitored Branches=1308\nOverloading Branches=53\n',
+      threshold: 90,
+      contingencies: 2359,
+      monitoredBranches: 1308,
+      overloads: 53,
+    }
+  : aclfResult
 const toolResult = resultState === 'running'
   ? {
       jobId: 'mock-job-1',
