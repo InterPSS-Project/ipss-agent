@@ -24,7 +24,7 @@ visible to the other.
 
 | Artifact | Description |
 | --- | --- |
-| `interpss-persistent/deepseek-ai-dsh-interpss-<version>.tgz` | npm-pack tarball of the plugin package — the primary distributable. Current: **1.1.0** (kept alongside: **1.0.1**, **1.0.0**, **0.9.17**, **0.9.16**, **0.9.0**, **0.8.41**, **0.8.24**; superseded intermediate 0.9.x patches were dropped). |
+| `interpss-persistent/deepseek-ai-dsh-interpss-<version>.tgz` | npm-pack tarball of the plugin package — the primary distributable. Current: **1.1.0** (kept alongside: **1.0.0**, **0.9.17**, **0.9.16**, **0.9.0**, **0.8.41**, **0.8.24**; **1.0.1** was packaging-only for standalone `interpss-mcp` and its tarball was not retained; superseded intermediate 0.9.x patches were dropped). |
 | `interpss-persistent/` (the unpacked package source) | Point an install at this directory instead of the tarball. |
 | `InstallDSHPlugin.md` | This file. |
 

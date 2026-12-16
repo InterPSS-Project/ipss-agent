@@ -39,7 +39,7 @@ interactive MCP Apps result cards, and keeps DSH and Codex skill trees separate.
 - Client guard: version agreement check expects **1.1.0**
 - MCP guard (`node scripts/test-interpss-mcp.mjs`): installed package version **1.1.0**
 - Codex plugin tests: `plugins/ipss-agent/tests/plugin.test.mjs` expects manifest **1.1.0**
-- Package: `deepseek-ai-dsh-interpss-1.1.0.tgz` (kept alongside `1.0.1`, `1.0.0`, …)
+- Package: `deepseek-ai-dsh-interpss-1.1.0.tgz` (kept alongside `1.0.0`, `0.9.17`, …; `1.0.1` MCP line has a release note but no retained DSH tarball)
 - Codex archive: `dist/interpss-agent-codex-1.1.0.tgz` (from `node scripts/build-codex-plugin.mjs`)
 
 ## Install

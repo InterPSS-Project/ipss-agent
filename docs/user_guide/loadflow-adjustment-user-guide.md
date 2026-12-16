@@ -668,8 +668,8 @@ need the file’s original dispatch on the base.
 - [dsh_plugin_user_guide.md](dsh_plugin_user_guide.md) — InterPSS tab, Chat tools, OptAdj overview
 - [batch_chat_user_guide.md](batch_chat_user_guide.md) — batch `/ipss-sim` style runs
 - [IpssCmd.md](../../IpssCmd.md) — CLI `optadj` subcommand
-- [Release-V1.0.0.md](../release_note/Release-V1.0.0.md) — first stable; copy-screened ACLF/CA; OptAdj trail in [Release-V0.9.16.md](../release_note/Release-V0.9.16.md) / [Release-V0.7.15.md](../release_note/Release-V0.7.15.md)
-- [interpss-tools.md](../interpss-tools.md) — current package **1.0.0** changelog
+- [Release-V1.1.0.md](../release_note/Release-V1.1.0.md) — current line; OptAdj trail in [Release-V1.0.0.md](../release_note/Release-V1.0.0.md) / [Release-V0.9.16.md](../release_note/Release-V0.9.16.md) / [Release-V0.7.15.md](../release_note/Release-V0.7.15.md)
+- [interpss-tools.md](../interpss-tools.md) — current package **1.1.0** changelog
 - Skills: `$ipss-adj-aclf-loadq` (load-Q), `$ipss-adj-optgenp` (gen redispatch), `$ipss-case-load`,
 `$ipss-case-copy`, `$ipss-case-aclf`, `$ipss-case-ca`, `$ipss-case-script`, `$ipss-case-summary`
 - Load-Q Example A scripts: `wspace/data/ieee/Ieee14Bus_LargeLoadQ/scripts/`

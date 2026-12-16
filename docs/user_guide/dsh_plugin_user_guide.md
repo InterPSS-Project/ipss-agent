@@ -26,7 +26,7 @@ For natural-language runs against the **in-memory** case (Chat tools), see [Inte
   - Built CLI: `target/ipss-agent-cmd-1.0.0-uber.jar` (`./mvnw -q clean package`; see [Setup.md](../../Setup.md))
   - Case files under `wspace/data/**`
   - ACLF options file: `config/aclf_run.json`
-  - Plugin **1.0.0+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-1.0.0.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
+  - Plugin **1.1.0+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-1.1.0.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
 
 ### Activation gate
 
@@ -87,7 +87,7 @@ You can then run the power system simulation workflow or chat following the proc
 
 The tab bar reads **Chat · InterPSS · Diagram · Trajectory**. The **Diagram** tab draws the
 one-line diagram of whichever case the InterPSS tab has selected (from that case’s `diagram/`
-folder). Plugin **1.0.0** is the recommended install (Diagram line through 0.6.37; BPA Dat
+folder). Plugin **1.1.0** is the recommended install (Diagram line through 0.6.37; BPA Dat
 0.7.1+; CA solver knobs 0.7.2+ / `woodburyMonitorBatchSize` 0.8.8+; OptAdj chat tool 0.7.4+ /
 `onCopy` + `applyAndSolve` 0.8.46–0.8.47 / `genAdjBoth` 0.9.1+; OptAdj Diagram loadings on
 **CopiedCase** 0.9.5+; click-to-select 0.7.13+; gen/load symbols 0.7.14+; free-end edge preview
@@ -570,6 +570,7 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 - Load-Q / OptAdj user workflows — [loadflow-adjustment-user-guide.md](loadflow-adjustment-user-guide.md)
 - InterPSS DSH Chat tools (developer reference) — [interpss-tools.md](../interpss-tools.md)
 - Current package **1.1.0** (Codex Desktop plugin on the same MCP surface; 1.0.1 added standalone `interpss-mcp`) — [Release-V1.1.0.md](../release_note/Release-V1.1.0.md)
+- Codex Desktop — [codex_plugin_user_guide.md](../codex/user_guide/codex_plugin_user_guide.md) / [codex-desktop-plugin.md](../codex/codex-desktop-plugin.md)
 - Batch Chat / `/ipss-sim` — [batch_chat_user_guide.md](batch_chat_user_guide.md)
 - Interactive HTML dashboards and NERC slide decks — see the README Reference table (nerc-report-html / nerc-report-slides skills)
 - Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `1.1.0` tarball)
