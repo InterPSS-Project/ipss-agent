@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **1.0.1**.
+`interpss-persistent/lib/client.js` (Client). Current version: **1.1.0**.
 
 ## Tool surface
 
@@ -1018,6 +1018,7 @@ objects) so a card can render without re-deriving paths from the result text.
 | **1.0.0** | **First stable release.** The 0.9 line closed with the copy-screened result routing (0.9.26) and the Diagram toolbar's convergence indicator (0.9.27). 1.0.0 is a version bump, not a behaviour change: the tool surface, the config schemas (`aclf_run.json`, `ca_run.json`, `opt_adj_run.json`, `net_diagram.json`), the result CSV columns and the skill set are what 0.9.27 shipped, now declared stable instead of provisional. 448 checks |
 | Want to undo what-if edits without re-parsing | Call `interpss_case_copy` again — it refreshes the working copy from the still-pristine base |
 | **1.0.1** | **The eight chat tools are also served over MCP, from a standalone process.** New `lib/mcp.js` (bin `interpss-mcp`, export `./mcp`) speaks MCP over stdio with its own JVM, so Claude Desktop / Cursor / another harness can drive InterPSS with no DSH running. It serves `createChatToolDefinitions` — the array factory now exported from the Host half and used by `apply()` — so names, descriptions and JSON Schemas cannot drift, and `lib/headless.js` supplies the `fs` / `javaBridge` / `sandboxPolicy` context the tool bodies read. Results carry the tool's own rendered card text plus `structuredContent`; unknown tool names and unknown arguments are rejected before the tool runs, mirroring the registry. stdout stays protocol-only (`console.log` redirected, `-Dipss.log.console.threshold=off` for the log4j2 Console appender), the uber JAR is discovered (`IPSS_UBER_JAR` → highest `target/ipss-agent-cmd-*-uber.jar` → the old fixed name) instead of hard-coded, `IPSS_XMX` sets the heap, and a workspace README that is not `iPSS Agent` still fails every tool with the activation message. New `scripts/test-interpss-mcp.mjs` packs and installs the plugin in a temp directory, completes a handshake, checks the eight schemas and runs load → copy → ACLF over the real transport. 453 checks |
+| **1.1.0** | **Codex Desktop plugin on the same MCP surface.** Ships `plugins/ipss-agent` (Codex marketplace + MCP Apps result cards) beside the DSH package; shared MCP runtime, separate DSH/Codex skill trees, formatted result tables, and auto-open for generated reports. Version pins for DSH (`@deepseek-ai/dsh-interpss`) and Codex (`@interpss/codex-ipss-agent` / `plugin.json`) move together to **1.1.0**. |
 | Summary absent from a card | The card needs 0.3.4+ (network info) or 0.3.2+ (ACLF). Older cards fall back to the generic row, collapsed by default |
 | `alreadyLoaded: true` when a reload was wanted | The tool reuses the held model by design; the tab's **Load** button is the way to force a re-parse |
 | The picker shows a different case than the tools use | Fixed in 0.3.19: the picker mirrors the bridge through `getBridgeCase`. On an older plugin, reload the page after a tool load — or pass `case` explicitly |

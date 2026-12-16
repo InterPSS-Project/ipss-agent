@@ -89,8 +89,8 @@ through an interactive MCP Apps card. See
 
 ## Release notes
 
-- Latest: [Release-V1.0.1.md](docs/release_note/Release-V1.0.1.md) (`@deepseek-ai/dsh-interpss` **1.0.1** — the eight chat tools served over MCP by a standalone `interpss-mcp`)
-- Earlier: [docs/release_note/](docs/release_note/)
+- Latest: [Release-V1.1.0.md](docs/release_note/Release-V1.1.0.md) (`@deepseek-ai/dsh-interpss` / Codex plugin **1.1.0** — Codex Desktop plugin on the same MCP surface)
+- Earlier: [Release-V1.0.1.md](docs/release_note/Release-V1.0.1.md) (`1.0.1` — standalone `interpss-mcp`); full set in [docs/release_note/](docs/release_note/)
 
 
 

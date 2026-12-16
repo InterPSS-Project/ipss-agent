@@ -33,7 +33,7 @@ The build:
 4. Fetches native modules for macOS arm64/x64, Windows x64, and Linux
    arm64/x64.
 5. Runs the plugin integration test.
-6. Creates `dist/interpss-agent-codex-1.0.1.tgz` and its checksum.
+6. Creates `dist/interpss-agent-codex-1.1.0.tgz` and its checksum.
 
 Runtime binaries and `node_modules` are generated artifacts and are not tracked
 in Git.

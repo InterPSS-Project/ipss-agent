@@ -92,7 +92,7 @@ console.log('1. manifests, skills, and UI script')
 const manifest = JSON.parse(await readFile(join(PLUGIN, 'plugin.json'), 'utf8'))
 const mcp = JSON.parse(await readFile(join(PLUGIN, 'mcp.json'), 'utf8'))
 assert.equal(manifest.name, 'interpss-agent')
-assert.equal(manifest.version, '1.0.1')
+assert.equal(manifest.version, '1.1.0')
 assert.equal(mcp.mcpServers.interpss.type, 'stdio')
 const uiHtml = await readFile(join(PLUGIN, 'ui', 'result.html'), 'utf8')
 const uiScript = /<script type="module">([\s\S]*?)<\/script>/.exec(uiHtml)?.[1]
@@ -224,7 +224,7 @@ try {
   const initialize = await client.request('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
-    clientInfo: { name: 'ipss-codex-plugin-test', version: '1.0.1' },
+    clientInfo: { name: 'ipss-codex-plugin-test', version: '1.1.0' },
   }, 30_000)
   assert.equal(initialize.serverInfo.name, 'interpss-codex')
   client.notify('notifications/initialized', {})
@@ -338,7 +338,7 @@ try {
     await noJavaClient.request('initialize', {
       protocolVersion: '2025-06-18',
       capabilities: {},
-      clientInfo: { name: 'ipss-no-java-test', version: '1.0.1' },
+      clientInfo: { name: 'ipss-no-java-test', version: '1.1.0' },
     }, 30_000)
     noJavaClient.notify('notifications/initialized', {})
     const missingJava = await noJavaClient.callTool('interpss_status', { workspaceRoot: ROOT })

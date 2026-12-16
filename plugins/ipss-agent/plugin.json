@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "interpss-agent",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Run InterPSS power-system simulations and generate engineering artifacts from Codex chat.",
   "author": {
     "name": "InterPSS Project",

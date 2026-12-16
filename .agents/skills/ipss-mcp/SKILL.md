@@ -34,7 +34,7 @@ Or install the tarball and use the bin, which also puts it on `PATH`:
 
 ```sh
 cd interpss-persistent && npm pack
-npm install -g ./deepseek-ai-dsh-interpss-1.0.1.tgz
+npm install -g ./deepseek-ai-dsh-interpss-1.1.0.tgz
 interpss-mcp --workspace /path/to/ipss-agent
 ```
 

@@ -1,6 +1,6 @@
 {
   "name": "@interpss/codex-ipss-agent",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "InterPSS simulation tools and interactive result cards for Codex Desktop",

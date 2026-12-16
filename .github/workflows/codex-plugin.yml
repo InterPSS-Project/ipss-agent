@@ -59,4 +59,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: interpss-agent-codex-${{ matrix.os }}
-          path: dist/interpss-agent-codex-1.0.1.tgz*
+          path: dist/interpss-agent-codex-1.1.0.tgz*

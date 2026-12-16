@@ -11,7 +11,7 @@
 // "iPSS Agent".
 //
 // This module is also the single source of the tool bodies for the standalone
-// MCP server (`lib/mcp.js`, bin `interpss-mcp`, 1.0.1). That entry point imports
+// MCP server (`lib/mcp.js`, bin `interpss-mcp`, 1.1.0). That entry point imports
 // the two factories exported at the bottom of this file and never calls
 // `apply`, so the MCP tool list cannot drift from the chat tool list.
 

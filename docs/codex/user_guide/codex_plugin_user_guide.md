@@ -83,7 +83,7 @@ The build:
 4. Copies the JAR and SHA-256 checksum into `plugins/ipss-agent/runtime/`.
 5. Adds supported `java-bridge` native modules.
 6. Runs the Codex plugin integration tests.
-7. Creates `dist/interpss-agent-codex-1.0.1.tgz`.
+7. Creates `dist/interpss-agent-codex-1.1.0.tgz`.
 
 For a local iteration where the Java source has not changed:
 

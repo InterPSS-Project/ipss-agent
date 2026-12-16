@@ -569,8 +569,8 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 - OptAdj method and IEEE39 anchors — [gen_opt_adjustment.md](../gen_opt_adjustment.md)
 - Load-Q / OptAdj user workflows — [loadflow-adjustment-user-guide.md](loadflow-adjustment-user-guide.md)
 - InterPSS DSH Chat tools (developer reference) — [interpss-tools.md](../interpss-tools.md)
-- Current package **1.0.1** (the 8 chat tools also served over MCP by `interpss-mcp`; 1.0.0 was the first stable) — [Release-V1.0.1.md](../release_note/Release-V1.0.1.md)
+- Current package **1.1.0** (Codex Desktop plugin on the same MCP surface; 1.0.1 added standalone `interpss-mcp`) — [Release-V1.1.0.md](../release_note/Release-V1.1.0.md)
 - Batch Chat / `/ipss-sim` — [batch_chat_user_guide.md](batch_chat_user_guide.md)
 - Interactive HTML dashboards and NERC slide decks — see the README Reference table (nerc-report-html / nerc-report-slides skills)
-- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `1.0.1` tarball)
+- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `1.1.0` tarball)
 

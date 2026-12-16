@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Standalone InterPSS MCP server (1.0.1) — stdio transport.
+// Standalone InterPSS MCP server (1.1.0) — stdio transport.
 //
 // Serves the eight chat tools that `lib/index.js` gives the DeepSeek Harness
 // agent over the Model Context Protocol, so Claude Desktop, Cursor, another

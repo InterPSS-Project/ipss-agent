@@ -1,4 +1,4 @@
-// Headless host context for the standalone InterPSS MCP server (1.0.1).
+// Headless host context for the standalone InterPSS MCP server (1.1.0).
 //
 // `lib/mcp.js` serves the chat tool definitions over stdio with no DeepSeek
 // Harness process around it, so it needs a context object shaped like the one
