@@ -1,6 +1,8 @@
 # iPSS Agent
 
-**[InterPSS Agentic Power System Simulation Agent](https://tinyurl.com/interpss)** for AC load flow, DC-based contingency analysis, and report generation, including NERC TPL-001-5 style. This repository ships agent-facing skills for **OpenAI Codex Desktop** and **DeepSeek Harness** (build and CLI details in [Setup.md](Setup.md); DSH plugin in [InstallDSHPlugin.md](InstallDSHPlugin.md)). The batch run canonical skill is `[.agents/skills/ipss-sim/SKILL.md](.agents/skills/ipss-sim/SKILL.md)`. (see [batch chat user guide](docs/user_guide/batch_chat_user_guide.md) for details):
+**[InterPSS Agentic Power System Simulation Agent](https://tinyurl.com/interpss)** for AC load flow, DC-based contingency analysis, and report generation, including NERC TPL-001-5 style. This repository ships agent-facing skills for **OpenAI Codex Desktop** and **DeepSeek Harness** (build and CLI details in [Setup.md](Setup.md); DSH plugin in [InstallDSHPlugin.md](InstallDSHPlugin.md); Codex Plugin in [codex_plugin_user_guide.md](docs/codex/user_guide/codex_plugin_user_guide.md)). 
+
+The batch run canonical skill is `[.agents/skills/ipss-sim/SKILL.md](.agents/skills/ipss-sim/SKILL.md)`. (see [batch chat user guide](docs/user_guide/batch_chat_user_guide.md) for details):
 
 ![ipss-agent-chat](./docs/image/ipss-agent-chat.png)
 
@@ -16,7 +18,7 @@ The simulation results can be visualized in a one-line diagram:
 
 **Prerequisites:** Java JDK 21, Maven (or the included `mvnw` wrapper).
 
-Prompt Codex, Claude Code, or DeepSeek Harness to clone and build **ipss-agent**:
+Prompt Codex Desktop, Claude Code, or DeepSeek Harness to clone and build **ipss-agent**:
 
 ```text
 Install(Update) and setup ipss-agent from https://github.com/InterPSS-Project/ipss-agent
@@ -39,21 +41,25 @@ init  # for the first time installation
 /ipss-sim data/ieee/Ieee118Bus/ "IEEE 118-Bus Test Case"
 ```
 
-
-
 #### DSH Plugin setup
 
-Install DeepSeek Harness (Desktop version is recommended). Prompt DeepSeek Harness to install InterPSS DSH plugin:
+Install DeepSeek Harness (Desktop version is recommended). Prompt DeepSeek Harness to install or update InterPSS DSH plugin:
 
 ```text
-Install(update) InterPSS DSH plugin
+Install(Update) InterPSS DSH plugin
 ```
 
 Open the iPSS Agent folder as a workspace in DSH. You can then run the power system simulation workflow or chat following the DSH plugin user guide.
 
 #### Codex Desktop plugin setup
 
-Build and install the Codex plugin after opening this repository:
+Open the iPSS Agent folder as a Codex project in Codex Desktop. Prompt Codex to install or update InterPSS Codex Desktop plugin:
+
+```text
+Install(Update) InterPSS Codex plugin
+```
+
+Or you can build and install the Codex plugin manually the project root:
 
 ```bash
 node scripts/build-codex-plugin.mjs
@@ -61,9 +67,7 @@ codex plugin marketplace add .
 codex plugin add interpss-agent@interpss-workspace
 ```
 
-Start a new Codex chat and run `$ipss-setup`. The plugin reuses the existing
-InterPSS MCP implementation and adds sortable result tables and report actions
-through an interactive MCP Apps card. See
+Start a new Codex chat and run `$ipss-setup`. The plugin reuses the existing InterPSS MCP implementation and adds sortable result tables and report actions through an interactive MCP Apps card. See
 [docs/codex/codex-desktop-plugin.md](docs/codex/codex-desktop-plugin.md).
 
 ## User Guide
@@ -75,8 +79,6 @@ through an interactive MCP Apps card. See
 - Generator OptAdj (redispatch) method [gen_opt_adjustment.md](docs/gen_opt_adjustment.md) / skill `$ipss-adj-optgenp`
 - iPSS Agent Chat (Batch) user guide [batch_chat_user_guide.md](docs/user_guide/batch_chat_user_guide.md)
 
-
-
 ## YouTube Videos
 
 - [iPSS Agent Introduction](https://youtu.be/s0ptZtyrMxI)
@@ -85,17 +87,12 @@ through an interactive MCP Apps card. See
 - [3 Run Loadflow Adjustment](https://youtu.be/29OR78WpGKM)
 - [4 Use or Create Oneline Diagram](https://youtu.be/dnOhrwHh_6c)
 
-
-
 ## Release notes
 
 - Latest: [Release-V1.1.0.md](docs/release_note/Release-V1.1.0.md) (`@deepseek-ai/dsh-interpss` / Codex plugin **1.1.0** — Codex Desktop plugin on the same MCP surface)
 - Earlier: [Release-V1.0.1.md](docs/release_note/Release-V1.0.1.md) (`1.0.1` — standalone `interpss-mcp`); full set in [docs/release_note/](docs/release_note/)
 
-
-
 ## Reference
-
 
 | Topic                             | Document                                         |
 | --------------------------------- | ------------------------------------------------ |
