@@ -1,0 +1,23 @@
+{
+  "jobId": "ipss-mxobjb85-d59d64cc",
+  "type": "interpss_case_load",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T06:26:32.213Z",
+  "startedAt": "2026-12-15T06:26:32.213Z",
+  "finishedAt": "2026-12-15T06:26:32.649Z",
+  "elapsedMs": 436,
+  "input": {
+    "case": "data/ieee/Ieee14Bus/ieee14.ieee"
+  },
+  "result": {
+    "ok": true,
+    "case": "data/ieee/Ieee14Bus/ieee14.ieee",
+    "source": "argument",
+    "format": "ieee",
+    "alreadyLoaded": false,
+    "busCount": 14,
+    "branchCount": 20
+  },
+  "ok": true
+}

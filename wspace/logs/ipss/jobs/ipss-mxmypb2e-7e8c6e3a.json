@@ -1,0 +1,19 @@
+{
+  "jobId": "ipss-mxmypb2e-7e8c6e3a",
+  "type": "interpss_generate_report",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-14T07:39:30.758Z",
+  "startedAt": "2026-12-14T07:39:30.758Z",
+  "finishedAt": "2026-12-14T07:39:30.764Z",
+  "elapsedMs": 6,
+  "input": {
+    "case": "data/ieee/Ieee14Bus/ieee14.ieee",
+    "reportType": "aclf"
+  },
+  "result": {
+    "ok": false,
+    "error": "Missing required ACLF CSVs for prefix 'escape' in /Users/mzhou/Documents/wspace/gitRepo/ipss-agent/wspace/data/ieee/Ieee14Bus/result: _DF_branch.csv, _DF_gen.csv, _DF_load.csv"
+  },
+  "ok": true
+}

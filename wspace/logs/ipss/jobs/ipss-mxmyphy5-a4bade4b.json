@@ -1,0 +1,23 @@
+{
+  "jobId": "ipss-mxmyphy5-a4bade4b",
+  "type": "interpss_case_load",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-14T07:39:39.677Z",
+  "startedAt": "2026-12-14T07:39:39.678Z",
+  "finishedAt": "2026-12-14T07:39:40.066Z",
+  "elapsedMs": 388,
+  "input": {
+    "case": "data/ieee/Ieee14Bus/ieee14.ieee"
+  },
+  "result": {
+    "ok": true,
+    "case": "data/ieee/Ieee14Bus/ieee14.ieee",
+    "source": "argument",
+    "format": "ieee",
+    "alreadyLoaded": false,
+    "busCount": 14,
+    "branchCount": 20
+  },
+  "ok": true
+}

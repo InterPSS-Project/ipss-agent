@@ -1,0 +1,23 @@
+{
+  "jobId": "ipss-mxo380vy-54efcb82",
+  "type": "interpss_case_load",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T02:33:48.670Z",
+  "startedAt": "2026-12-15T02:33:48.670Z",
+  "finishedAt": "2026-12-15T02:33:49.082Z",
+  "elapsedMs": 412,
+  "input": {
+    "case": "data/ieee/Ieee14Bus/ieee14.ieee"
+  },
+  "result": {
+    "ok": true,
+    "case": "data/ieee/Ieee14Bus/ieee14.ieee",
+    "source": "argument",
+    "format": "ieee",
+    "alreadyLoaded": false,
+    "busCount": 14,
+    "branchCount": 20
+  },
+  "ok": true
+}

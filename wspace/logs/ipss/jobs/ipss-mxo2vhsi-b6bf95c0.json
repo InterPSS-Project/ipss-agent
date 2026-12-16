@@ -1,0 +1,23 @@
+{
+  "jobId": "ipss-mxo2vhsi-b6bf95c0",
+  "type": "interpss_case_load",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T02:24:04.050Z",
+  "startedAt": "2026-12-15T02:24:04.050Z",
+  "finishedAt": "2026-12-15T02:24:05.858Z",
+  "elapsedMs": 1808,
+  "input": {
+    "case": "wspace/data/psse/OpenEInterconnect/Base_Eastern_Interconnect_515GW.RAW"
+  },
+  "result": {
+    "ok": true,
+    "case": "data/psse/OpenEInterconnect/Base_Eastern_Interconnect_515GW.RAW",
+    "source": "argument",
+    "format": "psse",
+    "alreadyLoaded": false,
+    "busCount": 78478,
+    "branchCount": 126015
+  },
+  "ok": true
+}
