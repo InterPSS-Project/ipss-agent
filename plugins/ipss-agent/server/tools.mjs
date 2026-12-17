@@ -45,7 +45,11 @@ export function statusTool(activation) {
     },
     annotations: { readOnlyHint: true },
     output: {
-      schema: { type: 'object', additionalProperties: true },
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: { workspaceRoot: { type: 'string' } },
+      },
       render: textRender('InterPSS status'),
     },
     async execute(args) {
@@ -78,7 +82,11 @@ export function jobStatusTool(jobs) {
     annotations: { readOnlyHint: true },
     meta: { ui: { resourceUri: RESULT_UI_URI, visibility: ['model', 'app'] } },
     output: {
-      schema: { type: 'object', additionalProperties: true },
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: { workspaceRoot: { type: 'string' } },
+      },
       render: (args, value) => {
         if (!value || typeof value !== 'object') return [{ type: 'text', text: String(value ?? '') }]
         const lines = [
@@ -122,12 +130,21 @@ export function readRowsTool(activation) {
         limit: { type: 'number', minimum: 1, maximum: 500 },
         sortColumn: { type: 'string' },
         sortDesc: { type: 'boolean' },
+        workspaceRoot: {
+          type: 'string',
+          description: 'Workspace root bound to the result card. Optional for a direct chat call; '
+            + 'allows an unactivated MCP process to page the card’s results after a restart.',
+        },
       },
     },
     annotations: { readOnlyHint: true },
     meta: { ui: { visibility: ['model', 'app'] } },
     output: {
-      schema: { type: 'object', additionalProperties: true },
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: { workspaceRoot: { type: 'string' } },
+      },
       render: (args, value) => {
         if (value && value.ok === true) {
           return [{
@@ -141,8 +158,9 @@ export function readRowsTool(activation) {
     },
     async execute(args) {
       try {
-        const active = activation.requireActive()
-        return await readResultCsvPage(active.ctx, active.root, args)
+        const active = await activation.readContext(args.workspaceRoot)
+        const page = await readResultCsvPage(active.ctx, active.root, args)
+        return page && page.ok === true ? { ...page, workspaceRoot: active.root } : page
       } catch (error) {
         return errorValue(error)
       }
@@ -185,12 +203,21 @@ export function reportTool(activation) {
         case: { type: 'string' },
         reportType: { type: 'string', enum: ['aclf', 'nerc'] },
         displayName: { type: 'string' },
+        workspaceRoot: {
+          type: 'string',
+          description: 'Workspace root bound to the result card. Lets a restarted MCP process '
+            + 'reactivate the card’s workspace before generating the report.',
+        },
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     meta: { ui: { resourceUri: RESULT_UI_URI, visibility: ['model', 'app'] } },
     output: {
-      schema: { type: 'object', additionalProperties: true },
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: { workspaceRoot: { type: 'string' } },
+      },
       render: (args, value) => {
         if (value && value.ok === true) {
           return [{

@@ -243,6 +243,16 @@
         return value;
       }
 
+      function cardWorkspaceRoot() {
+        const root = currentData?.workspaceRoot
+          || currentValue?.workspaceRoot
+          || hostContext?.workspaceRoot
+          || hostContext?.cwd
+          || window.openai?.workspaceRoot
+          || "";
+        return typeof root === "string" ? root : "";
+      }
+
       function titleFor(value, data) {
         if (value?.status === "failed" || data?.ok === false) return "InterPSS operation failed";
         const net = String(data?.net || "").toLowerCase();
@@ -433,7 +443,12 @@
 
       async function callTool(name, args) {
         await bridgeReady;
-        return await rpc("tools/call", { name, arguments: args || {} });
+        const input = { ...(args || {}) };
+        if ((name === "interpss_read_rows" || name === "interpss_generate_report")
+          && input.workspaceRoot === undefined && cardWorkspaceRoot() !== "") {
+          input.workspaceRoot = cardWorkspaceRoot();
+        }
+        return await rpc("tools/call", { name, arguments: input });
       }
 
       function showReportMessage(message, error = false) {
@@ -468,6 +483,8 @@
       const twoDecimalColumns = new Set([
         "adjp", "limitmax", "limitmin", "loadingbeforepct", "shiftedflowmwafter", "loadingafterpct",
       ]);
+      // OptAdj's genP is MW; the bus table's GenP is per-unit and stays at four decimals.
+      const exactTwoDecimalColumns = new Set(["genP"]);
 
       function formatCellValue(header, value) {
         const name = String(header || "").trim();
@@ -476,7 +493,7 @@
         if (normalized === "voltang") return formatDecimal(value, 2);
         if (normalized.startsWith("limmva")) return formatDecimal(value, 2);
         if (normalized === "loading%" || normalized === "loadingpercent" || normalized.endsWith("mw")
-          || twoDecimalColumns.has(normalized)) {
+          || exactTwoDecimalColumns.has(name) || twoDecimalColumns.has(normalized)) {
           return formatDecimal(value, 2);
         }
         if (normalized.startsWith("p") || normalized.startsWith("q") || fourDecimalColumns.has(normalized)) {

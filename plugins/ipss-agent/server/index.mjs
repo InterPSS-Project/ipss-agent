@@ -69,6 +69,42 @@ const proxyContext = {
 const bridgeQueue = createSerialQueue()
 const jobs = new JobQueue({ onLog: note })
 
+const WORKSPACE_ROOT_OUTPUT = {
+  type: 'string',
+  description: 'Absolute workspace root this result belongs to; interactive result cards send it '
+    + 'back so table and report actions survive an MCP process restart.',
+}
+
+function outputWithWorkspaceRoot(output, open = false) {
+  if (!output || typeof output !== 'object') return output
+  const schema = output.schema
+  if (!schema || typeof schema !== 'object') return output
+  if (open) {
+    return {
+      ...output,
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          ...(schema.properties || {}),
+          workspaceRoot: WORKSPACE_ROOT_OUTPUT,
+        },
+      },
+    }
+  }
+  if (schema.type !== 'object') return output
+  return {
+    ...output,
+    schema: {
+      ...schema,
+      properties: {
+        ...(schema.properties || {}),
+        workspaceRoot: WORKSPACE_ROOT_OUTPUT,
+      },
+    },
+  }
+}
+
 function decorateCanonical(definition) {
   let readOnly = false
   try {
@@ -81,12 +117,7 @@ function decorateCanonical(definition) {
     ...definition,
     title: TITLES[definition.name] || definition.name,
     description: definition.description + (LONG_RUNNING.has(definition.name) ? DESCRIPTIVE_SUFFIX : ''),
-    output: LONG_RUNNING.has(definition.name)
-      ? {
-          ...(definition.output || {}),
-          schema: { type: 'object', additionalProperties: true },
-        }
-      : definition.output,
+    output: outputWithWorkspaceRoot(definition.output, LONG_RUNNING.has(definition.name)),
     annotations: {
       readOnlyHint: readOnly,
       destructiveHint: destructive,
@@ -120,12 +151,31 @@ function structuredError(error) {
   }
 }
 
+function attachWorkspaceRoot(value, root) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  if (value.ok === false || value.workspaceRoot !== undefined) return value
+  return { ...value, workspaceRoot: root }
+}
+
 async function executeDefinition(definition, args) {
   if (definition.name === 'interpss_status') {
     return await definition.execute(args, { agent: { id: 'codex' } })
   }
   if (definition.name === 'interpss_job_status') {
     return await definition.execute(args, { agent: { id: 'codex' } })
+  }
+  if (definition.name === 'interpss_read_rows') {
+    return await definition.execute(args, { agent: { id: 'codex' } })
+  }
+  const report = definition.name === 'interpss_generate_report'
+    && typeof args.workspaceRoot === 'string'
+    && args.workspaceRoot.trim() !== ''
+  if (report) {
+    try {
+      await activation.activate(args.workspaceRoot)
+    } catch (error) {
+      return structuredError(error)
+    }
   }
   let active
   try {
@@ -134,12 +184,11 @@ async function executeDefinition(definition, args) {
     return structuredError(error)
   }
 
-  if (definition.name === 'interpss_read_rows') {
-    return await definition.execute(args, { agent: { id: 'codex' } })
-  }
-
   const run = () => bridgeQueue(
-    () => definition.execute(args, { agent: { id: 'codex' } }),
+    async () => attachWorkspaceRoot(
+      await definition.execute(args, { agent: { id: 'codex' } }),
+      active.root,
+    ),
   )
   if (!LONG_RUNNING.has(definition.name)) return await run()
 

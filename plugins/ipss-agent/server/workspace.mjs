@@ -20,6 +20,15 @@ function codedError(message, code, details = undefined) {
   return error
 }
 
+function workspaceLockedError(activeRoot, requestedRoot) {
+  return codedError(
+    'this InterPSS MCP process is already active for ' + activeRoot
+      + '; start a new Codex chat for ' + requestedRoot,
+    'WORKSPACE_LOCKED',
+    { activeWorkspaceRoot: activeRoot, requestedWorkspaceRoot: requestedRoot },
+  )
+}
+
 async function firstHeading(path) {
   try {
     const text = await readFile(path, 'utf8')
@@ -151,12 +160,7 @@ export class ActivationManager {
     if (requested.trim() === '' && this.root !== null) return this.status()
     const root = await validateWorkspace(requested)
     if (this.root !== null && this.root !== root) {
-      throw codedError(
-        'this InterPSS MCP process is already active for ' + this.root
-          + '; start a new Codex chat for ' + root,
-        'WORKSPACE_LOCKED',
-        { activeWorkspaceRoot: this.root, requestedWorkspaceRoot: root },
-      )
+      throw workspaceLockedError(this.root, root)
     }
     if (this.root === null) {
       const java = probeJava()
@@ -183,6 +187,34 @@ export class ActivationManager {
       this.onLog('activated workspace=' + root + '; jar=' + runtime.jar)
     }
     return this.status()
+  }
+
+  /**
+   * Resolve the workspace context for a card-originated read-only call.
+   *
+   * A result card keeps its workspaceRoot after the MCP process has restarted, so table
+   * paging must not depend on process-local activation. When this process is already
+   * active, the requested root must match it exactly; when it is dormant, validate the
+   * root and read through an ephemeral filesystem context without probing Java or
+   * changing the activation lock.
+   */
+  async readContext(workspaceRoot) {
+    const explicit = typeof workspaceRoot === 'string' ? workspaceRoot.trim() : ''
+    const requested = explicit !== ''
+      ? explicit
+      : (this.root === null && typeof process.env.IPSS_WORKSPACE_ROOT === 'string'
+        ? process.env.IPSS_WORKSPACE_ROOT
+        : '')
+    if (this.root !== null) {
+      if (requested !== '') {
+        const root = await validateWorkspace(requested)
+        if (root !== this.root) throw workspaceLockedError(this.root, root)
+      }
+      return { root: this.root, ctx: this.ctx }
+    }
+    if (requested.trim() === '') return this.requireActive()
+    const root = await validateWorkspace(requested)
+    return { root, ctx: createHeadlessContext({ root }) }
   }
 
   requireActive() {

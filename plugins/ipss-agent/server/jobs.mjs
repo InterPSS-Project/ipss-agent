@@ -117,6 +117,7 @@ export class JobQueue {
     const value = {
       jobId: job.jobId,
       type: job.type,
+      workspaceRoot: job.workspaceRoot,
       status: job.status,
       stage: job.stage,
       createdAt: job.createdAt,

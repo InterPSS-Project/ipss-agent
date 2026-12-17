@@ -405,6 +405,10 @@ file viewer.
 If MCP Apps rendering is disabled or unavailable, the same calls still return a
 concise text result and structured content.
 
+Captured result cards remain usable for table paging and report actions after
+the MCP server restarts: each card carries the workspace root that produced it,
+and an already-active process still rejects calls bound to a different root.
+
 ### Runtime resource guidance
 
 Each active chat can own an embedded JVM. If memory is constrained:

@@ -113,6 +113,9 @@ const formatCellValue = new Function(
 for (const [column, raw, expected] of [
   ['VoltMag', '1.06', '1.0600'],
   ['VoltAng', '-4.71524', '-4.72'],
+  ['genP', '250.0', '250.00'],
+  ['genP', '650.0', '650.00'],
+  ['genP', '0.25730000000000003', '0.26'],
   ['GenP', '0.25730000000000003', '0.2573'],
   ['GenQ', '-0.049400000000000006', '-0.0494'],
   ['GenQMax', '0.449456', '0.4495'],
@@ -165,6 +168,32 @@ assert.equal(titleFor({}, { caSummary: 'Threshold=90.0', net: 'base' }), 'InterP
 assert.equal(titleFor({}, { caSummary: 'Threshold=90.0', net: 'copy' }), 'InterPSS result (Copy)')
 assert.equal(titleFor({}, { caSummary: 'Threshold=90.0' }), 'InterPSS result')
 assert.equal(titleFor({}, { reportType: 'nerc', caSummary: 'Threshold=90.0', net: 'copy' }), 'NERC report generated')
+const cardRootStart = uiScript.indexOf('function cardWorkspaceRoot')
+const cardRootEnd = uiScript.indexOf('function titleFor', cardRootStart)
+assert.ok(cardRootStart >= 0 && cardRootEnd > cardRootStart)
+const cardRootWith = (currentData, currentValue, hostContext, window) => new Function(
+  'currentData', 'currentValue', 'hostContext', 'window',
+  uiScript.slice(cardRootStart, cardRootEnd) + '\nreturn cardWorkspaceRoot',
+)(currentData, currentValue, hostContext, window)()
+assert.equal(cardRootWith({ workspaceRoot: ROOT }, null, null, {}), ROOT)
+assert.equal(cardRootWith(null, { workspaceRoot: ROOT }, null, {}), ROOT)
+assert.equal(cardRootWith(null, null, { workspaceRoot: ROOT }, {}), ROOT)
+assert.equal(cardRootWith(null, null, { cwd: ROOT }, {}), ROOT)
+assert.equal(cardRootWith(null, null, {}, { openai: { workspaceRoot: ROOT } }), ROOT)
+assert.equal(cardRootWith(null, null, {}, {}), '')
+const callToolStart = uiScript.indexOf('async function callTool')
+const callToolEnd = uiScript.indexOf('function showReportMessage', callToolStart)
+assert.ok(callToolStart >= 0 && callToolEnd > callToolStart)
+const callTool = new Function(
+  'bridgeReady', 'rpc', 'cardWorkspaceRoot',
+  uiScript.slice(callToolStart, callToolEnd) + '\nreturn callTool',
+)(Promise.resolve(), async (method, params) => ({ method, params }), () => ROOT)
+const tableCall = await callTool('interpss_read_rows', { path: 'data/example.csv' })
+assert.equal(tableCall.params.arguments.workspaceRoot, ROOT)
+const reportCall = await callTool('interpss_generate_report', { case: 'data/example.ieee' })
+assert.equal(reportCall.params.arguments.workspaceRoot, ROOT)
+const statusCall = await callTool('interpss_job_status', { jobId: 'example' })
+assert.equal(statusCall.params.arguments.workspaceRoot, undefined)
 const skillRoot = join(PLUGIN, 'skills')
 const skillDirs = (await readdir(skillRoot, { withFileTypes: true }))
   .filter((entry) => entry.isDirectory())
@@ -249,6 +278,14 @@ try {
     const tool = listed.tools.find((entry) => entry.name === name)
     return tool.description && tool.inputSchema?.type === 'object'
   }))
+  assert.ok(names.every((name) => {
+    const tool = listed.tools.find((entry) => entry.name === name)
+    return tool.outputSchema?.properties?.workspaceRoot?.type === 'string'
+  }))
+  assert.equal(listed.tools.find((tool) => tool.name === 'interpss_read_rows')
+    .inputSchema.properties.workspaceRoot.type, 'string')
+  assert.equal(listed.tools.find((tool) => tool.name === 'interpss_generate_report')
+    .inputSchema.properties.workspaceRoot.type, 'string')
   const resources = await client.request('resources/list', {})
   assert.equal(resources.resources[0].uri, 'ui://interpss/result.html')
   const resource = await client.request('resources/read', { uri: 'ui://interpss/result.html' })
@@ -275,9 +312,11 @@ try {
   }, 60_000)))
   assert.equal(loaded.busCount, 14)
   assert.equal(loaded.branchCount, 20)
+  assert.equal(loaded.workspaceRoot, ROOT)
   const aclf = await waitForJob(client, parseResult(await client.callTool('interpss_run_aclf', {}, 60_000)))
   assert.equal(aclf.converged, true)
   assert.ok(aclf.files.includes('ieee14_DF_bus.csv'))
+  assert.equal(aclf.workspaceRoot, ROOT)
 
   console.log('6. result paging, path defense, and report')
   const rows = parseResult(await client.callTool('interpss_read_rows', {
@@ -286,6 +325,13 @@ try {
   }))
   assert.equal(rows.rows.length, 5)
   assert.ok(rows.totalRows >= 14)
+  assert.equal(rows.workspaceRoot, ROOT)
+  const lockedRows = await client.callTool('interpss_read_rows', {
+    path: aclf.resultDir + '/ieee14_DF_bus.csv',
+    workspaceRoot: otherWorkspace,
+  })
+  assert.equal(lockedRows.isError, true)
+  assert.equal(lockedRows.structuredContent.code, 'WORKSPACE_LOCKED')
   const rejected = await client.callTool('interpss_read_rows', {
     path: 'data/../../README.md',
   })
@@ -312,6 +358,14 @@ try {
   )))
   assert.equal(report.reportType, 'aclf')
   assert.match(report.reportPath, /AC_Loadflow_Report\.md$/)
+  assert.equal(report.workspaceRoot, ROOT)
+  const lockedReport = await client.callTool('interpss_generate_report', {
+    case: aclf.case,
+    reportType: 'aclf',
+    workspaceRoot: otherWorkspace,
+  })
+  assert.equal(lockedReport.isError, true)
+  assert.equal(lockedReport.structuredContent.code, 'WORKSPACE_LOCKED')
 
   assert.deepEqual(client.noise(), [], 'stdout contained non-JSON-RPC output')
   console.log('7. shutdown')
@@ -322,7 +376,60 @@ try {
   ])
   assert.notEqual(exit, 'timeout')
 
-  console.log('8. missing Java error')
+  console.log('8. result card resumes after an MCP process restart')
+  const coldChild = spawn(process.execPath, [SERVER], {
+    cwd: PLUGIN,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, IPSS_XMX: process.env.IPSS_XMX || '2g' },
+  })
+  const coldClient = createClient(coldChild)
+  const coldExit = new Promise((resolveExit) => coldChild.on('exit', resolveExit))
+  try {
+    await coldClient.request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'ipss-cold-card-test', version: '1.1.0' },
+    }, 30_000)
+    coldClient.notify('notifications/initialized', {})
+    const dormant = await coldClient.callTool('interpss_read_rows', {
+      path: aclf.resultDir + '/ieee14_DF_bus.csv',
+      limit: 2,
+    })
+    assert.equal(dormant.isError, true)
+    assert.equal(dormant.structuredContent.code, 'WORKSPACE_NOT_ACTIVATED')
+    const resumed = parseResult(await coldClient.callTool('interpss_read_rows', {
+      path: aclf.resultDir + '/ieee14_DF_bus.csv',
+      limit: 2,
+      workspaceRoot: aclf.workspaceRoot,
+    }))
+    assert.equal(resumed.rows.length, 2)
+    assert.equal(resumed.workspaceRoot, ROOT)
+    const stillDormant = await coldClient.callTool('interpss_read_rows', {
+      path: aclf.resultDir + '/ieee14_DF_bus.csv',
+      limit: 2,
+    })
+    assert.equal(stillDormant.isError, true)
+    assert.equal(stillDormant.structuredContent.code, 'WORKSPACE_NOT_ACTIVATED')
+    const resumedReport = await waitForJob(coldClient, parseResult(await coldClient.callTool(
+      'interpss_generate_report',
+      { case: aclf.case, reportType: 'aclf', workspaceRoot: aclf.workspaceRoot },
+      60_000,
+    )))
+    assert.equal(resumedReport.reportType, 'aclf')
+    assert.equal(resumedReport.workspaceRoot, ROOT)
+    const reactivated = parseResult(await coldClient.callTool('interpss_status', {}))
+    assert.equal(reactivated.activated, true)
+    assert.equal(reactivated.workspaceRoot, ROOT)
+  } finally {
+    coldChild.stdin.end()
+    await Promise.race([
+      coldExit,
+      new Promise((resolveTimeout) => setTimeout(() => resolveTimeout('timeout'), 8_000)),
+    ])
+    if (!coldChild.killed) coldChild.kill('SIGTERM')
+  }
+
+  console.log('9. missing Java error')
   const noJavaChild = spawn(process.execPath, [SERVER], {
     cwd: PLUGIN,
     stdio: ['pipe', 'pipe', 'pipe'],

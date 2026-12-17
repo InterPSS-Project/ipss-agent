@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PLUGIN = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const workspaceRoot = resolve(PLUGIN, '..', '..')
 const port = Number(process.env.PORT || 43123)
 const resultState = process.env.RESULT_STATE === 'running' ? 'running' : 'success'
 const resultNet = process.env.RESULT_NET === 'copy' ? 'copy' : 'base'
@@ -55,6 +56,7 @@ const hostBackground = theme === 'dark' ? '#181818' : '#ffffff'
 const hostForeground = theme === 'dark' ? '#ffffff' : '#1a1c1f'
 const aclfResult = {
   ok: true,
+  workspaceRoot,
   case: 'data/ieee/Ieee14Bus/ieee14.ieee',
   source: 'argument',
   format: 'ieee',
@@ -79,6 +81,7 @@ const aclfResult = {
 const initialResult = resultKind === 'ca'
   ? {
       ok: true,
+      workspaceRoot,
       case: 'data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW',
       source: 'selection',
       format: 'psse',
@@ -142,6 +145,13 @@ const html = `<!doctype html>
         return;
       }
       if (message.method === 'tools/call' && message.params?.name === 'interpss_read_rows') {
+        if (message.params.arguments?.workspaceRoot !== ${JSON.stringify(workspaceRoot)}) {
+          reply(message.id, toolResult({
+            ok: false,
+            error: 'Table request did not carry the workspace root bound to the card',
+          }));
+          return;
+        }
         const path = String(message.params.arguments?.path || '');
         const optadjGen = path.includes('_DF_optadj_gen');
         const optadjBranch = path.includes('_DF_optadj_branch');

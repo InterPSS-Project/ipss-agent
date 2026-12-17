@@ -112,6 +112,13 @@ The MCP Apps resource `ui://interpss/result.html` provides:
 Clients without MCP Apps rendering still receive concise MCP text and
 `structuredContent`.
 
+Successful tool results include the absolute `workspaceRoot` they belong to.
+The result card sends that root back with table paging and report requests, so a
+persisted card can still read its result CSVs after the MCP process restarts.
+Read-only table calls use an ephemeral filesystem context when the process is
+dormant; report calls reactivate only the card's bound workspace. An active
+process still rejects a root different from the workspace it is locked to.
+
 ## Runtime overrides
 
 | Variable | Default | Meaning |
