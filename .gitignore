@@ -32,3 +32,4 @@ wspace/data/**/diagram/*.png
 !wspace/data/**/diagram/*-sample.png
 wspace/data/**/diagram/*.bkp
 src/main/java/org/interpss/sample/optadj/notes.txt
+wspace/logs/ipss/jobs/*.json
