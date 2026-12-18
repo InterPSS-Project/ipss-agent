@@ -1,0 +1,23 @@
+{
+  "jobId": "ipss-mxod07cn-21347b51",
+  "type": "interpss_case_load",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T07:07:39.959Z",
+  "startedAt": "2026-12-15T07:07:39.960Z",
+  "finishedAt": "2026-12-15T07:07:39.966Z",
+  "elapsedMs": 6,
+  "input": {
+    "case": "Texas 2K-bus"
+  },
+  "result": {
+    "ok": true,
+    "case": "data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW",
+    "source": "argument",
+    "format": "psse",
+    "alreadyLoaded": true,
+    "busCount": 2000,
+    "branchCount": 3220
+  },
+  "ok": true
+}

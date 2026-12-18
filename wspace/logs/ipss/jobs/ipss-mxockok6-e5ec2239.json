@@ -1,0 +1,34 @@
+{
+  "jobId": "ipss-mxockok6-e5ec2239",
+  "type": "interpss_run_aclf",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T06:55:35.766Z",
+  "startedAt": "2026-12-15T06:55:35.766Z",
+  "finishedAt": "2026-12-15T06:55:35.784Z",
+  "elapsedMs": 18,
+  "input": {
+    "onCopy": true
+  },
+  "result": {
+    "ok": true,
+    "case": "data/ieee/Ieee118Bus/ieee118.ieee",
+    "source": "selection",
+    "format": "ieee",
+    "onCopy": true,
+    "net": "copy",
+    "converged": true,
+    "resultDir": "data/ieee/Ieee118Bus/result/copied",
+    "files": [
+      "ieee118_copy_DF_bus.csv",
+      "ieee118_copy_DF_branch.csv",
+      "ieee118_copy_DF_gen.csv",
+      "ieee118_copy_DF_load.csv",
+      "ieee118_copy_network_info.txt"
+    ],
+    "networkInfo": "\n=====Aclf Network Information:=====\nCase name: IEEECDF Loadflow Case_copy\nNumber of Active Buses: 118\nNumber of Active Branches: 186\nTotal Generation (MW): 3800.44\nTotal Load (MW): 3668.00\nPV bus limit controls: 53\n\n===== Loadflow Run Information:=====\nLoadflow converged: true\nMax Mismatch: dPmax :  0.0000 at Bus : Bus105,     dQmax :  0.0000 at Bus : Bus105\n",
+    "busCount": 118,
+    "branchCount": 186
+  },
+  "ok": true
+}

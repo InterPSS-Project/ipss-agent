@@ -346,12 +346,18 @@ the workflow from `wspace/`:
 
 ### Version-Control Notes
 
-- `.agents/skills/**` (every canonical skill, including the `agents/openai.yaml` companions) should be committed.
+- `.agents/skills/**` and `plugins/ipss-agent/skills/**` should be committed,
+  including each skill's `agents/openai.yaml`, scripts and references.
 - `target/`, generated `lib/deps/*.jar`, `.mvn/wrapper/dists/`, and `wspace/**/result/` are local build or output artifacts and should remain uncommitted.
-- If the skill instructions change, edit `.agents/skills/<name>/SKILL.md` (canonical), then reinstall the targets you use:
+- DSH skills use `.agents/skills/<name>/SKILL.md` as the canonical source.
+- Codex plugin skills use `plugins/ipss-agent/skills/<name>/SKILL.md` as the
+  canonical source.
+- Reinstall the targets you use:
   `SYNC_DSH_SKILLS=1 ./scripts/sync_ipss_skills.sh` (DSH `/<name>` in every session),
-  `SYNC_CODEX_PROMPTS=1 ./scripts/sync_ipss_skills.sh` (Codex `/<name>`), and/or
-  `SYNC_CODEX=1 ./scripts/sync_ipss_skills.sh` (the `~/.codex/skills/ipss-sim/SKILL.md` copy).
+  `SYNC_CODEX_SKILLS=1 ./scripts/sync_ipss_skills.sh` (full plugin skill bundles under
+  `~/.agents/skills`), and
+  `SYNC_CODEX_PROMPTS=1 ./scripts/sync_ipss_skills.sh` (legacy Codex custom prompts generated
+  from the plugin skill tree). `SYNC_CODEX=1` remains an alias for `SYNC_CODEX_SKILLS=1`.
   A bare run does nothing and prints that usage.
 
 ### DeepSeek Harness (DSH Plugin)
@@ -381,7 +387,8 @@ macOS / Linux:
 ```bash
 find .agents/skills -maxdepth 2 -type f | sort
 ls ~/.dsh/skills 2>/dev/null        # DSH user-level install, SYNC_DSH_SKILLS=1
-ls ~/.codex/prompts 2>/dev/null     # Codex prompts, SYNC_CODEX_PROMPTS=1
+ls ~/.agents/skills 2>/dev/null     # Codex skills, SYNC_CODEX_SKILLS=1
+ls ~/.codex/prompts 2>/dev/null     # legacy Codex prompts, SYNC_CODEX_PROMPTS=1
 ```
 
 Windows PowerShell:

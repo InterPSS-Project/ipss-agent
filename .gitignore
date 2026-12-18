@@ -23,11 +23,18 @@
 
 target/**/*.*
 target/**/*
+dist/
+output/
 src/assembly/uber.xml
 build/interpss-profile-patch.yml
 build/*
+plugins/ipss-agent/shared/
+plugins/ipss-agent/node_modules/
+plugins/ipss-agent/runtime/*.jar
+plugins/ipss-agent/runtime/checksum.txt
 /.npm-cache-local/
 temp/*
+/wspace/logs/
 wspace/data/**/diagram/*.png
 !wspace/data/**/diagram/*-sample.png
 wspace/data/**/diagram/*.bkp

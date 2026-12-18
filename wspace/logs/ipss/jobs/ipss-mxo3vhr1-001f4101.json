@@ -1,0 +1,31 @@
+{
+  "jobId": "ipss-mxo3vhr1-001f4101",
+  "type": "interpss_run_aclf",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T02:52:03.613Z",
+  "startedAt": "2026-12-15T02:52:03.613Z",
+  "finishedAt": "2026-12-15T02:52:03.699Z",
+  "elapsedMs": 86,
+  "input": {},
+  "result": {
+    "ok": true,
+    "case": "data/ieee/Ieee14Bus/ieee14.ieee",
+    "source": "selection",
+    "format": "ieee",
+    "converged": true,
+    "resultDir": "data/ieee/Ieee14Bus/result",
+    "net": "base",
+    "files": [
+      "ieee14_DF_bus.csv",
+      "ieee14_DF_branch.csv",
+      "ieee14_DF_gen.csv",
+      "ieee14_DF_load.csv",
+      "ieee14_network_info.txt"
+    ],
+    "networkInfo": "\n=====Aclf Network Information:=====\nCase name: IEEECDF Loadflow Case\nNumber of Active Buses: 14\nNumber of Active Branches: 20\nTotal Generation (MW): 272.39\nTotal Load (MW): 259.00\nPV bus limit controls: 4\n\n===== Loadflow Run Information:=====\nLoadflow converged: true\nMax Mismatch: dPmax :  0.00001 at Bus : Bus5,     dQmax :  0.00006 at Bus : Bus4\n",
+    "busCount": 14,
+    "branchCount": 20
+  },
+  "ok": true
+}

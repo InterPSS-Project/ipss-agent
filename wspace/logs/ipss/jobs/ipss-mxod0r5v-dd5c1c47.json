@@ -1,0 +1,28 @@
+{
+  "jobId": "ipss-mxod0r5v-dd5c1c47",
+  "type": "interpss_run_ca",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T07:08:05.635Z",
+  "startedAt": "2026-12-15T07:08:05.635Z",
+  "finishedAt": "2026-12-15T07:08:05.784Z",
+  "elapsedMs": 149,
+  "input": {},
+  "result": {
+    "ok": true,
+    "case": "data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW",
+    "source": "selection",
+    "format": "psse",
+    "resultDir": "data/psse/Texas2K/result/copied",
+    "contingencyCsv": "Texas2k_series24_case1_2016summerPeak_v36_copy_DF_contingency.csv",
+    "caSummary": "ContAnalysisSummary:\nThreshold=90.0\nContingencies=2359\nMonitored Branches=1308\nOverloading Branches=53\n",
+    "net": "copy",
+    "contingencyFile": "data/psse/Texas2K/2k_contingencies_115kVAbove.json",
+    "monitoredBranchFile": "data/psse/Texas2K/2k_monitored_branches.json",
+    "threshold": 90,
+    "contingencies": 2359,
+    "monitoredBranches": 1308,
+    "overloads": 53
+  },
+  "ok": true
+}

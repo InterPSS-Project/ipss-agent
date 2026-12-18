@@ -1,0 +1,19 @@
+{
+  "jobId": "ipss-mxn0f4qw-224e4d08",
+  "type": "interpss_run_aclf",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-14T08:27:35.240Z",
+  "startedAt": "2026-12-14T08:27:35.240Z",
+  "finishedAt": "2026-12-14T08:27:35.242Z",
+  "elapsedMs": 2,
+  "input": {
+    "case": "wspace/data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW"
+  },
+  "result": {
+    "ok": false,
+    "error": "the base case belongs to /Users/mzhou/Documents/wspace/gitRepo/ipss-agent/wspace/data/ieee/Ieee118Bus/ieee118.ieee, not /Users/mzhou/Documents/wspace/gitRepo/ipss-agent/wspace/data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW",
+    "source": "argument"
+  },
+  "ok": true
+}

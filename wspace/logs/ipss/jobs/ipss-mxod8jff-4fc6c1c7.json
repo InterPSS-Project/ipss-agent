@@ -1,0 +1,33 @@
+{
+  "jobId": "ipss-mxod8jff-4fc6c1c7",
+  "type": "interpss_run_gvy",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T07:14:08.859Z",
+  "startedAt": "2026-12-15T07:14:08.859Z",
+  "finishedAt": "2026-12-15T07:14:08.906Z",
+  "elapsedMs": 47,
+  "input": {
+    "case": "data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW",
+    "reload": true,
+    "script": "println 'solved=' + aclfnet.isLfConverged()"
+  },
+  "result": {
+    "ok": true,
+    "case": "data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW",
+    "source": "argument",
+    "format": "psse",
+    "script": "inline Groovy (1 line)",
+    "reload": true,
+    "elapsedMs": 17,
+    "buses": 2000,
+    "branches": 3220,
+    "loadMw": 67109.2349999999,
+    "generationMw": 68717.17871745698,
+    "loadMwBefore": 67109.2349999999,
+    "generationMwBefore": 68717.17871745698,
+    "lfConverged": false,
+    "stdout": "solved=false"
+  },
+  "ok": true
+}

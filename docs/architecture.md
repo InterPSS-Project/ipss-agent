@@ -363,14 +363,21 @@ Invocation modes:
 
 ### Installing the skills
 
-`scripts/sync_ipss_skills.sh` installs the canonical tree into the roots each agent scans:
+`scripts/sync_ipss_skills.sh` distinguishes the two agent-specific skill trees:
+
+- `.agents/skills/` is the canonical DSH tree.
+- `plugins/ipss-agent/skills/` is the canonical Codex tree bundled by the plugin.
+
+It installs them into the roots each client scans:
 
 | Target | Command | Effect |
 |--------|---------|--------|
 | `~/.dsh/skills/<name>/SKILL.md` | `SYNC_DSH_SKILLS=1` | `/<name>` in the DSH composer of **every** session, whatever the workspace |
-| `~/.codex/prompts/<name>.md` | `SYNC_CODEX_PROMPTS=1` | Codex custom prompt (slash command) carrying the full skill text |
-| `~/.codex/skills/ipss-sim/SKILL.md` | `SYNC_CODEX=1` | Verbatim copy kept for Codex skill discovery |
+| `~/.agents/skills/<name>/` | `SYNC_CODEX_SKILLS=1` | Complete Codex plugin skill bundle, including scripts and references |
+| `~/.codex/prompts/<name>.md` | `SYNC_CODEX_PROMPTS=1` | Legacy Codex custom prompt generated from the plugin skill |
+| `~/.codex/skills/<existing-name>/SKILL.md` | `SYNC_CODEX_SKILLS=1` | Updates an older Codex skill copy when the directory already exists |
 
+`SYNC_CODEX=1` remains a backward-compatible alias for `SYNC_CODEX_SKILLS=1`.
 A bare run does nothing and prints that usage. Installed copies are snapshots outside the
 repository, so re-run the relevant flag after editing a canonical skill.
 
@@ -394,6 +401,30 @@ Browser (lib/client.js)
 
 `isActivated`, `checkResult`, `checkResultFiles`, `listCases`, `readCsv`, `busConnections`, `runAclf`, `runCa`, `runReport`, `getAclfOptions`, `saveAclfOptions`, `listCaFiles`, `getCaOptions`, `saveCaOptions`, `loadCase`, `summarizeResult`
 
+### MCP server entry point (1.0.1)
+
+The package has a second, optional face: `lib/mcp.js` (bin `interpss-mcp`) serves
+the same eight chat tools over the Model Context Protocol on stdio, in its own
+process with its own JVM. Nothing about the DSH path changes — `apply()` and the
+MCP entry both call `createChatToolDefinitions(ctx)` and
+`createJavaBridgeProvider()`, which are exported from `lib/index.js`.
+
+```
+MCP client (stdio)                          DSH GUI (Cordis)
+  └─ lib/mcp.js                                └─ lib/index.js apply()
+        ├─ lib/headless.js (fs shim,                 ├─ InterpssService (Typert RPC)
+        │   sandboxPolicy, serial queue)             └─ javaBridge provider
+        └─ createChatToolDefinitions(ctx)                    │
+              └─ javaBridge provider → IpssAgentBridge (uber JAR)
+```
+
+The two bridges are independent: the MCP process has its own base case and
+working copy. `lib/headless.js` implements only the context services the tool
+bodies read (`fs`, `javaBridge`, `sandboxPolicy.workspaceRoot`) and serializes
+tool calls, because the bridge is single-threaded and `captureStdio()` touches
+the JVM's global stdout. The JAR is located by `resolveUberJar(root)` for both
+faces: `IPSS_UBER_JAR`, else the highest `target/ipss-agent-cmd-*-uber.jar`.
+
 ### Activation gate
 
 The plugin activates only when the workspace `README.md` first H1 is exactly `# iPSS Agent`.
@@ -401,7 +432,7 @@ The plugin activates only when the workspace `README.md` first H1 is exactly `# 
 ### Runtime requirements
 
 - Java JDK 21
-- Built uber JAR: `target/ipss-agent-cmd-1.0.0-uber.jar`
+- Built uber JAR: `target/ipss-agent-cmd-*-uber.jar` (the highest versioned one is loaded; `IPSS_UBER_JAR` overrides)
 - Case data under `wspace/data/**`
 - `config/aclf_run.json`
 

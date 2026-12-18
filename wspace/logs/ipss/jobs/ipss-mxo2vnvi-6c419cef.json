@@ -1,0 +1,31 @@
+{
+  "jobId": "ipss-mxo2vnvi-6c419cef",
+  "type": "interpss_run_aclf",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T02:24:11.934Z",
+  "startedAt": "2026-12-15T02:24:11.934Z",
+  "finishedAt": "2026-12-15T02:24:53.924Z",
+  "elapsedMs": 41990,
+  "input": {},
+  "result": {
+    "ok": true,
+    "case": "data/psse/OpenEInterconnect/Base_Eastern_Interconnect_515GW.RAW",
+    "source": "selection",
+    "format": "psse",
+    "converged": true,
+    "resultDir": "data/psse/OpenEInterconnect/result",
+    "net": "base",
+    "files": [
+      "Base_Eastern_Interconnect_515GW_DF_bus.csv",
+      "Base_Eastern_Interconnect_515GW_DF_branch.csv",
+      "Base_Eastern_Interconnect_515GW_DF_gen.csv",
+      "Base_Eastern_Interconnect_515GW_DF_load.csv",
+      "Base_Eastern_Interconnect_515GW_network_info.txt"
+    ],
+    "networkInfo": "\n=====Aclf Network Information:=====\nCase name: \nNumber of Active Buses: 78478\nNumber of Active Branches: 126015\nTotal Generation (MW): 524344.98\nTotal Load (MW): 514956.97\nPV bus limit controls: 1967\nRemote Q buses: 1\nSwitched shunts: 13\nHVDC lines: 1\n\n===== Loadflow Run Information:=====\nLoadflow converged: true\nMax Mismatch: dPmax :  0.0000 at Bus : Bus20458,     dQmax :  0.0000 at Bus : Bus20496\n",
+    "busCount": 78478,
+    "branchCount": 126015
+  },
+  "ok": true
+}

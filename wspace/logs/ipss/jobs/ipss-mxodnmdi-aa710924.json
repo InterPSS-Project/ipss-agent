@@ -1,0 +1,40 @@
+{
+  "jobId": "ipss-mxodnmdi-aa710924",
+  "type": "interpss_case_optadj",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T07:25:52.518Z",
+  "startedAt": "2026-12-15T07:25:52.518Z",
+  "finishedAt": "2026-12-15T07:25:53.256Z",
+  "elapsedMs": 738,
+  "input": {
+    "applyAndSolve": true,
+    "onCopy": true,
+    "optAdjType": "genAdjBoth"
+  },
+  "result": {
+    "ok": true,
+    "case": "data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW",
+    "source": "selection",
+    "format": "psse",
+    "resultDir": "data/psse/Texas2K/result/copied",
+    "optAdjType": "genAdjBoth",
+    "genFile": "Texas2k_series24_case1_2016summerPeak_v36_copy_DF_optadj_gen.csv",
+    "branchFile": "Texas2k_series24_case1_2016summerPeak_v36_copy_DF_optadj_branch.csv",
+    "optAdjSummary": "OptAdjSummary:\nType=genAdjBoth\nScan Threshold=90.0\nOptAdj Threshold=100.0\nContingencies=2359\nScanned Branches=54\nOver Limit Before=13\nOver Limit After=12\nControl Generators=431\nGenerators Adjusted=27\nGen Adjustments=Texas2k_series24_case1_2016summerPeak_v36_copy_DF_optadj_gen.csv\nBranch Loadings=Texas2k_series24_case1_2016summerPeak_v36_copy_DF_optadj_branch.csv",
+    "onCopy": true,
+    "aclfRan": true,
+    "aclfConverged": true,
+    "contingencyFile": "data/psse/Texas2K/2k_contingencies_115kVAbove.json",
+    "scanLoadingThreshold": 90,
+    "optAdjLoadingThreshold": 100,
+    "contingencies": 2359,
+    "scanned": 54,
+    "overLimitBefore": 13,
+    "overLimitAfter": 12,
+    "controlGens": 431,
+    "gensAdjusted": 27,
+    "gensWithoutPLimit": 0
+  },
+  "ok": true
+}

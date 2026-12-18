@@ -1,0 +1,31 @@
+{
+  "jobId": "ipss-mxn15ror-aa5c155b",
+  "type": "interpss_run_aclf",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-14T08:48:18.027Z",
+  "startedAt": "2026-12-14T08:48:18.027Z",
+  "finishedAt": "2026-12-14T08:48:18.132Z",
+  "elapsedMs": 105,
+  "input": {},
+  "result": {
+    "ok": true,
+    "case": "data/psse/Texas2K/Texas2k_series24_case1_2016summerPeak_v36.RAW",
+    "source": "selection",
+    "format": "psse",
+    "converged": true,
+    "resultDir": "data/psse/Texas2K/result",
+    "net": "base",
+    "files": [
+      "Texas2k_series24_case1_2016summerPeak_v36_DF_bus.csv",
+      "Texas2k_series24_case1_2016summerPeak_v36_DF_branch.csv",
+      "Texas2k_series24_case1_2016summerPeak_v36_DF_gen.csv",
+      "Texas2k_series24_case1_2016summerPeak_v36_DF_load.csv",
+      "Texas2k_series24_case1_2016summerPeak_v36_network_info.txt"
+    ],
+    "networkInfo": "\n=====Aclf Network Information:=====\nCase name: TEXAS2K_SERIES24_CASE1_2016SUMMERPEAK\nNumber of Active Buses: 2000\nNumber of Active Branches: 3220\nTotal Generation (MW): 68696.15\nTotal Load (MW): 67109.23\nPV bus limit controls: 373\nPV bus limit controls with Switched Shunt or SVC: 2\nSwitched shunts: 153\n\n===== Loadflow Run Information:=====\nLoadflow converged: true\nMax Mismatch: dPmax :  0.0000 at Bus : Bus1002,     dQmax :  0.0000 at Bus : Bus1010\n",
+    "busCount": 2000,
+    "branchCount": 3220
+  },
+  "ok": true
+}

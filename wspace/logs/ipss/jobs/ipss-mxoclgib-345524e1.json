@@ -1,0 +1,19 @@
+{
+  "jobId": "ipss-mxoclgib-345524e1",
+  "type": "interpss_case_load",
+  "status": "completed",
+  "stage": "Completed",
+  "createdAt": "2026-12-15T06:56:11.987Z",
+  "startedAt": "2026-12-15T06:56:11.987Z",
+  "finishedAt": "2026-12-15T06:56:11.988Z",
+  "elapsedMs": 1,
+  "input": {
+    "case": "Texas2K"
+  },
+  "result": {
+    "ok": false,
+    "error": "unrecognized case selector \"Texas2K\"; expected a data/... case path (wspace/data/... is accepted too), an absolute path containing /wspace/data/, or a preset label (ieee 118-bus, ieee 14-bus, texas 2k-bus)",
+    "source": "argument"
+  },
+  "ok": true
+}
