@@ -306,8 +306,13 @@ Behaviour and caveats:
   (`RATING_B`, which checks 690 MW against a 600 MVA line and 1080 MW against an 800 MVA
   transformer), 25 with `ratingProvider: 'RATING_A'` (600 / 800 MW) and 7 at
   `overloadThreshold: 100`.
-- It **overwrites** `<stem>_DF_contingency.csv`; a NERC report built from the previous file becomes
-  stale.
+- It **overwrites** `<stem>_DF_contingency.csv` and its run-summary sidecar; a NERC report built from
+  the previous files becomes stale. Beside the violations-only CSV the runner writes
+  `<stem>_DF_contingency_summary.json` (`schemaVersion`, `thresholdPct`, `contingencies`,
+  `monitoredBranches`, `resultRows`) so a later report can distinguish a completed zero-overload
+  scan from missing data and can state the real screened/monitored totals. Copied-case runs use the
+  same `_copy` stem. The NERC report prefers this summary; older results without it are reported
+  as present-but-unverified (or list their overload rows), not as “no contingency data”.
 - Large cases take minutes (Texas 2K is ~3200 N-1 outages at 3220 monitored branches).
 - The CSV columns are `BranchID, BranchName, BranchCode, IsXfmr, ContingencyName, OutageBranchId,
   OutageBranchName, BasecaseFlowMW, PostFlowMW, LineRatingMW, LoadingPercent` — one row per

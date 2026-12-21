@@ -14,6 +14,7 @@ import com.interpss.core.algo.dclf.solver.DclfContingencySolutionMethod;
 
 import org.interpss.agent.cli.CliArgs;
 import org.interpss.agent.input.IeeeFileAdapter;
+import org.interpss.agent.report.ContingencyRunSummary;
 import org.interpss.agent.runner.config.CaRunConfig;
 import org.interpss.agent.support.AgentTestSupport;
 import org.interpss.agent.util.ProjectPaths;
@@ -53,6 +54,17 @@ class ContingencyRunnerTest {
         assertThat(summary.numOverloads()).isEqualTo(java.nio.file.Files.lines(csv).skip(1).count());
         // Must be row count, not DataFrame columnCount (11)
         assertThat(summary.numOverloads()).isNotEqualTo(11);
+
+        // The CSV lists only flagged rows, so persist the run-wide facts separately.
+        assertThat(ContingencyRunSummary.path(resultsDir, stem)).exists();
+        ContingencyRunSummary.Lookup saved =
+                ContingencyRunSummary.read(resultsDir, stem, summary.numOverloads());
+        assertThat(saved.warning()).isNull();
+        assertThat(saved.summary()).isNotNull();
+        assertThat(saved.summary().thresholdPct()).isEqualTo(summary.threshold());
+        assertThat(saved.summary().contingencies()).isEqualTo(summary.numCont());
+        assertThat(saved.summary().monitoredBranches()).isEqualTo(summary.numMonitored());
+        assertThat(saved.summary().resultRows()).isEqualTo(summary.numOverloads());
     }
 
     /** The violation-check loading the caller asks for is what the run reports. */

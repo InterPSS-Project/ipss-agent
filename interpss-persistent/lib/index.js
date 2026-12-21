@@ -701,6 +701,24 @@ const DEFAULT_ACLF_CONFIG = {
   psXfrPContrlAccFactor: 1.0,
 }
 
+// Mirrors the options dialog's numeric checks. The dialog cannot JSON-encode NaN
+// (it becomes null), so invalid input must be rejected here as well as in the form.
+const ACLF_OPTION_INT_KEYS = ['maxIterations', 'limitCtrlStartPoint', 'voltAdjStartPoint', 'powerAdjStartPoint']
+function aclfOptionsError(config) {
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) return 'options must be an object'
+  for (const key in DEFAULT_ACLF_CONFIG) {
+    if (typeof DEFAULT_ACLF_CONFIG[key] !== 'number') continue
+    const value = config[key]
+    if (typeof value !== 'number' || !Number.isFinite(value)) return 'ACLF option ' + key + ' must be a finite number'
+    if (ACLF_OPTION_INT_KEYS.indexOf(key) !== -1 && !Number.isInteger(value)) return 'ACLF option ' + key + ' must be a whole number'
+    if (key === 'maxIterations' && value < 1) return 'ACLF option maxIterations must be at least 1'
+    if (key === 'tolerance' && !(value > 0)) return 'ACLF option tolerance must be greater than 0'
+    if (key === 'minScaleFactor' && !(value > 0 && value <= 1)) return 'ACLF option minScaleFactor must be greater than 0 and at most 1'
+    if (ACLF_OPTION_INT_KEYS.indexOf(key) !== -1 && value < 0) return 'ACLF option ' + key + ' must be zero or greater'
+  }
+  return null
+}
+
 // Contingency-analysis run config (config/ca_run.json, beside config/aclf_run.json
 // under the case folder) written by the CA dialog and read by `runCa`. Contingency
 // inputs are case-specific, so there is no project-level default: an absent file
@@ -3028,6 +3046,8 @@ class InterpssService extends TypertRemoteService {
     if (fs === undefined) return { ok: false, error: 'fs service unavailable' }
     const config = input && input.config && typeof input.config === 'object' ? input.config : null
     if (config === null) return { ok: false, error: 'missing options payload' }
+    const invalid = aclfOptionsError(config)
+    if (invalid !== null) return { ok: false, error: invalid }
     const root = this.resolveWorkspaceRoot(input && input.sessionId)
     if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
     const caseInput = input && typeof input.input === 'string' ? input.input : ''

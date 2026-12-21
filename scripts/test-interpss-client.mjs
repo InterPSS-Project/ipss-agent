@@ -142,7 +142,9 @@ function build(overrides) {
       + ' casePickerEmptyText: casePickerEmptyText, caseStem: caseStem,'
       + ' bridgeCaseSelection: bridgeCaseSelection,'
       + ' CA_SOLVER_FIELDS: CA_SOLVER_FIELDS, caSolverFieldValue: caSolverFieldValue,'
-      + ' caSolverError: caSolverError, caSolverPayload: caSolverPayload };');
+      + ' caSolverError: caSolverError, caSolverPayload: caSolverPayload,'
+      + ' OPT_DEFAULTS: OPT_DEFAULTS, buildOptForm: buildOptForm, configFromForm: configFromForm,'
+      + ' aclfOptionsError: aclfOptionsError };');
 
 
   return factory(makeReact(overrides || {}), { call: () => Promise.resolve({}) }, { get: () => undefined },
@@ -3845,6 +3847,49 @@ check('the header carries only the title and subtitle (no legend box)',
   generatorSrc.indexOf('id="legend"') < 0
     && generatorSrc.indexOf('legendText') < 0
     && generatorSrc.indexOf('BAND_H = 90.0') >= 0);
+
+
+// --- 26. UAT remediation regressions ---------------------------------------
+console.log('\n26. UAT remediation regressions: option validation and fresh-load state');
+const optDefaultsForm = api.buildOptForm({});
+check('ACLF option validator accepts the full default form',
+  api.aclfOptionsError(optDefaultsForm) === null,
+  api.aclfOptionsError(optDefaultsForm));
+check('ACLF option validator rejects blank, junk, negative and fractional values',
+  api.aclfOptionsError({ ...optDefaultsForm, maxIterations: '' }).indexOf('Max Iterations is required') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, maxIterations: 'abc' }).indexOf('Max Iterations must be a finite number') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, maxIterations: '0' }).indexOf('Max Iterations must be at least 1') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, maxIterations: '2.5' }).indexOf('Max Iterations must be a whole number') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, tolerance: '0' }).indexOf('Tolerance must be greater than 0') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, minScaleFactor: '1.5' }).indexOf('Min Scale Factor must be greater than 0 and at most 1') === 0);
+check('a valid numeric form still produces a finite numeric ACLF payload',
+  (function () {
+    const payload = api.configFromForm({ ...optDefaultsForm, maxIterations: '24' });
+    return payload.maxIterations === 24 && Number.isFinite(payload.tolerance) && payload.includeAdjustments === true;
+  })());
+const hostText = rd(LIB_HOST);
+const hostValidatorStart = hostText.indexOf('const DEFAULT_ACLF_CONFIG = {');
+const hostValidatorEnd = hostText.indexOf('// Contingency-analysis run config', hostValidatorStart);
+const hostValidator = new Function('return (function(){' + hostText.slice(hostValidatorStart, hostValidatorEnd)
+  + '; return aclfOptionsError })()')();
+const hostValidConfig = {};
+for (const k in api.OPT_DEFAULTS) hostValidConfig[k] = typeof api.OPT_DEFAULTS[k] === 'number' ? Number(api.OPT_DEFAULTS[k]) : api.OPT_DEFAULTS[k];
+check('the Host repeats ACLF option validation before writing',
+  hostValidator(hostValidConfig) === null
+  && hostValidator({ ...hostValidConfig, maxIterations: null }).indexOf('maxIterations must be a finite number') > 0
+  && hostValidator({ ...hostValidConfig, tolerance: 0 }).indexOf('tolerance must be greater than 0') > 0
+  && hostText.indexOf("const invalid = aclfOptionsError(config)\n    if (invalid !== null) return { ok: false, error: invalid }") >= 0
+  && hostText.indexOf('const invalid = aclfOptionsError(config)') < hostText.indexOf('writeConfigText(fs, target, JSON.stringify(config', hostValidatorStart));
+check('tab Load, Chat showLoaded and case changes discard prior run state and invalidate pending lookups',
+  sourceText.indexOf('function discardRunStateForFreshLoad()') >= 0
+  && sourceText.indexOf('discardRunStateForFreshLoad()\n        setCaseLoading(true)') >= 0
+  && sourceText.indexOf('discardRunStateForFreshLoad()\n        const counts = info') >= 0
+  && sourceText.indexOf('++aclfRunSeq\n        ++caRunSeq') >= 0
+  && sourceText.indexOf('if (seq !== aclfRunSeq) return') >= 0
+  && sourceText.indexOf('if (seq !== caRunSeq) return') >= 0);
+check('the generated persistent client contains the same fresh-load and validation code',
+  rd(LIB_CLIENT).indexOf('function discardRunStateForFreshLoad()') >= 0
+  && rd(LIB_CLIENT).indexOf('function aclfOptionsError(form)') >= 0);
 
 console.log('\n' + (failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECK(S) FAILED'));
 process.exit(failures === 0 ? 0 : 1);

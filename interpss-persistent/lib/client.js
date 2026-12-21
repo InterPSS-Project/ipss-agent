@@ -142,6 +142,8 @@ module.exports = {
     let lastSelection = { mode: '0', customFormat: 'ieee', customInput: '' }
     let checkSeq = 0
     let reportSeq = 0
+    let aclfRunSeq = 0
+    let caRunSeq = 0
     let diagramSeq = 0
     let diagramLoadSeq = 0
     let resultSeq = 0
@@ -303,6 +305,36 @@ module.exports = {
       }
       if (next.tolUnitType === 'MVA') next.tolUnitType = 'mVA'
       return next
+    }
+
+    const OPT_NUMBER_LABELS = {
+      tolerance: 'Tolerance',
+      maxIterations: 'Max Iterations',
+      minScaleFactor: 'Min Scale Factor',
+      limitCtrlStartPoint: 'Limit Ctrl StartPoint',
+      voltAdjStartPoint: 'Voltage Adj StartPoint',
+      powerAdjStartPoint: 'Power Adj StartPoint',
+    }
+
+    // The options dialog used to pass parseFloat('') === NaN through JSON as null.
+    // Keep the valid range in the client for immediate feedback; the Host repeats the
+    // finite/integer checks before writing because it is reachable without this form.
+    function aclfOptionsError(form) {
+      if (form === null || typeof form !== 'object') return 'ACLF options are not available'
+      for (const k in OPT_DEFAULTS) {
+        if (typeof OPT_DEFAULTS[k] !== 'number') continue
+        const label = OPT_NUMBER_LABELS[k] || k
+        const raw = form[k]
+        if (raw === null || raw === undefined || String(raw).trim() === '') return label + ' is required'
+        const n = Number(raw)
+        if (!Number.isFinite(n)) return label + ' must be a finite number'
+        if (OPT_INT_KEYS.indexOf(k) !== -1 && !Number.isInteger(n)) return label + ' must be a whole number'
+        if (k === 'maxIterations' && n < 1) return 'Max Iterations must be at least 1'
+        if (k === 'tolerance' && !(n > 0)) return 'Tolerance must be greater than 0'
+        if (k === 'minScaleFactor' && !(n > 0 && n <= 1)) return 'Min Scale Factor must be greater than 0 and at most 1'
+        if (OPT_INT_KEYS.indexOf(k) !== -1 && n < 0) return label + ' must be zero or greater'
+      }
+      return null
     }
 
     const mono = {
@@ -2736,6 +2768,10 @@ module.exports = {
       // network-info panel. A load driven from chat must look the same, so mirror both
       // here — after onCaseChanged(), which clears these states.
       function showLoaded(input, info) {
+        // A freshly loaded model is unsolved; a stored-result preview selected before
+        // the load (or returned by an in-flight lookup) must not stay on screen as if
+        // it described this model.
+        discardRunStateForFreshLoad()
         const counts = info === null || info === undefined ? {} : info
         setCaseLoading(false)
         setCaseLoadError(null)
@@ -2782,6 +2818,7 @@ module.exports = {
       const [optForm, setOptForm] = React.useState(null)
       const [optSaving, setOptSaving] = React.useState(false)
       const [optError, setOptError] = React.useState(null)
+      const [optValidationError, setOptValidationError] = React.useState(null)
       const [optSaved, setOptSaved] = React.useState(false)
       const [reportOpen, setReportOpen] = React.useState(false)
       const [reportLoading, setReportLoading] = React.useState(false)
@@ -2841,8 +2878,25 @@ module.exports = {
         setReportView('rendered')
       }
 
+      // Explicitly loading a model (tab Load or a Chat/CLI bridge load) starts a fresh,
+      // unsolved run. Invalidate pending result lookups/runs and clear their presentation.
+      // Selection-only previews still come from onCaseChanged's checkResult lookup.
+      function discardRunStateForFreshLoad() {
+        ++checkSeq
+        ++aclfRunSeq
+        ++caRunSeq
+        clearResults()
+        setCaRunning(false)
+        setCaError(null)
+        setCaResult(null)
+        setCaShowRaw(false)
+        setInfoTab('network')
+      }
+
       function onCaseChanged(input) {
         const seq = ++checkSeq
+        ++aclfRunSeq
+        ++caRunSeq
         // This tab owns the current case; the Diagram tab reads the shared value when it
         // mounts, so selecting a case here is what decides what that tab draws.
         publishSelection(input)
@@ -2896,6 +2950,7 @@ module.exports = {
       function load() {
         const c = resolveCase()
         if (c === null || c.input === '') return
+        discardRunStateForFreshLoad()
         setCaseLoading(true)
         setCaseLoaded(false)
         setCaseLoadError(null)
@@ -2924,10 +2979,12 @@ module.exports = {
       function run() {
         const c = resolveCase()
         if (c === null || c.input === '') return
+        const seq = ++aclfRunSeq
         setRunning(true)
         clearResults()
         callRemote('runAclf', { format: c.format, input: c.input, sessionId }).then(
           (res) => {
+            if (seq !== aclfRunSeq) return
             setRunning(false)
             setResult(res)
             if (res && res.ok && res.exitCode === 0) {
@@ -2940,13 +2997,19 @@ module.exports = {
               setReportAvailable(false)
             }
           },
-          (err) => { setRunning(false); setResult({ ok: false, error: String(err && err.message ? err.message : err) }); setReportAvailable(false) },
+          (err) => {
+            if (seq !== aclfRunSeq) return
+            setRunning(false)
+            setResult({ ok: false, error: String(err && err.message ? err.message : err) })
+            setReportAvailable(false)
+          },
         )
       }
 
       // Run CA against an explicit case/configuration. `config` is null when the
       // host should use the case ca_run.json (or the discovered defaults).
       function runCaWith(c, config) {
+        const seq = ++caRunSeq
         setCaRunning(true)
         setCaError(null)
         setCaResult(null)
@@ -2955,6 +3018,7 @@ module.exports = {
         if (config !== null && config !== undefined) payload.config = config
         callRemote('runCa', payload).then(
           (res) => {
+            if (seq !== caRunSeq) return
             setCaRunning(false)
             if (res && res.ok) {
               setCaError(null)
@@ -2964,7 +3028,11 @@ module.exports = {
               setCaError(res && res.error ? res.error : 'contingency analysis failed')
             }
           },
-          (err) => { setCaRunning(false); setCaError(String(err && err.message ? err.message : err)) },
+          (err) => {
+            if (seq !== caRunSeq) return
+            setCaRunning(false)
+            setCaError(String(err && err.message ? err.message : err))
+          },
         )
       }
 
@@ -3458,6 +3526,7 @@ module.exports = {
         setOptOpen(true)
         setOptTab('main')
         setOptError(null)
+        setOptValidationError(null)
         setOptSaved(false)
         setOptConfig(null)
         setOptForm(null)
@@ -3479,6 +3548,12 @@ module.exports = {
 
       function saveOptions() {
         if (optConfig === null || optForm === null) return
+        const problem = aclfOptionsError(optForm)
+        if (problem !== null) {
+          setOptValidationError(problem)
+          return
+        }
+        setOptValidationError(null)
         setOptSaving(true)
         setOptError(null)
         const next = Object.assign({}, optConfig, configFromForm(optForm))
@@ -4015,6 +4090,7 @@ module.exports = {
               }),
             ),
             React.createElement('div', { style: { flex: '1 1 auto', overflowY: 'auto', minHeight: 0, paddingRight: '4px' } }, renderOptTab()),
+            optValidationError !== null ? React.createElement('div', { role: 'alert', style: { marginTop: '10px', fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' } }, '⚠ ' + optValidationError) : null,
             React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px', borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: '12px' } },
               React.createElement('button', { onClick: () => setOptOpen(false), disabled: optSaving, style: btn }, 'Close'),
               React.createElement('button', { onClick: saveOptions, disabled: optSaving, style: { ...btn, borderColor: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-brand-primary)', opacity: optSaving ? 0.6 : 1 } }, optSaving ? 'Saving…' : 'Save'),

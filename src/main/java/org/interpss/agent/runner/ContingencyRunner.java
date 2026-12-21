@@ -19,6 +19,7 @@ import org.dflib.DataFrame;
 import org.dflib.csv.Csv;
 import org.interpss.agent.cli.CliArgs;
 import org.interpss.agent.input.NetworkLoader;
+import org.interpss.agent.report.ContingencyRunSummary;
 import org.interpss.agent.runner.config.CaRunConfig;
 import org.interpss.agent.util.ProjectPaths;
 import org.interpss.plugin.contingency.definition.BranchContingencyRecord;
@@ -141,6 +142,8 @@ public final class ContingencyRunner {
         DclfContingencyDFrameAdapter dfAdapter = new DclfContingencyDFrameAdapter();
         DataFrame dfCaRec = dfAdapter.adapt(results);
         Csv.saver().save(dfCaRec, resultsDir.resolve(stem + "_DF_contingency.csv").toString());
+        new ContingencyRunSummary(dclfConfig.getOverloadThreshold(), dclfContList.size(),
+                monitoredBranchIds.size(), dfCaRec.height()).write(resultsDir, stem);
 
         return new ContAnalysisSummary(dclfConfig.getOverloadThreshold(),
                 dclfContList.size(),

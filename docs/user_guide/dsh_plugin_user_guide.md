@@ -339,7 +339,7 @@ On success:
   comparing CA % with OptAdj Before if a redispatch already sits on the copy
 - Contingency result file name — base: `<stem>_DF_contingency.csv` under `result/`; copy-screened:
   `<stem>_copy_DF_contingency.csv` under `result/copied/` (**0.9.26+**)
-- Explorer row: **Contingency** to open that CSV, and **Report** (**0.8.11+**) for the NERC TPL-001-5 Markdown under `result/` (`NERC_TPL_001_5_Report.md`). A failed report names this card (`NERC TPL-001-5 report failed: …` — **0.8.12+**)
+- Explorer row: **Contingency** to open that CSV, and **Report** (**0.8.11+**) for the NERC TPL-001-5 Markdown under `result/` (`NERC_TPL_001_5_Report.md`). A failed report names this card (`NERC TPL-001-5 report failed: …` — **0.8.12+**). The CSV lists only flagged rows; the runner also writes `<stem>_DF_contingency_summary.json` with the screened-contingency, monitored-branch, threshold and row counts. The NERC report uses that summary, so a successful zero-overload scan is reported as such (not as missing data); older results without the sidecar show their overload rows but mark screening totals inconclusive until CA is rerun.
 
 When both ACLF and CA results are present, the result panel carries **Show ACLF Log** (left) and
 **Show CA Log** (right) — each opens its own log block (**0.7.26+**; labels since **0.7.28**). The

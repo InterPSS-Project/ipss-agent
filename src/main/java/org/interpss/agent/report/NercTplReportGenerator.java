@@ -86,6 +86,9 @@ public final class NercTplReportGenerator {
                 ContingencyAnalyzer.identifyParallelCircuits(branches);
         ContingencyAnalyzer.ContingencyResults contingencyResults =
                 ContingencyAnalyzer.analyzeResults(contingencyRaw, cfg);
+        ContingencyRunSummary.Lookup runSummary = contingencyRaw == null
+                ? ContingencyRunSummary.read(caseBase, prefix, -1)
+                : ContingencyRunSummary.read(caseBase, prefix, contingencyRaw.size());
 
         double totalGenP = sumField(gens, "PGen");
         double totalGenQ = sumField(gens, "QGen");
@@ -113,6 +116,7 @@ public final class NercTplReportGenerator {
                 paths, cfg, clock, caseName, displayName, sourceDesc, caseBase, prefix,
                 buses, branches, gens, loads, networkInfo,
                 voltage, branchLoad, genQ, contingency, parallel, contingencyResults,
+                runSummary.summary(), runSummary.warning(),
                 totalGenP, totalGenQ, totalLoadP, totalLoadQ, lossesP, lossesQ,
                 pvBuses, pqBuses, swingBuses, swingBusNum, swingBusName,
                 swingVsched, swingP, swingQ);
@@ -141,6 +145,8 @@ public final class NercTplReportGenerator {
             ContingencyAnalyzer.ContingencyCandidates contingency,
             Map<List<String>, List<String>> parallel,
             ContingencyAnalyzer.ContingencyResults contingencyResults,
+            ContingencyRunSummary contingencyRunSummary,
+            String contingencySummaryWarning,
             double totalGenP,
             double totalGenQ,
             double totalLoadP,
@@ -208,6 +214,13 @@ public final class NercTplReportGenerator {
 
         boolean p0OverallPass = p0VoltageOk && p0ThermalOk && qPass && !p0ThermalInconclusive;
         boolean ratingsUnavailable = !branchLoad.hasRatings();
+        boolean contingencyDataPresent = contingencyResults != null;
+        boolean contingencySummaryValid = contingencyRunSummary != null;
+        // Rows below the NERC report's own criterion may not be in the CSV when the CA
+        // screening threshold is higher, so a zero-row result only supports PASS when the
+        // persisted scan threshold covers that criterion.
+        boolean summaryCoversNercThreshold = contingencySummaryValid
+                && contingencyRunSummary.thresholdPct() <= overloadPct;
 
         String reportDate = LocalDateTime.now(clock.withZone(ZoneId.systemDefault()))
                 .format(REPORT_DATE_FMT);
@@ -366,11 +379,20 @@ public final class NercTplReportGenerator {
                         + ReportFormat.pct1(qViolPct) + ")",
                 MarkdownTable.statusBadge(qPass)));
 
-        if (contingencyResults != null) {
-            w(report, MarkdownTable.row("**P1 Contingency Thermal**",
-                    contingencyResults.totalOverloads() + " post-contingency overloads from "
-                            + contingencyResults.totalContingencies() + " N-1 contingencies",
-                    MarkdownTable.statusBadge(contingencyResults.p1ThermalPass())));
+        if (contingencyDataPresent) {
+            String p1Summary = contingencySummaryValid
+                    ? contingencyResults.totalOverloads() + " post-contingency overloads from "
+                            + contingencyRunSummary.contingencies() + " N-1 contingencies"
+                    : contingencyResults.totalOverloads()
+                            + " post-contingency overload rows (screening totals unavailable)";
+            String p1Badge = !contingencyResults.p1ThermalPass()
+                    ? MarkdownTable.statusBadge(false)
+                    : !contingencySummaryValid
+                            ? "**INCONCLUSIVE**"
+                            : summaryCoversNercThreshold
+                                    ? MarkdownTable.statusBadge(true)
+                                    : "**INCONCLUSIVE**";
+            w(report, MarkdownTable.row("**P1 Contingency Thermal**", p1Summary, p1Badge));
         }
 
         if (p0OverallPass) {
@@ -810,31 +832,55 @@ public final class NercTplReportGenerator {
         w(report, "");
 
         // 2.3 Contingency Results
-        if (contingencyResults != null) {
+        if (contingencyDataPresent) {
             w(report, "### 2.3 N-1 Contingency Analysis Results");
             w(report, "");
-            w(report, "Contingency analysis was performed on **"
-                    + contingencyResults.totalContingencies() + " unique N-1 contingencies**, ");
-            w(report, "monitoring **" + contingencyResults.totalMonitored()
-                    + "** branch flow conditions.");
-            w(report, "");
 
-            w(report, "#### P1 Thermal Compliance Summary");
-            w(report, "");
-            w(report, MarkdownTable.row("Metric", "Value"));
-            w(report, MarkdownTable.separator(2));
-            w(report, MarkdownTable.row("Contingencies Run",
-                    contingencyResults.totalContingencies()));
-            w(report, MarkdownTable.row("Monitored Branches",
-                    contingencyResults.totalMonitored()));
-            w(report, MarkdownTable.row("Post-Contingency Overloads",
-                    contingencyResults.totalOverloads()));
-            int severeTh = (int) severePct;
-            w(report, MarkdownTable.row("Severe Overloads (>" + severeTh + "%)",
-                    contingencyResults.severeOverloads().size()));
-            w(report, MarkdownTable.row("P1 Thermal Status",
-                    MarkdownTable.statusBadge(contingencyResults.p1ThermalPass())));
-            w(report, "");
+            if (contingencySummaryValid) {
+                w(report, "Contingency analysis was performed on **"
+                        + contingencyRunSummary.contingencies() + " unique N-1 contingencies**, ");
+                w(report, "monitoring **" + contingencyRunSummary.monitoredBranches()
+                        + "** branch flow conditions at a screening threshold of **"
+                        + ReportFormat.fmt1(contingencyRunSummary.thresholdPct()) + "%**.");
+                w(report, "");
+
+                w(report, "#### P1 Thermal Compliance Summary");
+                w(report, "");
+                w(report, MarkdownTable.row("Metric", "Value"));
+                w(report, MarkdownTable.separator(2));
+                w(report, MarkdownTable.row("Contingencies Run",
+                        contingencyRunSummary.contingencies()));
+                w(report, MarkdownTable.row("Monitored Branches",
+                        contingencyRunSummary.monitoredBranches()));
+                w(report, MarkdownTable.row("Post-Contingency Overloads",
+                        contingencyResults.totalOverloads()));
+                int severeTh = (int) severePct;
+                w(report, MarkdownTable.row("Severe Overloads (>" + severeTh + "%)",
+                        contingencyResults.severeOverloads().size()));
+                String p1Status = !contingencyResults.p1ThermalPass()
+                        ? MarkdownTable.statusBadge(false)
+                        : summaryCoversNercThreshold
+                                ? MarkdownTable.statusBadge(true)
+                                : "**INCONCLUSIVE**";
+                w(report, MarkdownTable.row("P1 Thermal Status", p1Status));
+                if (contingencyResults.p1ThermalPass() && !summaryCoversNercThreshold) {
+                    w(report, "");
+                    w(report, "> **Screening scope:** The CA threshold of "
+                            + ReportFormat.fmt1(contingencyRunSummary.thresholdPct())
+                            + "% is above this report's " + ReportFormat.fmt1(overloadPct)
+                            + "% thermal criterion. No overloads were listed at the run threshold, but P1 compliance cannot be concluded from that scan. Rerun CA at "
+                            + ReportFormat.fmt1(overloadPct) + "% or lower.");
+                }
+                w(report, "");
+            } else {
+                w(report, "#### P1 Thermal Compliance Summary");
+                w(report, "");
+                w(report, "> **Result present; screening totals unavailable.** A contingency result file was found, but no usable run summary was persisted. It may be a legacy result or its summary may be missing or inconsistent. The CSV lists the result rows that follow; do not read them as the total number of branches monitored or contingencies screened.");
+                if (contingencySummaryWarning != null && !contingencySummaryWarning.isBlank()) {
+                    w(report, "> **Summary warning:** " + contingencySummaryWarning + ".");
+                }
+                w(report, "");
+            }
 
             if (!contingencyResults.overloads().isEmpty()
                     || !contingencyResults.severeOverloads().isEmpty()) {
@@ -869,11 +915,24 @@ public final class NercTplReportGenerator {
                 w(report, "> Mitigation options include: line uprating, series compensation, generation redispatch,");
                 w(report, "> or transmission expansion.");
                 w(report, "");
-            } else {
+            } else if (contingencySummaryValid && summaryCoversNercThreshold) {
                 w(report, "**No post-contingency thermal overloads detected.** All monitored branches remain within");
                 w(report, "their MVA ratings under N-1 contingency conditions. **P1 thermal criteria PASS.**");
                 w(report, "");
+            } else if (contingencySummaryValid) {
+                w(report, "**No overload rows were recorded at the run screening threshold**, but that threshold is above the report's thermal criterion; P1 thermal compliance is **INCONCLUSIVE**. Rerun CA at "
+                        + ReportFormat.fmt1(overloadPct) + "% or lower.");
+                w(report, "");
+            } else {
+                w(report, "**No overload rows were listed in the result CSV**, but the screening threshold and totals could not be verified. P1 thermal compliance is **INCONCLUSIVE**; rerun CA to persist a valid run summary.");
+                w(report, "");
             }
+        } else if (contingencySummaryWarning != null) {
+            w(report, "### 2.3 N-1 Contingency Analysis Results");
+            w(report, "");
+            w(report, "> **Contingency summary is inconsistent:** " + contingencySummaryWarning + ".");
+            w(report, "> The result CSV could not be read, so the contingency analysis cannot be verified.");
+            w(report, "");
         } else {
             w(report, "### 2.3 N-1 Contingency Analysis Results");
             w(report, "");
@@ -1035,31 +1094,62 @@ public final class NercTplReportGenerator {
         w(report, "### 3.2 P1–P6 Contingency Analysis Assessment");
         w(report, "");
 
-        if (contingencyResults != null && contingencyResults.totalOverloads() > 0) {
+        if (contingencyDataPresent && contingencySummaryValid) {
             w(report, "#### P1 (N-1) Contingency Thermal Assessment");
             w(report, "");
-            w(report, "- **" + contingencyResults.totalContingencies()
-                    + "** N-1 contingencies evaluated against "
-                    + branchLoad.branchesWithRatings() + " branches with ratings");
-            w(report, "- **" + contingencyResults.totalOverloads()
-                    + " post-contingency overloads** detected (N-1 thermal violations)");
-            int severeTh = (int) severePct;
-            w(report, "- **" + contingencyResults.severeOverloads().size()
-                    + " overloads exceed " + severeTh + "%** of line rating — require urgent mitigation");
-            w(report, "- **P1 Thermal Status: "
-                    + MarkdownTable.statusBadge(contingencyResults.p1ThermalPass()) + "**");
-            w(report, "");
-            if (!genQ.atLimit().isEmpty()) {
-                w(report, "- **" + genQ.atLimit().size()
-                        + "** generators at reactive power limits reduce post-contingency voltage support capability");
+            w(report, "- **" + contingencyRunSummary.contingencies()
+                    + "** N-1 contingencies evaluated across **"
+                    + contingencyRunSummary.monitoredBranches() + "** monitored branches");
+            if (contingencyResults.totalOverloads() > 0) {
+                w(report, "- **" + contingencyResults.totalOverloads()
+                        + " post-contingency overloads** detected (N-1 thermal violations)");
+                int severeTh = (int) severePct;
+                w(report, "- **" + contingencyResults.severeOverloads().size()
+                        + " overloads exceed " + severeTh + "%** of line rating — require urgent mitigation");
+                w(report, "- **P1 Thermal Status: "
+                        + MarkdownTable.statusBadge(false) + "**");
+                w(report, "");
+                if (!genQ.atLimit().isEmpty()) {
+                    w(report, "- **" + genQ.atLimit().size()
+                            + "** generators at reactive power limits reduce post-contingency voltage support capability");
+                    w(report, "");
+                }
+            } else if (summaryCoversNercThreshold) {
+                w(report, "- **No post-contingency thermal overloads** detected");
+                w(report, "- **P1 Thermal Status: PASS**");
+                w(report, "");
+            } else {
+                w(report, "- No overload rows were recorded at the CA screening threshold of **"
+                        + ReportFormat.fmt1(contingencyRunSummary.thresholdPct()) + "%**, which is above the report's "
+                        + ReportFormat.fmt1(overloadPct) + "% thermal criterion");
+                w(report, "- **P1 Thermal Status: INCONCLUSIVE** — rerun CA at "
+                        + ReportFormat.fmt1(overloadPct) + "% or lower");
                 w(report, "");
             }
-        } else if (contingencyResults != null && contingencyResults.p1ThermalPass()) {
+        } else if (contingencyDataPresent && contingencyResults.totalOverloads() > 0) {
             w(report, "#### P1 (N-1) Contingency Thermal Assessment");
             w(report, "");
-            w(report, "- **" + contingencyResults.totalContingencies() + "** N-1 contingencies evaluated");
-            w(report, "- **No post-contingency thermal overloads** detected");
-            w(report, "- **P1 Thermal Status: PASS**");
+            w(report, "- **" + contingencyResults.totalOverloads()
+                    + " post-contingency overloads** are listed in the result CSV");
+            w(report, "- Screening totals and threshold could not be verified because no usable run summary was found");
+            w(report, "- **P1 Thermal Status: " + MarkdownTable.statusBadge(false)
+                    + "** on the listed violations — rerun CA to persist validated totals");
+            if (contingencySummaryWarning != null && !contingencySummaryWarning.isBlank()) {
+                w(report, "- Summary warning: " + contingencySummaryWarning);
+            }
+            w(report, "");
+        } else if (contingencyDataPresent) {
+            w(report, "#### P1 (N-1) Contingency Thermal Assessment");
+            w(report, "");
+            w(report, "- A contingency result file is present, but the screening totals and threshold could not be verified because no usable run summary was found");
+            w(report, "- **P1 Thermal Status: INCONCLUSIVE** — rerun CA to persist a valid run summary");
+            if (contingencySummaryWarning != null && !contingencySummaryWarning.isBlank()) {
+                w(report, "- Summary warning: " + contingencySummaryWarning);
+            }
+            w(report, "");
+        } else if (contingencySummaryWarning != null) {
+            w(report, "No contingency analysis result could be verified. The contingency summary is inconsistent: "
+                    + contingencySummaryWarning + ".");
             w(report, "");
         } else {
             w(report, "No contingency analysis data available. The following analysis is required:");
@@ -1171,9 +1261,16 @@ public final class NercTplReportGenerator {
         }
         w(report, MarkdownTable.row("Branch Composition", "", branchComposition));
 
-        if (contingencyResults != null) {
+        if (contingencyDataPresent && contingencySummaryValid) {
             w(report, MarkdownTable.row("Contingency Data", "**PRESENT**",
-                    contingencyResults.totalContingencies() + " contingencies evaluated."));
+                    contingencyRunSummary.contingencies() + " contingencies evaluated across "
+                            + contingencyRunSummary.monitoredBranches() + " monitored branches."));
+        } else if (contingencyDataPresent) {
+            w(report, MarkdownTable.row("Contingency Data", "**PRESENT — SUMMARY UNAVAILABLE**",
+                    "Result CSV found; screening totals and threshold could not be verified. Rerun CA to persist a run summary."));
+        } else if (contingencySummaryWarning != null) {
+            w(report, MarkdownTable.row("Contingency Data", "**INCONSISTENT**",
+                    "Summary warning: " + contingencySummaryWarning + "."));
         } else {
             w(report, MarkdownTable.row("Contingency Data", "MISSING",
                     "Run `java -jar ../target/ipss-agent-cmd-1.0.0-uber.jar ca` to generate contingency analysis."));
