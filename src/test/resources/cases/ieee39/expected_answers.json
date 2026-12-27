@@ -1,0 +1,81 @@
+{
+  "setup": {
+    "case": "cases/ieee39/ieee39.ieee",
+    "limitScript": "cases/ieee39/scripts/ieee39_limit_setup.gvy",
+    "aclfConfig": "cases/ieee39/config/aclf_run.json",
+    "caConfig": "cases/ieee39/config/ca_run.json",
+    "overloadThreshold": 90,
+    "ratingProvider": "RATING_B"
+  },
+  "counts": {
+    "contingencies": 45,
+    "monitoredBranches": 46,
+    "resultRows": 20,
+    "overloads": 7
+  },
+  "skippedN1Outage": "Bus6->Bus31(1)",
+  "overloads": [
+    {
+      "monitoredBranchId": "Bus7->Bus6(1)",
+      "outageBranchId": "Bus6->Bus5(1)",
+      "loadingPct": 108.6,
+      "generators": [{ "id": "Bus31-G1", "hops": 1 }]
+    },
+    {
+      "monitoredBranchId": "Bus7->Bus6(1)",
+      "outageBranchId": "Bus8->Bus5(1)",
+      "loadingPct": 103.7,
+      "generators": [{ "id": "Bus31-G1", "hops": 1 }]
+    },
+    {
+      "monitoredBranchId": "Bus6->Bus5(1)",
+      "outageBranchId": "Bus7->Bus6(1)",
+      "loadingPct": 127.2,
+      "generators": [{ "id": "Bus31-G1", "hops": 1 }]
+    },
+    {
+      "monitoredBranchId": "Bus8->Bus5(1)",
+      "outageBranchId": "Bus7->Bus6(1)",
+      "loadingPct": 103.4,
+      "generators": [
+        { "id": "Bus31-G1", "hops": 2 },
+        { "id": "Bus39-G1", "hops": 2 }
+      ]
+    },
+    {
+      "monitoredBranchId": "Bus6->Bus5(1)",
+      "outageBranchId": "Bus14->Bus13(1)",
+      "loadingPct": 106.9,
+      "generators": [{ "id": "Bus31-G1", "hops": 1 }]
+    },
+    {
+      "monitoredBranchId": "Bus24->Bus23(1)",
+      "outageBranchId": "Bus22->Bus21(1)",
+      "loadingPct": 138.8,
+      "generators": [
+        { "id": "Bus36-G1", "hops": 1 },
+        { "id": "Bus35-G1", "hops": 2 }
+      ]
+    },
+    {
+      "monitoredBranchId": "Bus22->Bus21(1)",
+      "outageBranchId": "Bus24->Bus23(1)",
+      "loadingPct": 138.8,
+      "generators": [
+        { "id": "Bus35-G1", "hops": 1 },
+        { "id": "Bus36-G1", "hops": 2 }
+      ]
+    }
+  ],
+  "nearLimitExample": {
+    "monitoredBranchId": "Bus13->Bus10(1)",
+    "outageBranchId": "Bus11->Bus10(1)",
+    "loadingPct": 94.1,
+    "ratingProvider": "RATING_B",
+    "ratingMva": 690
+  },
+  "canonicalBranchId": {
+    "requested": "Bus15->Bus16(1)",
+    "canonical": "Bus16->Bus15(1)"
+  }
+}

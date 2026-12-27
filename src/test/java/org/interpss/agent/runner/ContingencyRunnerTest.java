@@ -65,6 +65,8 @@ class ContingencyRunnerTest {
         assertThat(saved.summary().contingencies()).isEqualTo(summary.numCont());
         assertThat(saved.summary().monitoredBranches()).isEqualTo(summary.numMonitored());
         assertThat(saved.summary().resultRows()).isEqualTo(summary.numOverloads());
+        assertThat(ContingencyRunSummary.readFingerprint(resultsDir, stem)).isNotBlank();
+        assertThat(ContingencyRunSummary.readRatingProvider(resultsDir, stem)).isEqualTo("RATING_B");
     }
 
     /** The violation-check loading the caller asks for is what the run reports. */

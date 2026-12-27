@@ -1,0 +1,513 @@
+package org.interpss.agent.query;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.interpss.agent.report.ContingencyRunSummary;
+import org.interpss.numeric.datatype.LimitType;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.interpss.core.aclf.AclfBranch;
+import com.interpss.core.aclf.AclfBus;
+import com.interpss.core.aclf.AclfGen;
+import com.interpss.core.aclf.AclfLoad;
+import com.interpss.core.aclf.AclfNetwork;
+import com.interpss.core.net.Branch;
+
+/**
+ * Read-only lookups against a live {@link AclfNetwork}. InterPSS IDs are the
+ * object IDs. Branch lookups accept either endpoint order and return the
+ * canonical directional ID.
+ */
+public final class NetworkQuery {
+
+    public static final int MAX_HOPS = 2;
+    private static final Pattern BRANCH_ID =
+            Pattern.compile("^(.+)->(.+)\\((.+)\\)$");
+
+    private NetworkQuery() {
+    }
+
+    public static JsonObject entity(AclfNetwork net, QueryContext ctx, String rawId) {
+        Resolved resolved = resolve(net, ctx, rawId);
+        JsonObject out = base(ctx);
+        out.addProperty("ok", true);
+        out.addProperty("type", resolved.type);
+        out.addProperty("id", resolved.canonicalId);
+        out.addProperty("requestedId", rawId);
+        if (!resolved.canonicalId.equals(rawId)) {
+            out.addProperty("resolvedFrom", rawId);
+        }
+        out.add("fields", resolved.fields);
+        out.addProperty("source", "live-network");
+        return out;
+    }
+
+    public static JsonObject neighborhood(AclfNetwork net, QueryContext ctx, String rawId,
+            int hops, String outageBranchId) {
+        if (hops < 0 || hops > MAX_HOPS) {
+            throw new IllegalArgumentException("hops must be between 0 and " + MAX_HOPS);
+        }
+        Resolved seed = resolve(net, ctx, rawId);
+        String outageId = null;
+        if (outageBranchId != null && !outageBranchId.isBlank()) {
+            Resolved outage = resolve(net, ctx, outageBranchId);
+            if (!"Branch".equals(outage.type)) {
+                throw new IllegalArgumentException("outageBranchId must be a branch: " + outageBranchId);
+            }
+            outageId = outage.canonicalId;
+        }
+        Map<String, Integer> busHops = walk(net, seedBusIds(net, seed), hops, outageId);
+        JsonObject out = base(ctx);
+        out.addProperty("ok", true);
+        out.addProperty("id", seed.canonicalId);
+        out.addProperty("requestedId", rawId);
+        out.addProperty("type", seed.type);
+        out.addProperty("hops", hops);
+        if (outageId != null) {
+            out.addProperty("outageBranchId", outageId);
+        }
+        out.add("buses", busArray(net, busHops));
+        out.add("branches", branchArray(net, busHops, hops, outageId, seed));
+        out.add("generators", generatorArray(net, busHops));
+        out.add("loads", loadArray(net, busHops));
+        out.addProperty("source", "live-network");
+        return out;
+    }
+
+    public static JsonObject contingencyContext(AclfNetwork net, QueryContext ctx, Path resultsDir,
+            String stem, String monitoredBranchId, String outageBranchId, double minLoadingPct)
+            throws IOException {
+        if (resultsDir == null || stem == null || stem.isBlank()) {
+            throw new IllegalArgumentException("contingency result directory and stem are required");
+        }
+        Path csv = resultsDir.resolve(stem + "_DF_contingency.csv");
+        if (!Files.isRegularFile(csv)) {
+            throw new IllegalArgumentException("missing contingency results: " + csv.getFileName());
+        }
+        String monitored = blankToNull(monitoredBranchId);
+        String outage = blankToNull(outageBranchId);
+        if (monitored != null) {
+            monitored = canonicalBranchId(net, monitored);
+        }
+        if (outage != null) {
+            outage = canonicalBranchId(net, outage);
+        }
+
+        List<CsvRow> rows = readContingencyCsv(csv);
+        ContingencyRunSummary.Lookup lookup = ContingencyRunSummary.read(resultsDir, stem, rows.size());
+        String storedFingerprint = ContingencyRunSummary.readFingerprint(resultsDir, stem);
+        String liveFingerprint = NetworkFingerprint.of(net);
+        boolean stale = storedFingerprint == null || !storedFingerprint.equals(liveFingerprint);
+        String staleReason = storedFingerprint == null
+                ? "contingency sidecar has no network fingerprint"
+                : (stale ? "live network fingerprint does not match the contingency sidecar" : null);
+
+        String ratingProvider = ContingencyRunSummary.readRatingProvider(resultsDir, stem);
+        if (ratingProvider == null) {
+            ratingProvider = "unknown";
+        }
+
+        JsonArray matches = new JsonArray();
+        for (int i = 0; i < rows.size(); i++) {
+            CsvRow row = rows.get(i);
+            if (row.loadingPct < minLoadingPct) {
+                continue;
+            }
+            if (monitored != null && !monitored.equals(row.branchId)) {
+                continue;
+            }
+            if (outage != null && !outage.equals(row.outageBranchId)) {
+                continue;
+            }
+            JsonObject item = new JsonObject();
+            item.addProperty("monitoredBranchId", row.branchId);
+            item.addProperty("outageBranchId", row.outageBranchId);
+            item.addProperty("postFlowMw", row.postFlowMw);
+            item.addProperty("postFlowUnit", "MW");
+            item.addProperty("ratingMw", row.ratingMw);
+            item.addProperty("ratingUnit", "MVA");
+            item.addProperty("loadingPct", row.loadingPct);
+            item.addProperty("ratingProvider", ratingProvider);
+            item.addProperty("analysis", "DCLF");
+            item.addProperty("overloaded", row.loadingPct >= 100.0);
+            item.addProperty("nearLimit", row.loadingPct >= minLoadingPct && row.loadingPct < 100.0);
+            item.addProperty("sourceFile", csv.getFileName().toString());
+            item.addProperty("sourceKey", row.outageBranchId + " / " + row.branchId);
+
+            JsonObject nearby = neighborhood(net, ctx, row.branchId, MAX_HOPS, row.outageBranchId);
+            item.add("nearbyGenerators", nearby.getAsJsonArray("generators"));
+            matches.add(item);
+        }
+
+        JsonObject out = base(ctx);
+        out.addProperty("ok", true);
+        out.addProperty("minLoadingPct", minLoadingPct);
+        out.addProperty("ratingProvider", ratingProvider);
+        out.addProperty("analysis", "DCLF");
+        out.addProperty("resultDir", resultsDir.toString());
+        out.addProperty("stem", stem);
+        out.addProperty("sourceFile", csv.getFileName().toString());
+        out.addProperty("mayBeStale", stale);
+        if (staleReason != null) {
+            out.addProperty("staleReason", staleReason);
+        }
+        if (lookup.warning() != null) {
+            out.addProperty("summaryWarning", lookup.warning());
+        }
+        out.add("rows", matches);
+        out.addProperty("rowCount", matches.size());
+        return out;
+    }
+
+    public static String canonicalBranchId(AclfNetwork net, String rawId) {
+        AclfBranch branch = findBranch(net, rawId);
+        if (branch == null) {
+            throw new IllegalArgumentException("unknown ID: " + rawId);
+        }
+        return branch.getId();
+    }
+
+    private static JsonObject base(QueryContext ctx) {
+        JsonObject out = new JsonObject();
+        out.addProperty("case", ctx.casePath());
+        out.addProperty("net", ctx.onCopy() ? "copy" : "base");
+        out.addProperty("onCopy", ctx.onCopy());
+        return out;
+    }
+
+    private static Resolved resolve(AclfNetwork net, QueryContext ctx, String rawId) {
+        if (rawId == null || rawId.isBlank()) {
+            throw new IllegalArgumentException("id is required");
+        }
+        String id = rawId.trim();
+        if (isStudyCaseId(ctx.casePath(), id)) {
+            JsonObject fields = new JsonObject();
+            fields.addProperty("path", ctx.casePath());
+            fields.addProperty("onCopy", ctx.onCopy());
+            fields.addProperty("solved", net.isLfConverged());
+            fields.addProperty("activeBusCount", net.getNoActiveBus());
+            fields.addProperty("activeBranchCount", net.getNoActiveBranch());
+            return new Resolved("StudyCase", ctx.casePath(), fields);
+        }
+        AclfBus bus = net.getBus(id);
+        if (bus != null) {
+            return new Resolved("Bus", bus.getId(), busFields(bus));
+        }
+        AclfBranch branch = findBranch(net, id);
+        if (branch != null) {
+            return new Resolved("Branch", branch.getId(), branchFields(branch));
+        }
+        AclfGen gen = net.createAclfGenUIDLookupTable(false).get(id);
+        if (gen == null) {
+            gen = findGenByName(net, id);
+        }
+        if (gen != null) {
+            String genId = gen.getName() != null && !gen.getName().isBlank() ? gen.getName() : gen.getId();
+            return new Resolved("Generator", genId, genFields(gen, genId));
+        }
+        AclfLoad load = net.createAclfLoadUIDLookupTable(false).get(id);
+        if (load == null) {
+            load = findLoadByName(net, id);
+        }
+        if (load != null) {
+            String loadId = load.getName() != null && !load.getName().isBlank() ? load.getName() : load.getId();
+            return new Resolved("Load", loadId, loadFields(load, loadId));
+        }
+        throw new IllegalArgumentException("unknown ID: " + rawId);
+    }
+
+    private static boolean isStudyCaseId(String casePath, String id) {
+        if (casePath == null) {
+            return false;
+        }
+        if (id.equals(casePath) || "StudyCase".equals(id)) {
+            return true;
+        }
+        Path path = Path.of(casePath);
+        return id.equals(path.getFileName().toString());
+    }
+
+    private static AclfBranch findBranch(AclfNetwork net, String rawId) {
+        AclfBranch exact = net.getBranch(rawId);
+        if (exact != null) {
+            return exact;
+        }
+        Matcher matcher = BRANCH_ID.matcher(rawId);
+        if (!matcher.matches()) {
+            return null;
+        }
+        return net.getBranch(matcher.group(2), matcher.group(1), matcher.group(3));
+    }
+
+    private static AclfGen findGenByName(AclfNetwork net, String id) {
+        for (AclfGen gen : net.createAclfGenUIDLookupTable(false).values()) {
+            if (id.equals(gen.getName()) || id.equals(gen.getId())) {
+                return gen;
+            }
+        }
+        return null;
+    }
+
+    private static AclfLoad findLoadByName(AclfNetwork net, String id) {
+        for (AclfLoad load : net.createAclfLoadUIDLookupTable(false).values()) {
+            if (id.equals(load.getName()) || id.equals(load.getId())) {
+                return load;
+            }
+        }
+        return null;
+    }
+
+    private static JsonObject busFields(AclfBus bus) {
+        JsonObject fields = new JsonObject();
+        fields.addProperty("number", bus.getNumber());
+        fields.addProperty("name", bus.getName());
+        fields.addProperty("nomVoltV", bus.getBaseVoltage());
+        fields.addProperty("nomVoltUnit", "V");
+        fields.addProperty("inService", bus.isActive());
+        fields.addProperty("voltageMagPu", bus.getVoltageMag());
+        return fields;
+    }
+
+    private static JsonObject branchFields(AclfBranch branch) {
+        JsonObject fields = new JsonObject();
+        fields.addProperty("from", branch.getFromBusId());
+        fields.addProperty("to", branch.getToBusId());
+        fields.addProperty("circuit", branch.getCircuitNumber());
+        fields.addProperty("inService", branch.isActive());
+        fields.addProperty("isXfmr", branch.isXfr());
+        fields.addProperty("rateAMva", branch.getRatingMvaA());
+        fields.addProperty("rateBMva", branch.getRatingMvaB());
+        fields.addProperty("ratingUnit", "MVA");
+        return fields;
+    }
+
+    private static JsonObject genFields(AclfGen gen, String genId) {
+        JsonObject fields = new JsonObject();
+        fields.addProperty("id", genId);
+        AclfBus bus = (AclfBus) gen.getParentBus();
+        fields.addProperty("bus", bus.getId());
+        fields.addProperty("inService", gen.isActive());
+        LimitType limit = gen.getPGenLimit();
+        if (limit != null) {
+            fields.addProperty("pMinPu", limit.getMin());
+            fields.addProperty("pMaxPu", limit.getMax());
+            fields.addProperty("pLimitUnit", "pu");
+        }
+        fields.addProperty("pGenPu", gen.getGen().getReal());
+        fields.addProperty("pGenUnit", "pu");
+        return fields;
+    }
+
+    private static JsonObject loadFields(AclfLoad load, String loadId) {
+        JsonObject fields = new JsonObject();
+        fields.addProperty("id", loadId);
+        AclfBus bus = (AclfBus) load.getParentBus();
+        fields.addProperty("bus", bus.getId());
+        fields.addProperty("inService", load.isActive());
+        fields.addProperty("pPu", load.getLoadCP().getReal());
+        fields.addProperty("qPu", load.getLoadCP().getImaginary());
+        fields.addProperty("pqUnit", "pu");
+        return fields;
+    }
+
+    private static Set<String> seedBusIds(AclfNetwork net, Resolved seed) {
+        Set<String> seeds = new HashSet<>();
+        switch (seed.type) {
+            case "Bus" -> seeds.add(seed.canonicalId);
+            case "Branch" -> {
+                AclfBranch branch = net.getBranch(seed.canonicalId);
+                seeds.add(branch.getFromBusId());
+                seeds.add(branch.getToBusId());
+            }
+            case "Generator" -> seeds.add(seed.fields.get("bus").getAsString());
+            case "Load" -> seeds.add(seed.fields.get("bus").getAsString());
+            default -> throw new IllegalArgumentException(
+                    "neighborhood is defined for a bus, branch, generator, or load");
+        }
+        return seeds;
+    }
+
+    private static Map<String, Integer> walk(AclfNetwork net, Set<String> seeds, int hops,
+            String outageId) {
+        Map<String, Integer> busHops = new LinkedHashMap<>();
+        ArrayDeque<String> queue = new ArrayDeque<>();
+        for (String seed : seeds) {
+            busHops.put(seed, 0);
+            queue.add(seed);
+        }
+        while (!queue.isEmpty()) {
+            String busId = queue.removeFirst();
+            int hop = busHops.get(busId);
+            if (hop >= hops) {
+                continue;
+            }
+            AclfBus bus = net.getBus(busId);
+            if (bus == null) {
+                continue;
+            }
+            for (Branch connected : bus.getBranchList()) {
+                if (!(connected instanceof AclfBranch branch) || !branch.isActive()) {
+                    continue;
+                }
+                if (outageId != null && outageId.equals(branch.getId())) {
+                    continue;
+                }
+                String other = busId.equals(branch.getFromBusId())
+                        ? branch.getToBusId()
+                        : branch.getFromBusId();
+                if (!busHops.containsKey(other)) {
+                    busHops.put(other, hop + 1);
+                    queue.add(other);
+                }
+            }
+        }
+        return busHops;
+    }
+
+    private static JsonArray busArray(AclfNetwork net, Map<String, Integer> busHops) {
+        JsonArray array = new JsonArray();
+        for (Map.Entry<String, Integer> entry : busHops.entrySet()) {
+            AclfBus bus = net.getBus(entry.getKey());
+            JsonObject row = new JsonObject();
+            row.addProperty("id", bus.getId());
+            row.addProperty("hops", entry.getValue());
+            row.addProperty("nomVoltV", bus.getBaseVoltage());
+            array.add(row);
+        }
+        return array;
+    }
+
+    private static JsonArray branchArray(AclfNetwork net, Map<String, Integer> busHops, int hops,
+            String outageId, Resolved seed) {
+        JsonArray array = new JsonArray();
+        for (AclfBranch branch : net.getBranchList()) {
+            if (!branch.isActive()) {
+                continue;
+            }
+            if (outageId != null && outageId.equals(branch.getId())) {
+                continue;
+            }
+            Integer fromHop = busHops.get(branch.getFromBusId());
+            Integer toHop = busHops.get(branch.getToBusId());
+            if (fromHop == null || toHop == null) {
+                continue;
+            }
+            int minHop = Math.min(fromHop, toHop);
+            boolean seedBranch = "Branch".equals(seed.type) && seed.canonicalId.equals(branch.getId());
+            if (hops == 0 && !seedBranch) {
+                continue;
+            }
+            if (hops > 0 && minHop >= hops && !seedBranch) {
+                continue;
+            }
+            JsonObject row = new JsonObject();
+            row.addProperty("id", branch.getId());
+            row.addProperty("from", branch.getFromBusId());
+            row.addProperty("to", branch.getToBusId());
+            row.addProperty("hops", minHop);
+            row.addProperty("isXfmr", branch.isXfr());
+            array.add(row);
+        }
+        return array;
+    }
+
+    private static JsonArray generatorArray(AclfNetwork net, Map<String, Integer> busHops) {
+        JsonArray array = new JsonArray();
+        for (Map.Entry<String, AclfGen> entry : net.createAclfGenUIDLookupTable(true).entrySet()) {
+            AclfGen gen = entry.getValue();
+            AclfBus bus = (AclfBus) gen.getParentBus();
+            Integer hop = busHops.get(bus.getId());
+            if (hop == null) {
+                continue;
+            }
+            String genId = gen.getName() != null && !gen.getName().isBlank() ? gen.getName() : entry.getKey();
+            JsonObject row = genFields(gen, genId);
+            row.addProperty("hops", hop);
+            array.add(row);
+        }
+        return array;
+    }
+
+    private static JsonArray loadArray(AclfNetwork net, Map<String, Integer> busHops) {
+        JsonArray array = new JsonArray();
+        for (Map.Entry<String, AclfLoad> entry : net.createAclfLoadUIDLookupTable(true).entrySet()) {
+            AclfLoad load = entry.getValue();
+            AclfBus bus = (AclfBus) load.getParentBus();
+            Integer hop = busHops.get(bus.getId());
+            if (hop == null) {
+                continue;
+            }
+            String loadId = load.getName() != null && !load.getName().isBlank() ? load.getName() : entry.getKey();
+            JsonObject row = loadFields(load, loadId);
+            row.addProperty("hops", hop);
+            array.add(row);
+        }
+        return array;
+    }
+
+    private static List<CsvRow> readContingencyCsv(Path csv) throws IOException {
+        List<String> lines = Files.readAllLines(csv, StandardCharsets.UTF_8);
+        List<CsvRow> rows = new ArrayList<>();
+        if (lines.isEmpty()) {
+            return rows;
+        }
+        Map<String, Integer> index = headerIndex(lines.get(0));
+        for (int i = 1; i < lines.size(); i++) {
+            String line = lines.get(i).trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            String[] cols = line.split(",", -1);
+            rows.add(new CsvRow(
+                    cols[index.get("BranchID")],
+                    cols[index.get("OutageBranchId")],
+                    Double.parseDouble(cols[index.get("PostFlowMW")]),
+                    Double.parseDouble(cols[index.get("LineRatingMW")]),
+                    Double.parseDouble(cols[index.get("LoadingPercent")])));
+        }
+        return rows;
+    }
+
+    private static Map<String, Integer> headerIndex(String header) {
+        String[] cols = header.split(",", -1);
+        Map<String, Integer> index = new HashMap<>();
+        for (int i = 0; i < cols.length; i++) {
+            index.put(cols[i].trim(), i);
+        }
+        for (String required : List.of("BranchID", "OutageBranchId", "PostFlowMW",
+                "LineRatingMW", "LoadingPercent")) {
+            if (!index.containsKey(required)) {
+                throw new IllegalArgumentException("contingency CSV is missing column " + required);
+            }
+        }
+        return index;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    public record QueryContext(String casePath, boolean onCopy) {
+    }
+
+    private record Resolved(String type, String canonicalId, JsonObject fields) {
+    }
+
+    private record CsvRow(String branchId, String outageBranchId, double postFlowMw,
+            double ratingMw, double loadingPct) {
+    }
+}

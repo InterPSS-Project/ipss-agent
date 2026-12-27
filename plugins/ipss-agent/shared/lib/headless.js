@@ -1,4 +1,4 @@
-// Headless host context for the standalone InterPSS MCP server (1.0.1).
+// Headless host context for the standalone InterPSS MCP server (1.1.0).
 //
 // `lib/mcp.js` serves the chat tool definitions over stdio with no DeepSeek
 // Harness process around it, so it needs a context object shaped like the one
@@ -21,7 +21,7 @@ import { dirname, resolve as resolvePath, sep } from 'node:path'
 
 import { createJavaBridgeProvider } from './index.js'
 
-// The three services the 8 chat tools reach for. `shell`, `subprocess`,
+// The three services the chat tools reach for. `shell`, `subprocess`,
 // `sessions`, `agents`, `typert` and `interpss` are deliberately absent: the
 // tools have no shell-out path and no other host service dependency.
 function inside(root, target) {

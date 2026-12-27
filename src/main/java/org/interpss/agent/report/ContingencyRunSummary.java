@@ -37,12 +37,27 @@ public record ContingencyRunSummary(
 
     /** Persist the summary atomically after a successful contingency run. */
     public void write(Path resultDir, String stem) throws IOException {
+        write(resultDir, stem, null, null);
+    }
+
+    /**
+     * Persist the summary plus the live-network fingerprint and the rating
+     * provider the run used. Extra fields are ignored by older readers.
+     */
+    public void write(Path resultDir, String stem, String networkFingerprint, String ratingProvider)
+            throws IOException {
         JsonObject out = new JsonObject();
         out.addProperty("schemaVersion", SCHEMA_VERSION);
         out.addProperty("thresholdPct", thresholdPct);
         out.addProperty("contingencies", contingencies);
         out.addProperty("monitoredBranches", monitoredBranches);
         out.addProperty("resultRows", resultRows);
+        if (networkFingerprint != null && !networkFingerprint.isBlank()) {
+            out.addProperty("networkFingerprint", networkFingerprint);
+        }
+        if (ratingProvider != null && !ratingProvider.isBlank()) {
+            out.addProperty("ratingProvider", ratingProvider);
+        }
 
         Path target = path(resultDir, stem);
         Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
@@ -51,6 +66,33 @@ public record ContingencyRunSummary(
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException atomicUnsupported) {
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** Fingerprint stored by a later run, or {@code null} when the sidecar has none. */
+    public static String readFingerprint(Path resultDir, String stem) {
+        return readOptionalString(resultDir, stem, "networkFingerprint");
+    }
+
+    /** Rating provider stored by a later run, or {@code null} when the sidecar has none. */
+    public static String readRatingProvider(Path resultDir, String stem) {
+        return readOptionalString(resultDir, stem, "ratingProvider");
+    }
+
+    private static String readOptionalString(Path resultDir, String stem, String field) {
+        Path file = path(resultDir, stem);
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        try {
+            JsonObject o = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+            if (!o.has(field) || o.get(field).isJsonNull()) {
+                return null;
+            }
+            String value = o.get(field).getAsString();
+            return value == null || value.isBlank() ? null : value;
+        } catch (RuntimeException | IOException e) {
+            return null;
         }
     }
 

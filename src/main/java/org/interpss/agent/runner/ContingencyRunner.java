@@ -19,6 +19,7 @@ import org.dflib.DataFrame;
 import org.dflib.csv.Csv;
 import org.interpss.agent.cli.CliArgs;
 import org.interpss.agent.input.NetworkLoader;
+import org.interpss.agent.query.NetworkFingerprint;
 import org.interpss.agent.report.ContingencyRunSummary;
 import org.interpss.agent.runner.config.CaRunConfig;
 import org.interpss.agent.util.ProjectPaths;
@@ -143,7 +144,8 @@ public final class ContingencyRunner {
         DataFrame dfCaRec = dfAdapter.adapt(results);
         Csv.saver().save(dfCaRec, resultsDir.resolve(stem + "_DF_contingency.csv").toString());
         new ContingencyRunSummary(dclfConfig.getOverloadThreshold(), dclfContList.size(),
-                monitoredBranchIds.size(), dfCaRec.height()).write(resultsDir, stem);
+                monitoredBranchIds.size(), dfCaRec.height()).write(resultsDir, stem,
+                        NetworkFingerprint.of(net), effectiveRatingProvider(effective));
 
         return new ContAnalysisSummary(dclfConfig.getOverloadThreshold(),
                 dclfContList.size(),
@@ -187,6 +189,15 @@ public final class ContingencyRunner {
             default -> { }
         }
         return dclfConfig;
+    }
+
+    /**
+     * The rating the solver actually uses. {@code default} is the library provider,
+     * which on ipss.core.lib 1.4.9 is rating B.
+     */
+    static String effectiveRatingProvider(CaRunConfig config) {
+        CaRunConfig cfg = config == null ? CaRunConfig.DEFAULT : config;
+        return "RATING_A".equals(cfg.ratingProviderOrDefault()) ? "RATING_A" : "RATING_B";
     }
 
     /**

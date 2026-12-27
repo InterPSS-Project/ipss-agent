@@ -11,7 +11,7 @@
 // "iPSS Agent".
 //
 // This module is also the single source of the tool bodies for the standalone
-// MCP server (`lib/mcp.js`, bin `interpss-mcp`, 1.0.1). That entry point imports
+// MCP server (`lib/mcp.js`, bin `interpss-mcp`, 1.1.0). That entry point imports
 // the two factories exported at the bottom of this file and never calls
 // `apply`, so the MCP tool list cannot drift from the chat tool list.
 
@@ -699,6 +699,24 @@ const DEFAULT_ACLF_CONFIG = {
   svcAccFactor: 1.0,
   xfrTapAccFactor: 1.0,
   psXfrPContrlAccFactor: 1.0,
+}
+
+// Mirrors the options dialog's numeric checks. The dialog cannot JSON-encode NaN
+// (it becomes null), so invalid input must be rejected here as well as in the form.
+const ACLF_OPTION_INT_KEYS = ['maxIterations', 'limitCtrlStartPoint', 'voltAdjStartPoint', 'powerAdjStartPoint']
+function aclfOptionsError(config) {
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) return 'options must be an object'
+  for (const key in DEFAULT_ACLF_CONFIG) {
+    if (typeof DEFAULT_ACLF_CONFIG[key] !== 'number') continue
+    const value = config[key]
+    if (typeof value !== 'number' || !Number.isFinite(value)) return 'ACLF option ' + key + ' must be a finite number'
+    if (ACLF_OPTION_INT_KEYS.indexOf(key) !== -1 && !Number.isInteger(value)) return 'ACLF option ' + key + ' must be a whole number'
+    if (key === 'maxIterations' && value < 1) return 'ACLF option maxIterations must be at least 1'
+    if (key === 'tolerance' && !(value > 0)) return 'ACLF option tolerance must be greater than 0'
+    if (key === 'minScaleFactor' && !(value > 0 && value <= 1)) return 'ACLF option minScaleFactor must be greater than 0 and at most 1'
+    if (ACLF_OPTION_INT_KEYS.indexOf(key) !== -1 && value < 0) return 'ACLF option ' + key + ' must be zero or greater'
+  }
+  return null
 }
 
 // Contingency-analysis run config (config/ca_run.json, beside config/aclf_run.json
@@ -3028,6 +3046,8 @@ class InterpssService extends TypertRemoteService {
     if (fs === undefined) return { ok: false, error: 'fs service unavailable' }
     const config = input && input.config && typeof input.config === 'object' ? input.config : null
     if (config === null) return { ok: false, error: 'missing options payload' }
+    const invalid = aclfOptionsError(config)
+    if (invalid !== null) return { ok: false, error: invalid }
     const root = this.resolveWorkspaceRoot(input && input.sessionId)
     if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
     const caseInput = input && typeof input.input === 'string' ? input.input : ''
@@ -5167,6 +5187,195 @@ function rootFor(absCase) {
   return ''
 }
 
+const CASE_ARG = {
+  type: 'string',
+  description:
+    "Optional case selector: a workspace-relative path such as 'data/ieee/Ieee14Bus/ieee14.ieee' " +
+    "(also accepted as 'wspace/data/ieee/Ieee14Bus/ieee14.ieee'), " +
+    "an absolute path containing '/wspace/data/', or a preset label ('IEEE 118-bus', 'IEEE 14-bus', " +
+    "'Texas 2K-bus'). Omit it to use the case selected in the InterPSS tab, then the case already " +
+    'held by the bridge.',
+}
+
+async function prepareReadQuery(ctx, args, exec) {
+  const fail = (error, source) => ({ ok: false, error: error, source: source === undefined ? 'bridge' : source })
+  const sessionId = exec && exec.agent && typeof exec.agent.id === 'string' ? exec.agent.id : ''
+  const root = resolveWorkspaceRoot(ctx, sessionId)
+  if (root === '') return { fail: fail('could not resolve the session workspace root', 'none') }
+  if (!(await isIpssWorkspace(ctx, root))) {
+    return { fail: fail('InterPSS is not available in this workspace: the workspace README.md first heading must be "iPSS Agent"', 'none') }
+  }
+  const resolvedCase = resolveToolCase(sessionId, args && typeof args.case === 'string' ? args.case : '')
+  if (resolvedCase.error !== undefined) return { fail: fail(resolvedCase.error, 'argument') }
+  if (resolvedCase.target === null) {
+    return { fail: fail('no simulation case is selected: pick one in the InterPSS tab, or pass `case` (a data/... path, an absolute path containing /wspace/data/, or a preset label)', 'none') }
+  }
+  const target = resolvedCase.target
+  const source = resolvedCase.source
+  const bridge = ctx.get('javaBridge')
+  if (bridge === undefined || typeof bridge.caseInfo !== 'function') {
+    return { fail: fail('the in-process InterPSS bridge is unavailable; install java-bridge and rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source) }
+  }
+  const loaded = JSON.parse(await bridge.caseInfo(target.format, root + '/wspace/' + target.input))
+  if (!loaded || loaded.ok !== true) {
+    return { fail: fail(String((loaded && loaded.error) || 'bridge case load failed'), source) }
+  }
+  adoptLoadedCase(sessionId, target)
+  return { fail: null, root: root, target: target, source: source, bridge: bridge }
+}
+
+function jsonToolResult(parsed, source, target) {
+  if (!parsed || parsed.ok !== true) {
+    return { ok: false, error: String((parsed && parsed.error) || 'query failed'), source: source }
+  }
+  return Object.assign({ case: target.input, source: source }, parsed)
+}
+
+function readQueryTool(ctx, spec) {
+  return {
+    name: spec.name,
+    description: spec.description,
+    parameters: spec.parameters,
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          ok: { type: 'boolean' },
+          case: { type: 'string' },
+          source: { type: 'string' },
+          error: { type: 'string' },
+        },
+      },
+      render(args, value) {
+        if (value && value.ok === true) {
+          return [{ type: 'text', text: spec.title + '\n' + JSON.stringify(value, null, 2) }]
+        }
+        return [{ type: 'text', text: spec.title + ' failed: ' + String((value && value.error) || 'unknown error') }]
+      },
+    },
+    presentCall(args) {
+      return { card: 'generic', title: spec.title, kind: 'read', rawInput: args }
+    },
+    async execute(args, exec) {
+      try {
+        const prepared = await prepareReadQuery(ctx, args, exec)
+        if (prepared.fail) return prepared.fail
+        return await spec.run(prepared, args || {})
+      } catch (e) {
+        return { ok: false, error: spec.title + ' failed: ' + (e && e.message ? e.message : String(e)), source: 'bridge' }
+      }
+    },
+  }
+}
+
+function getNetworkEntityTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_network_entity',
+    title: 'InterPSS network entity',
+    description:
+      'Read one live-network object by InterPSS ID: a bus, branch, generator, load, or the study case. ' +
+      'Branch IDs are directional; a reversed ID such as Bus15->Bus16(1) resolves to the canonical ID ' +
+      'Bus16->Bus15(1). Returns units with every numerical field, whether the base or working copy was read, ' +
+      'and the live-network source. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id'],
+      properties: {
+        id: { type: 'string', description: 'InterPSS object ID, for example Bus16, Bus16->Bus15(1), Bus31-G1, or Bus3-L1.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getNetworkEntity !== 'function') {
+        return { ok: false, error: 'this bridge has no getNetworkEntity entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      if (id === '') return { ok: false, error: 'id is required', source: 'argument' }
+      const parsed = JSON.parse(await prepared.bridge.getNetworkEntity(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, id))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getNeighborhoodTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_neighborhood',
+    title: 'InterPSS neighborhood',
+    description:
+      'Read the buses, branches, generators, and loads within N hops of a bus or branch on the live network. ' +
+      'hops defaults to 1 and cannot exceed 2. An optional outageBranchId removes that branch from the walk ' +
+      'without mutating the network. Branch IDs accept either endpoint order. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id'],
+      properties: {
+        id: { type: 'string', description: 'Bus, branch, generator, or load ID to walk from.' },
+        hops: { type: 'integer', description: 'Hop limit, default 1, maximum 2.' },
+        outageBranchId: { type: 'string', description: 'Optional branch ID to treat as outaged during the walk.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getNeighborhood !== 'function') {
+        return { ok: false, error: 'this bridge has no getNeighborhood entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      if (id === '') return { ok: false, error: 'id is required', source: 'argument' }
+      const hops = typeof args.hops === 'number' && Number.isInteger(args.hops) ? args.hops : 1
+      const outage = typeof args.outageBranchId === 'string' ? args.outageBranchId : ''
+      const parsed = JSON.parse(await prepared.bridge.getNeighborhood(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, id, hops, outage))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getContingencyContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_contingency_context',
+    title: 'InterPSS contingency context',
+    description:
+      'Read contingency rows at or above minLoadingPct (default 100), with the outage ID, monitored branch ID, ' +
+      'DC post-contingency flow in MW, rating basis, rating provider, nearby generators within two hops after ' +
+      'the outage, and whether the live network fingerprint still matches the CA sidecar. Cite outage ID and ' +
+      'monitored branch ID; parallel CA can change CSV row order. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        monitoredBranchId: { type: 'string', description: 'Optional monitored branch ID. Reversed endpoint order is accepted.' },
+        outageBranchId: { type: 'string', description: 'Optional outage branch ID. Reversed endpoint order is accepted.' },
+        minLoadingPct: { type: 'number', description: 'Minimum loading percent to include. Default 100.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getContingencyContext !== 'function') {
+        return { ok: false, error: 'this bridge has no getContingencyContext entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const { parent, stem } = casePartsOf(prepared.target.input)
+      const monitored = typeof args.monitoredBranchId === 'string' ? args.monitoredBranchId : ''
+      const outage = typeof args.outageBranchId === 'string' ? args.outageBranchId : ''
+      const minLoading = typeof args.minLoadingPct === 'number' && Number.isFinite(args.minLoadingPct)
+        ? args.minLoadingPct
+        : 100
+      const parsed = JSON.parse(await prepared.bridge.getContingencyContext(
+        prepared.target.format,
+        prepared.root + '/wspace/' + prepared.target.input,
+        prepared.root + '/wspace/' + parent + '/result',
+        stem,
+        monitored,
+        outage,
+        minLoading))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
 // The chat tool definitions, in registration order. `apply` registers them on
 // the DSH tool registry and `lib/mcp.js` serves the same array over MCP, so the
 // model-facing name, description and JSON Schema of every tool has exactly one
@@ -5181,6 +5390,9 @@ export function createChatToolDefinitions(ctx) {
     runGvyTool(ctx),
     runCaTool(ctx),
     caseOptAdjTool(ctx),
+    getNetworkEntityTool(ctx),
+    getNeighborhoodTool(ctx),
+    getContingencyContextTool(ctx),
   ]
 }
 
@@ -5272,6 +5484,28 @@ export function createJavaBridgeProvider() {
     async summarize(scope, sortRule, numRec, root) {
       const bridge = await ensureBridge(root || rootFor(''))
       return bridge.summarize(scope, sortRule, numRec)
+    },
+    async getNetworkEntity(format, absCase, id) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getNetworkEntity !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getNetworkEntity entry point; rebuild the uber JAR' })
+      }
+      return bridge.getNetworkEntity(format, absCase, id)
+    },
+    async getNeighborhood(format, absCase, id, hops, outageBranchId) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getNeighborhood !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getNeighborhood entry point; rebuild the uber JAR' })
+      }
+      return bridge.getNeighborhood(format, absCase, id, hops, outageBranchId || '')
+    },
+    async getContingencyContext(format, absCase, absResults, stem, monitoredBranchId, outageBranchId, minLoadingPct) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getContingencyContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getContingencyContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getContingencyContext(format, absCase, absResults, stem,
+        monitoredBranchId || '', outageBranchId || '', minLoadingPct)
     },
     // Deep-copy the held base case into the working-copy slot (jsonCopy). Later
     // bridge reads/mutations prefer that copy until a load/reload clears it.

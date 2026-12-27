@@ -10,8 +10,8 @@
 //   1. the tarball actually contains lib/mcp.js and lib/headless.js — a missing
 //      `files` entry ships a plugin whose server cannot start, and no static
 //      read of the source can catch that;
-//   2. the server completes an MCP handshake over stdio and lists the same 8
-//      tools the DSH agent gets, with their JSON Schemas;
+//   2. the server completes an MCP handshake over stdio and lists the same
+//      chat tools the DSH agent gets, with their JSON Schemas;
 //   3. a real simulation round trip runs through the MCP layer: load IEEE 14,
 //      copy it, solve the copy, read the network info;
 //   4. bad calls come back as isError without killing the server;
@@ -157,8 +157,11 @@ async function drive() {
     'interpss_run_gvy',
     'interpss_run_ca',
     'interpss_case_optadj',
+    'interpss_get_network_entity',
+    'interpss_get_neighborhood',
+    'interpss_get_contingency_context',
   ];
-  check('tools/list serves the 8 chat tools in order',
+  check('tools/list serves the chat tools in order',
     tools.length === expected.length && tools.every((tool, index) => tool.name === expected[index]),
     tools.map((tool) => tool.name).join(', '));
   check('every tool carries a description and a JSON Schema',
@@ -217,7 +220,7 @@ async function drive() {
 
   const stillAlive = await client.request('tools/list', {});
   check('the server survives the error calls',
-    Boolean(stillAlive.result) && Array.isArray(stillAlive.result.tools) && stillAlive.result.tools.length === 8);
+    Boolean(stillAlive.result) && Array.isArray(stillAlive.result.tools) && stillAlive.result.tools.length === expected.length);
 
   check('stdout carried nothing but JSON-RPC frames', client.noise().length === 0,
     client.noise().slice(0, 3).join(' | ').slice(0, 300));

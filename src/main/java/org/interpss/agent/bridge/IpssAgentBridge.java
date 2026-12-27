@@ -7,6 +7,7 @@ import java.nio.file.Paths;
 
 import org.interpss.agent.input.NetworkLoader;
 import org.interpss.agent.model.SimuModelRepository;
+import org.interpss.agent.query.NetworkQuery;
 import org.interpss.agent.report.ReportRunner;
 import org.interpss.agent.report.ReportType;
 import org.interpss.agent.runner.AclfRunner;
@@ -436,6 +437,59 @@ public final class IpssAgentBridge {
         } catch (Exception e) {
             return error(e);
         }
+    }
+
+    /**
+     * Read-only lookup of one live-network object by InterPSS ID. Branch IDs
+     * accept either endpoint order and return the canonical directional ID.
+     */
+    public synchronized String getNetworkEntity(String format, String absoluteCasePath, String id) {
+        try {
+            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            return GSON.toJson(NetworkQuery.entity(net, queryContext(), id));
+        } catch (Exception e) {
+            return error(e);
+        }
+    }
+
+    /**
+     * Read-only neighborhood of a bus, branch, generator, or load. {@code hops}
+     * is limited to {@link NetworkQuery#MAX_HOPS}. An optional outage branch is
+     * removed from the topology walk without mutating the network.
+     */
+    public synchronized String getNeighborhood(String format, String absoluteCasePath, String id,
+            int hops, String outageBranchId) {
+        try {
+            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            return GSON.toJson(NetworkQuery.neighborhood(net, queryContext(), id, hops, outageBranchId));
+        } catch (Exception e) {
+            return error(e);
+        }
+    }
+
+    /**
+     * Contingency rows at or above {@code minLoadingPct}, with rating basis,
+     * nearby generators, and a stale-result check against the live network.
+     */
+    public synchronized String getContingencyContext(String format, String absoluteCasePath,
+            String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct) {
+        try {
+            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            boolean onCopy = repo.getAclfNetCopy() != null;
+            Path resultsDir = onCopy
+                    ? Paths.get(absoluteResultsDir).resolve("copied")
+                    : Paths.get(absoluteResultsDir);
+            String outputStem = onCopy ? stem + "_copy" : stem;
+            return GSON.toJson(NetworkQuery.contingencyContext(net, queryContext(), resultsDir,
+                    outputStem, monitoredBranchId, outageBranchId, minLoadingPct));
+        } catch (Exception e) {
+            return error(e);
+        }
+    }
+
+    private NetworkQuery.QueryContext queryContext() {
+        return new NetworkQuery.QueryContext(loadedInput, repo.getAclfNetCopy() != null);
     }
 
     /** {@link IpssNetworkInfo#format(AclfNetwork)} on the active cached net. */

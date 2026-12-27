@@ -21,7 +21,7 @@ import { dirname, resolve as resolvePath, sep } from 'node:path'
 
 import { createJavaBridgeProvider } from './index.js'
 
-// The three services the 8 chat tools reach for. `shell`, `subprocess`,
+// The three services the chat tools reach for. `shell`, `subprocess`,
 // `sessions`, `agents`, `typert` and `interpss` are deliberately absent: the
 // tools have no shell-out path and no other host service dependency.
 function inside(root, target) {
