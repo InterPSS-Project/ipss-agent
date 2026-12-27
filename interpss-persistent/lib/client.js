@@ -2660,6 +2660,322 @@ module.exports = {
       }, children)
     }
 
+    // --- Ontology tab (1.1.1) ------------------------------------------------
+    // The vocabulary and its read-only query tools as a conversation view (order 3,
+    // next to Diagram). The vocabulary comes from the plugin's shipped schema asset
+    // and the tool list and parameter schemas from the Host's `ontologyManifest` —
+    // which builds them from the same `interpss_get_*` definitions the chat agent
+    // calls — so the tab cannot drift from the tools. Pure helpers first, so the guard
+    // can exercise the view's data rules without a DOM.
+    function ontologyConcepts(vocabulary) {
+      const defs = vocabulary && vocabulary.$defs && typeof vocabulary.$defs === 'object' ? vocabulary.$defs : null
+      if (defs === null) return []
+      const out = []
+      for (const name of Object.keys(defs)) {
+        const def = defs[name]
+        if (def === null || typeof def !== 'object' || def.type !== 'object') continue
+        if (def.properties === null || typeof def.properties !== 'object') continue
+        out.push({
+          name: name,
+          description: typeof def.description === 'string' ? def.description : '',
+          required: Array.isArray(def.required) ? def.required : [],
+          properties: def.properties,
+        })
+      }
+      return out
+    }
+
+    function ontologyFieldType(spec) {
+      if (spec === null || typeof spec !== 'object') return ''
+      if (Array.isArray(spec.enum)) return 'enum: ' + spec.enum.join(' | ')
+      if (typeof spec.$ref === 'string') return 'ref: ' + spec.$ref.slice(spec.$ref.lastIndexOf('/') + 1)
+      if (spec.const !== undefined) return 'const: ' + String(spec.const)
+      if (typeof spec.type === 'string') return spec.type
+      return ''
+    }
+
+    // Turn the form's strings into the tool's typed arguments. `case` is never a form
+    // field: the tab always queries the case it shows. Empty fields are omitted so the
+    // tool's own defaults apply; a non-numeric value for a number/integer field is a
+    // form error, not a query.
+    function ontologyQueryArgs(parameters, fields, caseInput) {
+      const properties = parameters && parameters.properties && typeof parameters.properties === 'object' ? parameters.properties : {}
+      const values = fields && typeof fields === 'object' ? fields : {}
+      const args = {}
+      for (const key of Object.keys(properties)) {
+        if (key === 'case') continue
+        const spec = properties[key] && typeof properties[key] === 'object' ? properties[key] : {}
+        const raw = values[key]
+        if (spec.type === 'boolean') {
+          if (raw === true) args[key] = true
+          continue
+        }
+        const text = typeof raw === 'string' ? raw.trim() : ''
+        if (text === '') continue
+        if (spec.type === 'integer' || spec.type === 'number') {
+          const num = Number(text)
+          if (!Number.isFinite(num)) return { ok: false, error: key + ' must be a number' }
+          args[key] = spec.type === 'integer' ? Math.trunc(num) : num
+        } else {
+          args[key] = text
+        }
+      }
+      if (typeof caseInput === 'string' && caseInput !== '') args.case = caseInput
+      return { ok: true, args: args }
+    }
+
+    function OntologyView(props) {
+      const sessionId = props && props.sessionId
+      const callRemote = props && props.callRemote
+      const [caseInput, setCaseInput] = React.useState(selectedCaseInput)
+      const [manifest, setManifest] = React.useState(null)
+      const [manifestError, setManifestError] = React.useState(null)
+      const [concept, setConcept] = React.useState('')
+      const [toolName, setToolName] = React.useState('')
+      const [fields, setFields] = React.useState({})
+      const [running, setRunning] = React.useState(false)
+      const [result, setResult] = React.useState(null)
+      const [queryError, setQueryError] = React.useState(null)
+      // Hide/show: each panel header carries a toggle; a hidden panel collapses to its
+      // header so the other panel gets the full width. Declared after every other state
+      // so the guard's index-addressed overrides keep their positions.
+      const [queryOpen, setQueryOpen] = React.useState(true)
+      const [conceptsOpen, setConceptsOpen] = React.useState(true)
+
+      React.useEffect(() => {
+        let alive = true
+        callRemote('ontologyManifest', { sessionId }).then(
+          (res) => {
+            if (!alive) return
+            if (res === null || res === undefined || res.ok !== true) {
+              setManifestError(String((res && res.error) || 'the ontology manifest is unavailable'))
+              return
+            }
+            setManifest(res)
+            const concepts = ontologyConcepts(res.vocabulary)
+            setConcept(concepts.length > 0 ? concepts[0].name : '')
+            setToolName(Array.isArray(res.tools) && res.tools.length > 0 ? res.tools[0].name : '')
+          },
+          (err) => { if (alive) setManifestError(err && err.message ? err.message : String(err)) },
+        )
+        return () => { alive = false }
+      }, [])
+
+      // Follow the case selected in the InterPSS tab (the same shared selection the Diagram
+      // tab reads), and adopt a case the Host loaded from chat.
+      React.useEffect(() => {
+        const onSelection = (input) => setCaseInput(input)
+        selectionListeners.add(onSelection)
+        let alive = true
+        callRemote('getBridgeCase', { sessionId }).then(
+          (res) => {
+            if (!alive || res === null || res === undefined || res.ok !== true) return
+            const input = typeof res.case === 'string' ? res.case : ''
+            if (input === '' || input === bridgeCaseSeen) return
+            bridgeCaseSeen = input
+            if (input === selectedCaseInput) return
+            adoptSelectedCase(input)
+            setCaseInput(input)
+          },
+          () => {},
+        )
+        return () => { alive = false; selectionListeners.delete(onSelection) }
+      }, [])
+
+      const concepts = manifest !== null ? ontologyConcepts(manifest.vocabulary) : []
+      const current = concepts.find((item) => item.name === concept) || null
+      const tools = manifest !== null && Array.isArray(manifest.tools) ? manifest.tools : []
+      const currentTool = tools.find((item) => item.name === toolName) || null
+      const parameters = currentTool !== null && currentTool.parameters && typeof currentTool.parameters === 'object' ? currentTool.parameters : {}
+      const properties = parameters.properties && typeof parameters.properties === 'object' ? parameters.properties : {}
+      const required = Array.isArray(parameters.required) ? parameters.required : []
+      const formKeys = Object.keys(properties).filter((key) => key !== 'case')
+
+      const updateField = (key, value) => {
+        setFields((prev) => Object.assign({}, prev, { [key]: value }))
+      }
+      const pickTool = (name) => {
+        setToolName(name)
+        setFields({})
+        setResult(null)
+        setQueryError(null)
+      }
+      const run = () => {
+        if (currentTool === null) return
+        const built = ontologyQueryArgs(currentTool.parameters, fields, caseInput)
+        if (built.ok !== true) { setQueryError(built.error); return }
+        setRunning(true)
+        setQueryError(null)
+        setResult(null)
+        callRemote('runOntologyQuery', { tool: currentTool.name, args: built.args, sessionId }).then(
+          (value) => { setRunning(false); setResult(value) },
+          (err) => { setRunning(false); setQueryError(err && err.message ? err.message : String(err)) },
+        )
+      }
+
+      const caseRow = React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' } },
+        React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '13px' } }, 'Simu Case'),
+        React.createElement('span', { style: { fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '12px' } },
+          caseInput === '' ? '(none selected)' : caseInput),
+        caseInput === ''
+          ? React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
+            'Select a case in the InterPSS tab and this view follows it.')
+          : null,
+      )
+
+      const sectionStyle = {
+        border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: '8px',
+        padding: '12px',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        minWidth: 0,
+      }
+      const smallBtn = { ...btn, height: '28px', padding: '0 10px', fontSize: '12px' }
+      const panelToggleStyle = { ...btn, height: '24px', padding: '0 8px', fontSize: '11px', lineHeight: '1' }
+      const panelHeader = (title, open, toggle, label) => React.createElement('div', {
+        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: open ? '8px' : 0 },
+      },
+        React.createElement('div', { style: { fontSize: '13px', fontWeight: 600 } }, title),
+        React.createElement('button', {
+          onClick: toggle,
+          title: (open ? 'Hide ' : 'Show ') + label + ' panel',
+          'aria-label': (open ? 'Hide ' : 'Show ') + label + ' panel',
+          style: panelToggleStyle,
+        }, open ? '\u25B6' : '\u25C0'))
+      const inputStyle = {
+        padding: '0 8px',
+        borderRadius: '6px',
+        border: '1px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary)',
+        height: '30px',
+        boxSizing: 'border-box',
+        width: '100%',
+        fontSize: '12px',
+      }
+
+      const header = manifestError !== null
+        ? React.createElement('div', { style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px' } }, manifestError)
+        : manifest === null
+          ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } }, 'Loading ontology…')
+          : React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
+            'InterPSS ontology \u00b7 Vocabulary v' + String(manifest.vocabularyVersion) +
+            ' \u00b7 Contract v' + String(manifest.contractVersion))
+
+      // Concepts: the list on the left, the selected concept's fields and units on the right.
+      const conceptButtons = React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
+        concepts.map((item) => React.createElement('button', {
+          key: item.name,
+          onClick: () => setConcept(item.name),
+          style: {
+            ...smallBtn,
+            borderColor: item.name === concept ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l1)',
+            fontWeight: item.name === concept ? 600 : 400,
+          },
+        }, item.name)))
+
+      const fieldRows = current === null ? [] : Object.keys(current.properties).map((key) => {
+        const spec = current.properties[key] && typeof current.properties[key] === 'object' ? current.properties[key] : {}
+        return React.createElement('tr', { key: key },
+          React.createElement('td', { style: { padding: '4px 8px 4px 0', verticalAlign: 'top', whiteSpace: 'nowrap', fontFamily: 'ui-monospace, Menlo, monospace' } },
+            key + (current.required.indexOf(key) >= 0 ? ' *' : '')),
+          React.createElement('td', { style: { padding: '4px 8px 4px 0', verticalAlign: 'top', whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-secondary)' } },
+            ontologyFieldType(spec)),
+          React.createElement('td', { style: { padding: '4px 0', verticalAlign: 'top', color: 'var(--dsw-alias-label-secondary)' } },
+            typeof spec.description === 'string' ? spec.description : ''))
+      })
+
+      const conceptPanel = React.createElement('div', { style: { ...sectionStyle, flex: conceptsOpen ? '1 1 340px' : '0 0 auto' } },
+        panelHeader('Concepts', conceptsOpen, () => setConceptsOpen(!conceptsOpen), 'Concepts'),
+        conceptsOpen
+          ? React.createElement(React.Fragment, null,
+            conceptButtons,
+            current !== null
+              ? React.createElement('div', { style: { marginTop: '12px' } },
+                React.createElement('div', { style: { fontSize: '12px', fontWeight: 600, marginBottom: '4px', fontFamily: 'ui-monospace, Menlo, monospace' } }, current.name),
+                current.description !== '' ? React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', marginBottom: '6px' } }, current.description) : null,
+                React.createElement('table', { style: { borderCollapse: 'collapse', fontSize: '12px', width: '100%' } },
+                  React.createElement('thead', null, React.createElement('tr', null,
+                    ['Field', 'Type', 'Meaning'].map((label) => React.createElement('th', {
+                      key: label,
+                      style: { textAlign: 'left', padding: '4px 8px 4px 0', color: 'var(--dsw-alias-label-secondary)', fontWeight: 500, borderBottom: '1px solid var(--dsw-alias-border-l1)' },
+                    }, label)))),
+                  React.createElement('tbody', null, fieldRows)))
+              : null)
+          : null)
+
+      const inputFor = (key, spec) => {
+        const value = Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : ''
+        if (Array.isArray(spec.enum)) {
+          return React.createElement('select', {
+            value: typeof value === 'string' ? value : '',
+            onChange: (e) => updateField(key, e.target.value),
+            style: inputStyle,
+          }, [React.createElement('option', { key: '', value: '' }, '(default)')].concat(
+            spec.enum.map((option) => React.createElement('option', { key: String(option), value: String(option) }, String(option)))))
+        }
+        if (spec.type === 'boolean') {
+          return React.createElement('input', {
+            type: 'checkbox',
+            checked: value === true,
+            onChange: (e) => updateField(key, e.target.checked === true),
+          })
+        }
+        return React.createElement('input', {
+          type: 'text',
+          value: typeof value === 'string' ? value : '',
+          placeholder: typeof spec.description === 'string' ? spec.description.slice(0, 70) : '',
+          title: typeof spec.description === 'string' ? spec.description : '',
+          onChange: (e) => updateField(key, e.target.value),
+          style: inputStyle,
+        })
+      }
+
+      const formRows = formKeys.map((key) => {
+        const spec = properties[key] && typeof properties[key] === 'object' ? properties[key] : {}
+        return React.createElement('label', { key: key, style: { display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', gap: '8px' } },
+          React.createElement('span', { style: { fontSize: '12px' } },
+            key + (required.indexOf(key) >= 0 ? ' *' : '') +
+            (ontologyFieldType(spec) !== '' ? ' \u00b7 ' + ontologyFieldType(spec) : '')),
+          inputFor(key, spec))
+      })
+
+      const queryPanel = React.createElement('div', { style: { ...sectionStyle, flex: queryOpen ? '1 1 340px' : '0 0 auto' } },
+        panelHeader('Query', queryOpen, () => setQueryOpen(!queryOpen), 'Query'),
+        !queryOpen
+          ? null
+          : tools.length === 0
+          ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } }, 'No read-only ontology query tools are registered.')
+          : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+            React.createElement('select', {
+              value: toolName,
+              onChange: (e) => pickTool(e.target.value),
+              'aria-label': 'Ontology query',
+              style: inputStyle,
+            }, tools.map((item) => React.createElement('option', { key: item.name, value: item.name }, item.title + '  (' + item.name + ')'))),
+            currentTool !== null ? React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, currentTool.description) : null,
+            ...formRows,
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+              React.createElement('button', { onClick: run, disabled: running || currentTool === null, style: { ...btn, height: '30px', padding: '0 14px' } },
+                running ? 'Running…' : 'Run query'),
+              React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
+                'Read-only \u00b7 runs on the case above')),
+            queryError !== null
+              ? React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' } }, queryError)
+              : null,
+            result !== null
+              ? React.createElement('pre', { style: { ...mono, fontSize: '11px', padding: '10px', background: 'var(--dsw-alias-bg-layer-2)', borderRadius: '6px', maxHeight: '360px', overflowY: 'auto', margin: 0 } },
+                JSON.stringify(result, null, 2))
+              : null))
+
+      return React.createElement('div', { style: { padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' } },
+        caseRow,
+        header,
+        React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'flex-start' } },
+          queryPanel,
+          conceptPanel))
+    }
+
     function InterPssView(props) {
       const sessionId = props && props.sessionId
       const callRemote = props && props.callRemote
@@ -6129,6 +6445,11 @@ module.exports = {
     slots.inject('conversation.view', () => slots.register(
       { name: 'conversation.view', id: 'diagram', order: 2, label: 'Diagram' },
       (props) => React.createElement(DiagramView, { sessionId: props && props.sessionId, callRemote: callRemote }),
+    ))
+    // Order 3 puts the Ontology tab next to Diagram, before Trajectory (10).
+    slots.inject('conversation.view', () => slots.register(
+      { name: 'conversation.view', id: 'ontology', order: 3, label: 'Ontology' },
+      (props) => React.createElement(OntologyView, { sessionId: props && props.sessionId, callRemote: callRemote }),
     ))
     slots.inject('tool.call.toolview', () => slots.register(
       { name: 'tool.call.toolview', key: 'interpss_run_aclf' },

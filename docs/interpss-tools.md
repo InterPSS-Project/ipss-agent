@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **1.1.0**.
+`interpss-persistent/lib/client.js` (Client). Current version: **1.1.1**.
 
 ## Tool surface
 
@@ -631,6 +631,35 @@ interpss_run_gvy({ script: "aclfnet.getBus('Bus14').getContributeLoad('Bus14-L1'
 interpss_run_aclf()          # solves the edited case and rewrites the result CSVs
 ```
 
+## Ontology tab (1.1.1)
+
+A third conversation view next to **Diagram** (slot `conversation.view`, id `ontology`,
+order 3). It has two halves, both read-only:
+
+- **Vocabulary browser** — the 10 object concepts of the shipped vocabulary
+  (`StudyCase`, `Bus`, `Branch`, `Generator`, `Load`, `ContingencyResult`,
+  `Sensitivity`, `Substation`, `NBNode`, `NBSwitch`), each with its field types and
+  meanings (units are in the descriptions). The Host serves it from `lib/ontology-vocabulary.js`, a static module generated
+  from `docs/ontology/interpss-vocabulary.schema.json`; the tab prints the
+  `vocabularyVersion` / `contractVersion` pins.
+- **Query console** — pick one of the seven read-only tools
+  (`interpss_get_network_entity`, `…_neighborhood`, `…_contingency_context`,
+  `…_voltage_context`, `…_sensitivity`, `…_redispatch_context`, `…_substation`), fill
+  a form generated from that tool's own JSON Schema, and see the canonical JSON
+  result. The form never asks for `case`: the tab always passes the case selected in
+  the InterPSS tab (the same shared selection Diagram follows). Each panel header
+  carries a `▶` / `◀` toggle: a hidden panel collapses to its header and the other
+  panel takes the width.
+
+Two Host RPCs back it. `ontologyManifest` returns the vocabulary plus each
+`interpss_get_*` tool's name, title, description and parameter schema — built from
+`createChatToolDefinitions` (the same definitions the chat agent calls), so it cannot
+drift. `runOntologyQuery({ tool, args, sessionId })` runs one of those seven tools
+through its own handler and returns its value unchanged; any other tool name is
+refused, and the tool's own validation, `errorCode` contract and read-only guarantee
+apply. The manifest never starts the JVM; a query starts it through the tool's own
+`caseInfo` path.
+
 ## MCP server (1.0.1)
 
 The same eight tools are served over the **Model Context Protocol** by
@@ -1024,6 +1053,7 @@ objects) so a card can render without re-deriving paths from the result text.
 | Want to undo what-if edits without re-parsing | Call `interpss_case_copy` again — it refreshes the working copy from the still-pristine base |
 | **1.0.1** | **The eight chat tools are also served over MCP, from a standalone process.** New `lib/mcp.js` (bin `interpss-mcp`, export `./mcp`) speaks MCP over stdio with its own JVM, so Claude Desktop / Cursor / another harness can drive InterPSS with no DSH running. It serves `createChatToolDefinitions` — the array factory now exported from the Host half and used by `apply()` — so names, descriptions and JSON Schemas cannot drift, and `lib/headless.js` supplies the `fs` / `javaBridge` / `sandboxPolicy` context the tool bodies read. Results carry the tool's own rendered card text plus `structuredContent`; unknown tool names and unknown arguments are rejected before the tool runs, mirroring the registry. stdout stays protocol-only (`console.log` redirected, `-Dipss.log.console.threshold=off` for the log4j2 Console appender), the uber JAR is discovered (`IPSS_UBER_JAR` → highest `target/ipss-agent-cmd-*-uber.jar` → the old fixed name) instead of hard-coded, `IPSS_XMX` sets the heap, and a workspace README that is not `iPSS Agent` still fails every tool with the activation message. New `scripts/test-interpss-mcp.mjs` packs and installs the plugin in a temp directory, completes a handshake, checks the eight schemas and runs load → copy → ACLF over the real transport. 453 checks |
 | **1.1.0** | **Codex Desktop plugin on the same MCP surface.** Ships `plugins/ipss-agent` (Codex marketplace + MCP Apps result cards) beside the DSH package; shared MCP runtime, separate DSH/Codex skill trees, formatted result tables, and auto-open for generated reports. Version pins for DSH (`@deepseek-ai/dsh-interpss`) and Codex (`@interpss/codex-ipss-agent` / `plugin.json`) move together to **1.1.0**. |
+| **1.1.1** | **An Ontology tab next to Diagram.** A new `conversation.view` slot (`id: ontology`, order 3) renders the shipped ontology vocabulary — the 10 object concepts with field types and units — beside a query console for the seven read-only `interpss_get_*` tools, with a form generated from each tool's own JSON Schema and the canonical JSON result. Two Host RPCs back it: `ontologyManifest` (vocabulary asset plus the query tools' schemas, taken from `createChatToolDefinitions` so the tab cannot drift from the tools; never starts the JVM) and `runOntologyQuery` (runs one of the seven read-only tools by name, refusing every other tool). The tab passes the case selected in the InterPSS tab automatically. The vocabulary schema ships in the package under `lib/ontology-vocabulary.js`. |
 | Summary absent from a card | The card needs 0.3.4+ (network info) or 0.3.2+ (ACLF). Older cards fall back to the generic row, collapsed by default |
 | `alreadyLoaded: true` when a reload was wanted | The tool reuses the held model by design; the tab's **Load** button is the way to force a re-parse |
 | The picker shows a different case than the tools use | Fixed in 0.3.19: the picker mirrors the bridge through `getBridgeCase`. On an older plugin, reload the page after a tool load — or pass `case` explicitly |

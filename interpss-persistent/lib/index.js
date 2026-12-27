@@ -16,6 +16,7 @@
 // `apply`, so the MCP tool list cannot drift from the chat tool list.
 
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { ONTOLOGY_VOCABULARY } from './ontology-vocabulary.js'
 import { writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { mkdir, cp, lstat, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path'
@@ -110,7 +111,7 @@ async function writeConfigText(fs, target, text, directPath) {
 
 const NAMESPACE = 'interpss'
 const PACKAGE = '@deepseek-ai/dsh-interpss'
-const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem']
+const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem', 'ontologyManifest', 'runOntologyQuery']
 
 function jsonParam(name, wire) {
   return { name, wire, source: 'json', codec: { mode: 'src-json' } }
@@ -2922,6 +2923,50 @@ class InterpssService extends TypertRemoteService {
     return value
   }
 
+  // 1.1.1: the Ontology tab's reference data — the vocabulary schema shipped with the
+  // plugin, plus the read-only query tools' own parameter schemas (built from the same
+  // definitions the chat agent calls, so the tab cannot drift from the tools). Never
+  // starts the JVM.
+  async ontologyManifest() {
+    const vocabulary = loadOntologyVocabulary()
+    if (vocabulary === null) return { ok: false, error: 'the ontology vocabulary asset is missing from the plugin' }
+    const tools = createChatToolDefinitions(this.ctx)
+      .filter((definition) => /^interpss_get_/.test(definition.name))
+      .map((definition) => {
+        let title = definition.name
+        try {
+          const call = typeof definition.presentCall === 'function' ? definition.presentCall({}) : null
+          if (call && typeof call.title === 'string') title = call.title
+        } catch (e) {}
+        return { name: definition.name, title: title, description: definition.description, parameters: definition.parameters }
+      })
+    return {
+      ok: true,
+      vocabulary: vocabulary,
+      vocabularyVersion: vocabulary.vocabularyVersion,
+      contractVersion: vocabulary.contractVersion,
+      tools: tools,
+    }
+  }
+
+  // 1.1.1: run one read-only ontology query tool (the seven `interpss_get_*`) by name on
+  // behalf of the Ontology tab. Only those names are accepted — a name outside the set is
+  // refused — and the tool's own validation/error contract is untouched.
+  async runOntologyQuery(input) {
+    const name = input && typeof input.tool === 'string' ? input.tool : ''
+    const args = input && input.args !== null && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {}
+    const sessionId = input && typeof input.sessionId === 'string' ? input.sessionId : ''
+    const definitions = createChatToolDefinitions(this.ctx)
+    const definition = definitions.find((item) => item.name === name && /^interpss_get_/.test(item.name))
+    if (definition === undefined) return { ok: false, error: 'unknown ontology query: ' + name }
+    try {
+      const value = await definition.execute(args, { agent: { id: sessionId } })
+      return value !== null && typeof value === 'object' ? value : { ok: false, error: 'the query returned no value' }
+    } catch (e) {
+      return { ok: false, error: 'ontology query failed: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
   async runReport(input) {
     const casePath = input && typeof input.input === 'string' ? input.input : ''
     if (casePath.indexOf('..') !== -1 || !CASE_PATH_RE.test(casePath)) {
@@ -5171,6 +5216,16 @@ function signed(after, before) {
   if (!Number.isFinite(a) || !Number.isFinite(b)) return '\u00b1?'
   const delta = a - b
   return (delta >= 0 ? '+' : '') + delta.toFixed(2)
+}
+
+// The InterPSS ontology vocabulary — the concepts, their fields and units, and the
+// contract/vocabulary version pins — as a static module generated from
+// docs/ontology/interpss-vocabulary.schema.json. The Ontology tab renders it, and the
+// seven read-only query tools are the contract's tools. A static import, not a file
+// read through import.meta.url: the DSH Host does not resolve a package-relative
+// asset that way (tested by the tab showing "vocabulary asset is missing").
+function loadOntologyVocabulary() {
+  return ONTOLOGY_VOCABULARY !== null && typeof ONTOLOGY_VOCABULARY === 'object' ? ONTOLOGY_VOCABULARY : null
 }
 
 // The workspace root of an absolute case path. The case path is always

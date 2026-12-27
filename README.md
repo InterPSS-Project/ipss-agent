@@ -89,7 +89,7 @@ Start a new Codex chat and run `$ipss-setup`. The plugin reuses the existing Int
 
 ## Release notes
 
-- Latest: [Release-V1.1.0.md](docs/release_note/Release-V1.1.0.md) (`@deepseek-ai/dsh-interpss` / Codex plugin **1.1.0** — Codex Desktop plugin on the same MCP surface)
+- Latest: [Release-V1.1.1.md](docs/release_note/Release-V1.1.1.md) (`@deepseek-ai/dsh-interpss` **1.1.1** — Ontology tab next to Diagram)
 - Earlier: [Release-V1.0.1.md](docs/release_note/Release-V1.0.1.md) (`1.0.1` — standalone `interpss-mcp`); full set in [docs/release_note/](docs/release_note/)
 
 ## Reference

@@ -144,7 +144,9 @@ function build(overrides) {
       + ' CA_SOLVER_FIELDS: CA_SOLVER_FIELDS, caSolverFieldValue: caSolverFieldValue,'
       + ' caSolverError: caSolverError, caSolverPayload: caSolverPayload,'
       + ' OPT_DEFAULTS: OPT_DEFAULTS, buildOptForm: buildOptForm, configFromForm: configFromForm,'
-      + ' aclfOptionsError: aclfOptionsError };');
+      + ' aclfOptionsError: aclfOptionsError,'
+      + ' OntologyView: OntologyView, ontologyConcepts: ontologyConcepts,'
+      + ' ontologyFieldType: ontologyFieldType, ontologyQueryArgs: ontologyQueryArgs };');
 
 
   return factory(makeReact(overrides || {}), { call: () => Promise.resolve({}) }, { get: () => undefined },
@@ -773,7 +775,7 @@ check('the workspace explorer offers Copy / New Folder / Paste Item',
   && rd(LIB_HOST).indexOf('async createWorkspaceFolder(input)') >= 0
   && rd(LIB_HOST).indexOf('async copyWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('function workspaceRelPath(value)') >= 0
-  && rd(LIB_HOST).indexOf("'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem']") >= 0
+  && rd(LIB_HOST).indexOf("'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem', 'ontologyManifest', 'runOntologyQuery']") >= 0
   && rd(LIB_HOST).indexOf('async deleteWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('async renameWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('async uploadWorkspaceFile(input)') >= 0
@@ -3174,17 +3176,157 @@ check('the ACLF panel drops the Files row',
   && rd(LIB_CLIENT).indexOf("'Results written to: ' + result.resultDir") >= 0
   && rd(LIB_CLIENT).indexOf("'Explore result files:'") >= 0);
 
-// 1.1.0: the version is declared in two places that ship — the bundle manifest and the README the
+// 1.1.1: the version is declared in two places that ship — the bundle manifest and the README the
 // Start-page card reads — and the MCP server derives its `initialize` reply from the manifest, so
 // the release is one number, not a number and a footnote.
-check('the bundle and the docs agree on version 1.1.0',
+check('the bundle and the docs agree on version 1.1.1',
   (function () {
     const pkg = JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json')))
     const readme = rd(join(ROOT, 'interpss-persistent', 'README.md'))
     const tools = rd(join(ROOT, 'docs', 'interpss-tools.md'))
-    return pkg.version === '1.1.0'
-      && readme.indexOf('**1.1.0**') >= 0
-      && tools.indexOf('Current version: **1.1.0**') >= 0;
+    return pkg.version === '1.1.1'
+      && readme.indexOf('**1.1.1**') >= 0
+      && tools.indexOf('Current version: **1.1.1**') >= 0;
+  })());
+
+// 1.1.1: the Ontology tab sits next to Diagram (order 3) in both client builds, and its two Host
+// RPCs reuse the read-only query tool definitions instead of a second query implementation.
+const ONTOLOGY_MODULE = join(ROOT, 'interpss-persistent', 'lib', 'ontology-vocabulary.js');
+function ontologyVocabulary() {
+  const text = rd(ONTOLOGY_MODULE);
+  return JSON.parse(text.slice(text.indexOf('=') + 1).trim());
+}
+check('the Ontology tab is registered next to Diagram in both client builds',
+  (function () {
+    const persistent = rd(LIB_CLIENT);
+    const dynamic = rd(BODY);
+    const marker = "{ name: 'conversation.view', id: 'ontology', order: 3, label: 'Ontology' }";
+    return persistent.indexOf(marker) >= 0 && dynamic.indexOf(marker) >= 0
+      && persistent.indexOf("React.createElement(OntologyView") >= 0
+      && dynamic.indexOf("React.createElement(OntologyView") >= 0
+      && rd(LIB_HOST).indexOf("'ontologyManifest', 'runOntologyQuery'") >= 0
+      && rd(LIB_HOST).indexOf('async ontologyManifest()') >= 0
+      && rd(LIB_HOST).indexOf('async runOntologyQuery(input)') >= 0
+      && rd(LIB_HOST).indexOf('/^interpss_get_/.test(definition.name)') >= 0
+      && rd(LIB_HOST).indexOf('/^interpss_get_/.test(item.name)') >= 0
+      && JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json'))).files.indexOf('assets') >= 0;
+  })());
+check('the vocabulary module ships inside the plugin and matches the docs schema',
+  (function () {
+    const moduleText = rd(ONTOLOGY_MODULE);
+    const vocab = ontologyVocabulary();
+    const docs = JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-vocabulary.schema.json')));
+    return vocab.$defs !== undefined && vocab.vocabularyVersion === 1 && vocab.contractVersion === 1
+      && JSON.stringify(vocab) === JSON.stringify(docs)
+      && moduleText.indexOf('export const ONTOLOGY_VOCABULARY = ') >= 0
+      && rd(LIB_HOST).indexOf("import { ONTOLOGY_VOCABULARY } from './ontology-vocabulary.js'") >= 0
+      && JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json'))).files.indexOf('lib/ontology-vocabulary.js') >= 0;
+  })());
+check('the ontology concepts list only the object defs of the vocabulary',
+  (function () {
+    const vocab = ontologyVocabulary();
+    const concepts = api.ontologyConcepts(vocab);
+    const names = concepts.map((c) => c.name);
+    return names.length === 10 && names[0] === 'StudyCase' && names.indexOf('Bus') >= 0
+      && names.indexOf('NBSwitch') >= 0
+      && concepts.every((c) => c.properties !== null && typeof c.properties === 'object')
+      && api.ontologyConcepts({ $defs: { ratingProvider: { type: 'string' } } }).length === 0
+      && api.ontologyConcepts(null).length === 0;
+  })());
+check('the ontology field types name types, refs, enums and consts',
+  api.ontologyFieldType({ type: 'number' }) === 'number'
+  && api.ontologyFieldType({ enum: ['a', 'b'] }) === 'enum: a | b'
+  && api.ontologyFieldType({ $ref: '#/$defs/ratingProvider' }) === 'ref: ratingProvider'
+  && api.ontologyFieldType({ const: 'DCLF' }) === 'const: DCLF');
+check('the ontology query args type the form values and always target the shown case',
+  (function () {
+    const parameters = {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        hops: { type: 'integer' },
+        vMinPu: { type: 'number' },
+        outageBranchId: { type: 'string' },
+        case: { type: 'string' },
+      },
+      required: ['id'],
+    };
+    const built = api.ontologyQueryArgs(parameters, { id: ' Bus16 ', hops: '2', vMinPu: '0.9', outageBranchId: '', case: 'ignored' },
+      'data/ieee/Ieee14Bus/ieee14.ieee');
+    const bad = api.ontologyQueryArgs(parameters, { hops: 'two' }, '');
+    const noCase = api.ontologyQueryArgs(parameters, { hops: '2' }, '');
+    return built.ok === true && built.args.id === 'Bus16' && built.args.hops === 2 && built.args.vMinPu === 0.9
+      && built.args.outageBranchId === undefined && built.args.case === 'data/ieee/Ieee14Bus/ieee14.ieee'
+      && bad.ok === false && /hops must be a number/.test(bad.error)
+      && noCase.ok === true && noCase.args.case === undefined;
+  })());
+check('OntologyView renders the vocabulary and the query console',
+  (function () {
+    const vocab = ontologyVocabulary();
+    const manifest = {
+      ok: true, vocabulary: vocab, vocabularyVersion: 1, contractVersion: 1,
+      tools: [{
+        name: 'interpss_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by InterPSS ID',
+        parameters: {
+          type: 'object',
+          properties: { id: { type: 'string', description: 'InterPSS object ID' }, case: { type: 'string', description: 'Case' } },
+          required: ['id'],
+        },
+      }],
+    };
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {} })
+      .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
+    const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    return flat.indexOf('Vocabulary v1') >= 0 && flat.indexOf('Contract v1') >= 0
+      && flat.indexOf('StudyCase') >= 0 && flat.indexOf('voltageMagPu') >= 0
+      && flat.indexOf('Run query') >= 0 && flat.indexOf('interpss_get_network_entity') >= 0
+      && flat.indexOf('"case"') < 0;
+  })());
+
+check('the Ontology tab puts the Query panel before the Concepts panel',
+  (function () {
+    const vocab = ontologyVocabulary();
+    const manifest = {
+      ok: true, vocabulary: vocab, vocabularyVersion: 1, contractVersion: 1,
+      tools: [{
+        name: 'interpss_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by InterPSS ID',
+        parameters: { type: 'object', properties: { id: { type: 'string', description: 'InterPSS object ID' } }, required: ['id'] },
+      }],
+    };
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {} })
+      .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
+    const row = tree && tree.kids && tree.kids[2];
+    const panels = row && row.kids ? row.kids : [];
+    const first = panels.length > 0 ? JSON.stringify(panels[0]) : '';
+    const second = panels.length > 1 ? JSON.stringify(panels[1]) : '';
+    return first.indexOf('Run query') >= 0 && second.indexOf('Concepts') >= 0;
+  })());
+
+check('the Ontology tab can hide and show each panel',
+  (function () {
+    const vocab = ontologyVocabulary();
+    const manifest = {
+      ok: true, vocabulary: vocab, vocabularyVersion: 1, contractVersion: 1,
+      tools: [{
+        name: 'interpss_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by InterPSS ID',
+        parameters: { type: 'object', properties: { id: { type: 'string', description: 'InterPSS object ID' } }, required: ['id'] },
+      }],
+    };
+    const flatOf = (over) => JSON.stringify(
+      build(over).OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) }),
+      (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    const open = flatOf({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {} });
+    const closed = flatOf({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {}, 9: false, 10: false });
+    return open.indexOf('Hide Query panel') >= 0 && open.indexOf('Hide Concepts panel') >= 0
+      && closed.indexOf('Show Query panel') >= 0 && closed.indexOf('Show Concepts panel') >= 0
+      && closed.indexOf('Run query') < 0 && closed.indexOf('voltageMagPu') < 0
+      && closed.indexOf('Concepts') >= 0 && closed.indexOf('Query') >= 0;
   })());
 
 // 1.0.1: the standalone MCP server serves the DSH chat tools, not a second copy of them. The
