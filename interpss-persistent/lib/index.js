@@ -5376,6 +5376,150 @@ function getContingencyContextTool(ctx) {
   })
 }
 
+function getVoltageContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_voltage_context',
+    title: 'InterPSS voltage context',
+    description:
+      'Read solved bus voltage magnitude in pu against a stated band. Default band is NERC P0 0.95-1.05. ' +
+      'band may be nerc_p0, nerc_p1 (0.90-1.05), or case (the bus vLimit). Optional vMinPu/vMaxPu override the band. ' +
+      'If id is omitted, return every active bus outside the band. Requires a converged AC load flow. Read-only. ' +
+      LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', description: 'Optional bus ID. Omit to list buses outside the band.' },
+        band: { type: 'string', description: 'nerc_p0 (default), nerc_p1, or case.' },
+        vMinPu: { type: 'number', description: 'Optional custom lower voltage limit in pu.' },
+        vMaxPu: { type: 'number', description: 'Optional custom upper voltage limit in pu.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getVoltageContext !== 'function') {
+        return { ok: false, error: 'this bridge has no getVoltageContext entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      const band = typeof args.band === 'string' ? args.band : ''
+      const vMin = typeof args.vMinPu === 'number' && Number.isFinite(args.vMinPu) ? args.vMinPu : null
+      const vMax = typeof args.vMaxPu === 'number' && Number.isFinite(args.vMaxPu) ? args.vMaxPu : null
+      const parsed = JSON.parse(await prepared.bridge.getVoltageContext(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, id, band, vMin, vMax))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getSensitivityTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_sensitivity',
+    title: 'InterPSS sensitivity',
+    description:
+      'Read a linear sensitivity on the live network. type QVOLTAGE returns dV/dQ in pu/pu and needs a converged AC load flow. ' +
+      'type BRANCH_FLOW returns the DC PTDF of a monitored branch for P injection at a bus or generator. ' +
+      'Optional withdrawId makes a transfer PTDF. Swing-bus injection returns PTDF 0. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type', 'injectId', 'monitorId'],
+      properties: {
+        type: { type: 'string', description: 'QVOLTAGE or BRANCH_FLOW.' },
+        injectId: { type: 'string', description: 'Bus, generator, or load ID of the injection.' },
+        monitorId: { type: 'string', description: 'Monitor bus ID for QVOLTAGE, or branch ID for BRANCH_FLOW.' },
+        withdrawId: { type: 'string', description: 'Optional withdrawal bus or generator for a transfer PTDF.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getSensitivity !== 'function') {
+        return { ok: false, error: 'this bridge has no getSensitivity entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const type = typeof args.type === 'string' ? args.type.trim() : ''
+      const injectId = typeof args.injectId === 'string' ? args.injectId.trim() : ''
+      const monitorId = typeof args.monitorId === 'string' ? args.monitorId.trim() : ''
+      const withdrawId = typeof args.withdrawId === 'string' ? args.withdrawId.trim() : ''
+      if (type === '' || injectId === '' || monitorId === '') {
+        return { ok: false, error: 'type, injectId, and monitorId are required', source: 'argument' }
+      }
+      const parsed = JSON.parse(await prepared.bridge.getSensitivity(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input,
+        type, injectId, monitorId, withdrawId))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getRedispatchContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_redispatch_context',
+    title: 'InterPSS redispatch context',
+    description:
+      'Read contingency rows at or above minLoadingPct (default 100) with nearby generators, P headroom in pu, ' +
+      'and DC PTDF of each nearby generator to the monitored branch. Hop count is topology only. ' +
+      'Does not run OptAdj. Reports whether the CA sidecar fingerprint still matches the live network. Read-only. ' +
+      LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        monitoredBranchId: { type: 'string', description: 'Optional monitored branch ID. Reversed endpoint order is accepted.' },
+        outageBranchId: { type: 'string', description: 'Optional outage branch ID. Reversed endpoint order is accepted.' },
+        minLoadingPct: { type: 'number', description: 'Minimum loading percent to include. Default 100.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getRedispatchContext !== 'function') {
+        return { ok: false, error: 'this bridge has no getRedispatchContext entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const { parent, stem } = casePartsOf(prepared.target.input)
+      const monitored = typeof args.monitoredBranchId === 'string' ? args.monitoredBranchId : ''
+      const outage = typeof args.outageBranchId === 'string' ? args.outageBranchId : ''
+      const minLoading = typeof args.minLoadingPct === 'number' && Number.isFinite(args.minLoadingPct)
+        ? args.minLoadingPct
+        : 100
+      const parsed = JSON.parse(await prepared.bridge.getRedispatchContext(
+        prepared.target.format,
+        prepared.root + '/wspace/' + prepared.target.input,
+        prepared.root + '/wspace/' + parent + '/result',
+        stem,
+        monitored,
+        outage,
+        minLoading))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getSubstationTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_substation',
+    title: 'InterPSS substation',
+    description:
+      'Read node-breaker substation connectivity: nodes, switches, equipment terminals, and planning buses. ' +
+      'Accepts a substation ID or unique name. Omit id to list substations. Fails when the case is not a node-breaker model. ' +
+      'Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', description: 'Substation ID or unique name, for example 1 or STATION 1. Omit to list all.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getSubstation !== 'function') {
+        return { ok: false, error: 'this bridge has no getSubstation entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      const parsed = JSON.parse(await prepared.bridge.getSubstation(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, id))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
 // The chat tool definitions, in registration order. `apply` registers them on
 // the DSH tool registry and `lib/mcp.js` serves the same array over MCP, so the
 // model-facing name, description and JSON Schema of every tool has exactly one
@@ -5393,6 +5537,10 @@ export function createChatToolDefinitions(ctx) {
     getNetworkEntityTool(ctx),
     getNeighborhoodTool(ctx),
     getContingencyContextTool(ctx),
+    getVoltageContextTool(ctx),
+    getSensitivityTool(ctx),
+    getRedispatchContextTool(ctx),
+    getSubstationTool(ctx),
   ]
 }
 
@@ -5506,6 +5654,35 @@ export function createJavaBridgeProvider() {
       }
       return bridge.getContingencyContext(format, absCase, absResults, stem,
         monitoredBranchId || '', outageBranchId || '', minLoadingPct)
+    },
+    async getVoltageContext(format, absCase, busId, band, vMinPu, vMaxPu) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getVoltageContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getVoltageContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getVoltageContext(format, absCase, busId || '', band || '', vMinPu, vMaxPu)
+    },
+    async getSensitivity(format, absCase, type, injectId, monitorId, withdrawId) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getSensitivity !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getSensitivity entry point; rebuild the uber JAR' })
+      }
+      return bridge.getSensitivity(format, absCase, type, injectId, monitorId, withdrawId || '')
+    },
+    async getRedispatchContext(format, absCase, absResults, stem, monitoredBranchId, outageBranchId, minLoadingPct) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getRedispatchContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getRedispatchContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getRedispatchContext(format, absCase, absResults, stem,
+        monitoredBranchId || '', outageBranchId || '', minLoadingPct)
+    },
+    async getSubstation(format, absCase, id) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getSubstation !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getSubstation entry point; rebuild the uber JAR' })
+      }
+      return bridge.getSubstation(format, absCase, id || '')
     },
     // Deep-copy the held base case into the working-copy slot (jsonCopy). Later
     // bridge reads/mutations prefer that copy until a load/reload clears it.

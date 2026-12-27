@@ -43,6 +43,10 @@ const TITLES = {
   interpss_get_network_entity: 'Read InterPSS network entity',
   interpss_get_neighborhood: 'Read InterPSS neighborhood',
   interpss_get_contingency_context: 'Read InterPSS contingency context',
+  interpss_get_voltage_context: 'Read InterPSS voltage context',
+  interpss_get_sensitivity: 'Read InterPSS sensitivity',
+  interpss_get_redispatch_context: 'Read InterPSS redispatch context',
+  interpss_get_substation: 'Read InterPSS substation',
 }
 const DESCRIPTIVE_SUFFIX =
   ' In the Codex adapter, JVM-intensive operations may return a jobId; '

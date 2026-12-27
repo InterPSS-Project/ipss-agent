@@ -16,7 +16,7 @@ This document records the Phase 1 fixture, tools, vocabulary, and scores named i
 
 Arm A was already at the ceiling, so a 10-point gain was impossible on this 12-question set. Arms B and C also lost points on the reversed branch ID. The keep rules therefore fail even without the ceiling argument.
 
-Leave the Phase 1 tools, fingerprint sidecar, and vocabulary unmerged unless a later study uses a harder question set that the current agent actually misses.
+Leave the Phase 1 tools, fingerprint sidecar, and vocabulary unmerged unless a later study uses a harder question set that the current agent actually misses. Phase 2 was later implemented by request; see [PHASE2_FINDINGS.md](PHASE2_FINDINGS.md).
 
 ## 2. What was built
 

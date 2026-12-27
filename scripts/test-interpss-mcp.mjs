@@ -160,6 +160,10 @@ async function drive() {
     'interpss_get_network_entity',
     'interpss_get_neighborhood',
     'interpss_get_contingency_context',
+    'interpss_get_voltage_context',
+    'interpss_get_sensitivity',
+    'interpss_get_redispatch_context',
+    'interpss_get_substation',
   ];
   check('tools/list serves the chat tools in order',
     tools.length === expected.length && tools.every((tool, index) => tool.name === expected[index]),

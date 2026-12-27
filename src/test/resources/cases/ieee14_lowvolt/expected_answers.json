@@ -1,0 +1,20 @@
+{
+  "setup": {
+    "case": "cases/ieee14_lowvolt/ieee14.ieee",
+    "limitScript": "cases/ieee14_lowvolt/scripts/ieee14_vlimit_setup.gvy",
+    "aclfConfig": "cases/ieee14_lowvolt/config/aclf_run.json"
+  },
+  "band": "nerc_p0",
+  "vMinPu": 0.95,
+  "vMaxPu": 1.05,
+  "busesOutsideBand": [
+    { "id": "Bus1", "voltageMagPu": 1.06, "aboveMax": true },
+    { "id": "Bus14", "voltageMagPu": 0.871340, "belowMin": true }
+  ],
+  "bus14": {
+    "id": "Bus14",
+    "voltageMagPu": 0.871340,
+    "dvdq": 0.443683,
+    "dvdqUnit": "pu/pu"
+  }
+}

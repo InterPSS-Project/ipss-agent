@@ -1,0 +1,26 @@
+{
+  "setup": {
+    "case": "cases/psse/nbreaker/ieee14_nodebreaker.raw"
+  },
+  "nodeBreakerModel": true,
+  "activeBuses": 14,
+  "substationCount": 2,
+  "station1": {
+    "id": "1",
+    "name": "STATION 1",
+    "bus": "Bus1",
+    "nodeCount": 5,
+    "switchCount": 4,
+    "equipCount": 3,
+    "busBarSwitch": "Sw-BusBars",
+    "busBarClosed": true
+  },
+  "station2": {
+    "id": "2",
+    "name": "STATION 5",
+    "bus": "Bus2",
+    "nodeCount": 8,
+    "switchCount": 7,
+    "equipCount": 6
+  }
+}

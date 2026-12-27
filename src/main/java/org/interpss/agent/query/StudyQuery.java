@@ -1,0 +1,369 @@
+package org.interpss.agent.query;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Map;
+
+import org.interpss.numeric.datatype.LimitType;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.interpss.common.exp.InterpssException;
+import com.interpss.core.DclfAlgoObjectFactory;
+import com.interpss.core.aclf.AclfBranch;
+import com.interpss.core.aclf.AclfBus;
+import com.interpss.core.aclf.AclfGen;
+import com.interpss.core.aclf.AclfLoad;
+import com.interpss.core.aclf.AclfNetwork;
+import com.interpss.core.algo.dclf.SenAnalysisAlgorithm;
+import com.interpss.core.algo.dclf.SenAnalysisType;
+import com.interpss.core.net.Substation;
+import com.interpss.core.net.nb.NBEquipConnection;
+import com.interpss.core.net.nb.NBNode;
+import com.interpss.core.net.nb.NBSwitch;
+
+/**
+ * Phase 2 read-only study queries: voltage bands, DC/B″ sensitivities,
+ * redispatch context, and node-breaker substations. Instances stay in InterPSS.
+ */
+public final class StudyQuery {
+
+    public static final double NERC_P0_VMIN = 0.95;
+    public static final double NERC_P0_VMAX = 1.05;
+    public static final double NERC_P1_VMIN = 0.90;
+    public static final double NERC_P1_VMAX = 1.05;
+
+    private StudyQuery() {
+    }
+
+    public static JsonObject voltageContext(AclfNetwork net, NetworkQuery.QueryContext ctx,
+            String busId, String band, Double vMinPu, Double vMaxPu) {
+        requireSolved(net);
+        Band resolved = resolveBand(band, vMinPu, vMaxPu);
+        JsonObject out = base(ctx);
+        out.addProperty("ok", true);
+        out.addProperty("band", resolved.name);
+        out.addProperty("voltageUnit", "pu");
+        out.addProperty("solved", true);
+        out.addProperty("source", "live-network");
+        if (busId != null && !busId.isBlank()) {
+            AclfBus bus = requireBus(net, busId);
+            out.add("bus", busVoltage(bus, resolved));
+            return out;
+        }
+        JsonArray outside = new JsonArray();
+        for (AclfBus bus : net.getBusList()) {
+            if (!bus.isActive()) {
+                continue;
+            }
+            JsonObject row = busVoltage(bus, resolved);
+            if (!row.get("insideBand").getAsBoolean()) {
+                outside.add(row);
+            }
+        }
+        out.add("busesOutsideBand", outside);
+        out.addProperty("outsideCount", outside.size());
+        return out;
+    }
+
+    public static JsonObject sensitivity(AclfNetwork net, NetworkQuery.QueryContext ctx,
+            String type, String injectId, String monitorId, String withdrawId) {
+        if (type == null || type.isBlank()) {
+            throw new IllegalArgumentException("type is required: QVOLTAGE or BRANCH_FLOW");
+        }
+        String kind = type.trim().toUpperCase(Locale.ROOT);
+        String injectBusId = injectBusId(net, injectId);
+        JsonObject out = base(ctx);
+        out.addProperty("ok", true);
+        out.addProperty("type", kind);
+        out.addProperty("injectId", injectId);
+        out.addProperty("injectBusId", injectBusId);
+        out.addProperty("monitorId", monitorId);
+        out.addProperty("source", "live-network");
+        SenAnalysisAlgorithm sen = DclfAlgoObjectFactory.createSenAnalysisAlgorithm(net);
+        if ("QVOLTAGE".equals(kind)) {
+            requireSolved(net);
+            AclfBus monitor = requireBus(net, monitorId);
+            double value = sen.calBusSensitivity(SenAnalysisType.QVOLTAGE, injectBusId, monitor.getId());
+            out.addProperty("monitorBusId", monitor.getId());
+            out.addProperty("value", value);
+            out.addProperty("unit", "pu/pu");
+            out.addProperty("analysis", "Bprime");
+            out.addProperty("meaning", "dV/dQ at the monitor bus for Q injection at the inject bus, against the reference bus");
+            return out;
+        }
+        if ("BRANCH_FLOW".equals(kind)) {
+            String branchId = NetworkQuery.canonicalBranchId(net, monitorId);
+            AclfBranch branch = net.getBranch(branchId);
+            if (!sen.calculateDclf()) {
+                throw new IllegalArgumentException("DC load flow did not converge for sensitivity");
+            }
+            double value;
+            try {
+                if (withdrawId != null && !withdrawId.isBlank()) {
+                    String withdrawBusId = injectBusId(net, withdrawId);
+                    value = sen.pTransferDistFactor(injectBusId, withdrawBusId, branch);
+                    out.addProperty("withdrawId", withdrawId);
+                    out.addProperty("withdrawBusId", withdrawBusId);
+                } else {
+                    value = sen.pTransferDistFactor(injectBusId, branch);
+                }
+            } catch (InterpssException e) {
+                throw new IllegalArgumentException(e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+            AclfBus injectBus = net.getBus(injectBusId);
+            out.addProperty("monitorBranchId", branchId);
+            out.addProperty("value", value);
+            out.addProperty("unit", "pu/pu");
+            out.addProperty("analysis", "DCLF");
+            out.addProperty("swingInjection", injectBus != null && injectBus.isSwing());
+            out.addProperty("meaning", "DC PTDF: change in monitored branch flow for a 1 pu P injection");
+            return out;
+        }
+        throw new IllegalArgumentException("type must be QVOLTAGE or BRANCH_FLOW");
+    }
+
+    public static JsonObject redispatchContext(AclfNetwork net, NetworkQuery.QueryContext ctx,
+            Path resultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct) throws IOException {
+        JsonObject context = NetworkQuery.contingencyContext(net, ctx, resultsDir, stem,
+                monitoredBranchId, outageBranchId, minLoadingPct);
+        SenAnalysisAlgorithm sen = DclfAlgoObjectFactory.createSenAnalysisAlgorithm(net);
+        if (!sen.calculateDclf()) {
+            throw new IllegalArgumentException("DC load flow did not converge for redispatch context");
+        }
+        JsonArray rows = context.getAsJsonArray("rows");
+        for (int i = 0; i < rows.size(); i++) {
+            JsonObject row = rows.get(i).getAsJsonObject();
+            String branchId = row.get("monitoredBranchId").getAsString();
+            AclfBranch branch = net.getBranch(branchId);
+            JsonArray generators = row.getAsJsonArray("nearbyGenerators");
+            JsonArray enriched = new JsonArray();
+            for (int g = 0; g < generators.size(); g++) {
+                JsonObject gen = generators.get(g).getAsJsonObject().deepCopy();
+                String genId = gen.get("id").getAsString();
+                AclfGen live = findGen(net, genId);
+                if (live != null) {
+                    AclfBus bus = (AclfBus) live.getParentBus();
+                    gen.addProperty("swing", bus.isSwing());
+                    double p = live.getGen().getReal();
+                    gen.addProperty("pGenPu", p);
+                    LimitType limit = live.getPGenLimit();
+                    if (limit != null) {
+                        gen.addProperty("upHeadroomPu", Math.max(0.0, limit.getMax() - p));
+                        gen.addProperty("downHeadroomPu", Math.max(0.0, p - limit.getMin()));
+                    }
+                    try {
+                        gen.addProperty("ptdf", sen.pTransferDistFactor(bus.getId(), branch));
+                        gen.addProperty("ptdfUnit", "pu/pu");
+                    } catch (InterpssException e) {
+                        gen.addProperty("ptdfError", e.getMessage() == null ? e.toString() : e.getMessage());
+                    }
+                }
+                enriched.add(gen);
+            }
+            row.add("nearbyGenerators", enriched);
+            row.addProperty("redispatchNote",
+                    "Hop count is topology only. PTDF is the DC flow sensitivity. Headroom is remaining P margin.");
+        }
+        context.addProperty("analysis", "DCLF");
+        context.addProperty("sensitivity", "PTDF");
+        return context;
+    }
+
+    public static JsonObject substation(AclfNetwork net, NetworkQuery.QueryContext ctx, String rawId) {
+        if (!net.isNodeBreakerModel() || net.getSubstationMap() == null || net.getSubstationMap().isEmpty()) {
+            throw new IllegalArgumentException("network is not a node-breaker model");
+        }
+        JsonObject out = base(ctx);
+        out.addProperty("ok", true);
+        out.addProperty("nodeBreakerModel", true);
+        out.addProperty("source", "live-network");
+        if (rawId == null || rawId.isBlank()) {
+            JsonArray list = new JsonArray();
+            for (Substation substation : net.getSubstationMap().values()) {
+                JsonObject row = new JsonObject();
+                row.addProperty("id", substation.getId());
+                row.addProperty("name", substation.getName());
+                row.addProperty("nodeCount", substation.getNbNodeList().size());
+                row.addProperty("switchCount", substation.getNbSwitchList().size());
+                list.add(row);
+            }
+            out.add("substations", list);
+            out.addProperty("substationCount", list.size());
+            return out;
+        }
+        Substation substation = NetworkQuery.findSubstation(net, rawId.trim());
+        if (substation == null) {
+            throw new IllegalArgumentException("unknown ID: " + rawId);
+        }
+        out.addProperty("type", "Substation");
+        out.addProperty("id", substation.getId());
+        out.addProperty("requestedId", rawId);
+        out.add("fields", NetworkQuery.substationFields(substation));
+        JsonArray buses = new JsonArray();
+        for (AclfBus bus : net.getBusList()) {
+            if (bus.getSubstation() != null && substation.getId().equals(bus.getSubstation().getId())) {
+                buses.add(bus.getId());
+            }
+        }
+        out.add("buses", buses);
+        JsonArray nodes = new JsonArray();
+        for (NBNode node : substation.getNbNodeList()) {
+            JsonObject row = NetworkQuery.nodeFields(node);
+            row.addProperty("id", node.getId());
+            nodes.add(row);
+        }
+        out.add("nodes", nodes);
+        JsonArray switches = new JsonArray();
+        for (NBSwitch sw : substation.getNbSwitchList()) {
+            JsonObject row = NetworkQuery.switchFields(sw);
+            row.addProperty("id", sw.getId());
+            switches.add(row);
+        }
+        out.add("switches", switches);
+        JsonArray equips = new JsonArray();
+        for (NBEquipConnection eq : substation.getNbEquipConnectList()) {
+            JsonObject row = new JsonObject();
+            row.addProperty("id", eq.getId());
+            row.addProperty("equipType", eq.getEquipType() == null ? "unknown" : eq.getEquipType().getName());
+            if (eq.getEquip() != null) {
+                row.addProperty("equipId", eq.getEquip().getId());
+            }
+            if (eq.getFromBus() != null) {
+                row.addProperty("fromBus", eq.getFromBus().getId());
+            }
+            if (eq.getToBus() != null) {
+                row.addProperty("toBus", eq.getToBus().getId());
+            }
+            equips.add(row);
+        }
+        out.add("equipment", equips);
+        return out;
+    }
+
+    private static JsonObject busVoltage(AclfBus bus, Band band) {
+        double vm = bus.getVoltageMag();
+        Band applied = band;
+        boolean caseLimit = false;
+        if ("case".equals(band.name)) {
+            LimitType limit = bus.getVLimit();
+            if (!NetworkQuery.usableVoltageLimit(limit)) {
+                throw new IllegalArgumentException("bus has no usable case voltage limit: " + bus.getId());
+            }
+            applied = new Band("case", limit.getMin(), limit.getMax());
+            caseLimit = true;
+        }
+        JsonObject row = new JsonObject();
+        row.addProperty("id", bus.getId());
+        row.addProperty("voltageMagPu", vm);
+        row.addProperty("voltageUnit", "pu");
+        row.addProperty("vMinPu", applied.min);
+        row.addProperty("vMaxPu", applied.max);
+        row.addProperty("insideBand", vm + 1e-9 >= applied.min && vm - 1e-9 <= applied.max);
+        row.addProperty("belowMin", vm < applied.min);
+        row.addProperty("aboveMax", vm > applied.max);
+        row.addProperty("caseLimit", caseLimit);
+        LimitType stored = bus.getVLimit();
+        row.addProperty("caseLimitPresent", NetworkQuery.usableVoltageLimit(stored));
+        if (NetworkQuery.usableVoltageLimit(stored)) {
+            row.addProperty("caseVMinPu", stored.getMin());
+            row.addProperty("caseVMaxPu", stored.getMax());
+        }
+        return row;
+    }
+
+    private static Band resolveBand(String band, Double vMinPu, Double vMaxPu) {
+        if (vMinPu != null || vMaxPu != null) {
+            if (vMinPu == null || vMaxPu == null || !(vMaxPu > vMinPu)) {
+                throw new IllegalArgumentException("custom band needs vMinPu < vMaxPu");
+            }
+            return new Band("custom", vMinPu, vMaxPu);
+        }
+        String name = band == null || band.isBlank() ? "nerc_p0" : band.trim().toLowerCase(Locale.ROOT);
+        return switch (name) {
+            case "nerc_p0", "p0" -> new Band("nerc_p0", NERC_P0_VMIN, NERC_P0_VMAX);
+            case "nerc_p1", "p1", "nerc_p1_p7" -> new Band("nerc_p1", NERC_P1_VMIN, NERC_P1_VMAX);
+            case "case" -> new Band("case", Double.NaN, Double.NaN);
+            default -> throw new IllegalArgumentException("unknown voltage band: " + band);
+        };
+    }
+
+    private static void requireSolved(AclfNetwork net) {
+        if (!net.isLfConverged()) {
+            throw new IllegalArgumentException("AC load flow has not converged");
+        }
+    }
+
+    private static AclfBus requireBus(AclfNetwork net, String rawId) {
+        if (rawId == null || rawId.isBlank()) {
+            throw new IllegalArgumentException("bus id is required");
+        }
+        AclfBus bus = net.getBus(rawId.trim());
+        if (bus == null) {
+            throw new IllegalArgumentException("unknown ID: " + rawId);
+        }
+        return bus;
+    }
+
+    static String injectBusId(AclfNetwork net, String rawId) {
+        if (rawId == null || rawId.isBlank()) {
+            throw new IllegalArgumentException("inject id is required");
+        }
+        String id = rawId.trim();
+        AclfBus bus = net.getBus(id);
+        if (bus != null) {
+            return bus.getId();
+        }
+        AclfGen gen = net.createAclfGenUIDLookupTable(false).get(id);
+        if (gen == null) {
+            for (AclfGen candidate : net.createAclfGenUIDLookupTable(false).values()) {
+                if (id.equals(candidate.getName()) || id.equals(candidate.getId())) {
+                    gen = candidate;
+                    break;
+                }
+            }
+        }
+        if (gen != null) {
+            return gen.getParentBus().getId();
+        }
+        AclfLoad load = net.createAclfLoadUIDLookupTable(false).get(id);
+        if (load == null) {
+            for (AclfLoad candidate : net.createAclfLoadUIDLookupTable(false).values()) {
+                if (id.equals(candidate.getName()) || id.equals(candidate.getId())) {
+                    load = candidate;
+                    break;
+                }
+            }
+        }
+        if (load != null) {
+            return load.getParentBus().getId();
+        }
+        throw new IllegalArgumentException("unknown ID: " + rawId);
+    }
+
+    private static AclfGen findGen(AclfNetwork net, String genId) {
+        Map<String, AclfGen> gens = net.createAclfGenUIDLookupTable(true);
+        if (gens.containsKey(genId)) {
+            return gens.get(genId);
+        }
+        for (AclfGen gen : gens.values()) {
+            if (genId.equals(gen.getName()) || genId.equals(gen.getId())) {
+                return gen;
+            }
+        }
+        return null;
+    }
+
+    private static JsonObject base(NetworkQuery.QueryContext ctx) {
+        JsonObject out = new JsonObject();
+        out.addProperty("case", ctx.casePath());
+        out.addProperty("net", ctx.onCopy() ? "copy" : "base");
+        out.addProperty("onCopy", ctx.onCopy());
+        return out;
+    }
+
+    private record Band(String name, double min, double max) {
+    }
+}

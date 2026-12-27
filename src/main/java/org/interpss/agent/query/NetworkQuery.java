@@ -26,6 +26,9 @@ import com.interpss.core.aclf.AclfGen;
 import com.interpss.core.aclf.AclfLoad;
 import com.interpss.core.aclf.AclfNetwork;
 import com.interpss.core.net.Branch;
+import com.interpss.core.net.Substation;
+import com.interpss.core.net.nb.NBNode;
+import com.interpss.core.net.nb.NBSwitch;
 
 /**
  * Read-only lookups against a live {@link AclfNetwork}. InterPSS IDs are the
@@ -211,6 +214,10 @@ public final class NetworkQuery {
         if (branch != null) {
             return new Resolved("Branch", branch.getId(), branchFields(branch));
         }
+        Substation substation = findSubstation(net, id);
+        if (substation != null) {
+            return new Resolved("Substation", substation.getId(), substationFields(substation));
+        }
         AclfGen gen = net.createAclfGenUIDLookupTable(false).get(id);
         if (gen == null) {
             gen = findGenByName(net, id);
@@ -226,6 +233,14 @@ public final class NetworkQuery {
         if (load != null) {
             String loadId = load.getName() != null && !load.getName().isBlank() ? load.getName() : load.getId();
             return new Resolved("Load", loadId, loadFields(load, loadId));
+        }
+        NBNode node = findNode(net, id);
+        if (node != null) {
+            return new Resolved("NBNode", node.getId(), nodeFields(node));
+        }
+        NBSwitch sw = findSwitch(net, id);
+        if (sw != null) {
+            return new Resolved("NBSwitch", sw.getId(), switchFields(sw));
         }
         throw new IllegalArgumentException("unknown ID: " + rawId);
     }
@@ -279,7 +294,21 @@ public final class NetworkQuery {
         fields.addProperty("nomVoltUnit", "V");
         fields.addProperty("inService", bus.isActive());
         fields.addProperty("voltageMagPu", bus.getVoltageMag());
+        fields.addProperty("voltageMagUnit", "pu");
+        LimitType vLimit = bus.getVLimit();
+        if (usableVoltageLimit(vLimit)) {
+            fields.addProperty("vMinPu", vLimit.getMin());
+            fields.addProperty("vMaxPu", vLimit.getMax());
+            fields.addProperty("vLimitUnit", "pu");
+        }
+        if (bus.getSubstation() != null) {
+            fields.addProperty("substationId", bus.getSubstation().getId());
+        }
         return fields;
+    }
+
+    static boolean usableVoltageLimit(LimitType limit) {
+        return limit != null && limit.getMax() > limit.getMin() && limit.getMax() > 0.0;
     }
 
     private static JsonObject branchFields(AclfBranch branch) {
@@ -335,8 +364,23 @@ public final class NetworkQuery {
             }
             case "Generator" -> seeds.add(seed.fields.get("bus").getAsString());
             case "Load" -> seeds.add(seed.fields.get("bus").getAsString());
+            case "Substation" -> {
+                Substation substation = net.getSubstation(seed.canonicalId);
+                if (substation != null) {
+                    for (AclfBus bus : net.getBusList()) {
+                        if (bus.getSubstation() != null && seed.canonicalId.equals(bus.getSubstation().getId())) {
+                            seeds.add(bus.getId());
+                        }
+                    }
+                }
+            }
+            case "NBNode" -> {
+                if (seed.fields.has("bus")) {
+                    seeds.add(seed.fields.get("bus").getAsString());
+                }
+            }
             default -> throw new IllegalArgumentException(
-                    "neighborhood is defined for a bus, branch, generator, or load");
+                    "neighborhood is defined for a bus, branch, generator, load, substation, or node");
         }
         return seeds;
     }
@@ -495,6 +539,109 @@ public final class NetworkQuery {
             }
         }
         return index;
+    }
+
+    static Substation findSubstation(AclfNetwork net, String rawId) {
+        if (rawId == null || rawId.isBlank() || net.getSubstationMap() == null) {
+            return null;
+        }
+        Substation exact = net.getSubstation(rawId);
+        if (exact != null) {
+            return exact;
+        }
+        Substation named = null;
+        for (Substation substation : net.getSubstationMap().values()) {
+            if (rawId.equals(substation.getName())) {
+                if (named != null) {
+                    throw new IllegalArgumentException("ambiguous ID: " + rawId);
+                }
+                named = substation;
+            }
+        }
+        return named;
+    }
+
+    private static NBNode findNode(AclfNetwork net, String rawId) {
+        NBNode named = null;
+        if (net.getSubstationMap() == null) {
+            return null;
+        }
+        for (Substation substation : net.getSubstationMap().values()) {
+            for (NBNode node : substation.getNbNodeList()) {
+                if (rawId.equals(node.getId())) {
+                    return node;
+                }
+                if (rawId.equals(node.getName())) {
+                    if (named != null) {
+                        throw new IllegalArgumentException("ambiguous ID: " + rawId);
+                    }
+                    named = node;
+                }
+            }
+        }
+        return named;
+    }
+
+    private static NBSwitch findSwitch(AclfNetwork net, String rawId) {
+        NBSwitch named = null;
+        if (net.getSubstationMap() == null) {
+            return null;
+        }
+        for (Substation substation : net.getSubstationMap().values()) {
+            for (NBSwitch sw : substation.getNbSwitchList()) {
+                if (rawId.equals(sw.getId())) {
+                    return sw;
+                }
+                if (rawId.equals(sw.getName())) {
+                    if (named != null) {
+                        throw new IllegalArgumentException("ambiguous ID: " + rawId);
+                    }
+                    named = sw;
+                }
+            }
+        }
+        return named;
+    }
+
+    static JsonObject substationFields(Substation substation) {
+        JsonObject fields = new JsonObject();
+        fields.addProperty("name", substation.getName());
+        fields.addProperty("nodeCount", substation.getNbNodeList().size());
+        fields.addProperty("switchCount", substation.getNbSwitchList().size());
+        fields.addProperty("equipCount", substation.getNbEquipConnectList().size());
+        return fields;
+    }
+
+    static JsonObject nodeFields(NBNode node) {
+        JsonObject fields = new JsonObject();
+        fields.addProperty("name", node.getName());
+        if (node.getSubstation() != null) {
+            fields.addProperty("substationId", node.getSubstation().getId());
+        }
+        if (node.getBus() != null) {
+            fields.addProperty("bus", node.getBus().getId());
+        }
+        fields.addProperty("voltageMagPu", node.getVoltageMag());
+        fields.addProperty("voltageMagUnit", "pu");
+        return fields;
+    }
+
+    static JsonObject switchFields(NBSwitch sw) {
+        JsonObject fields = new JsonObject();
+        fields.addProperty("name", sw.getName());
+        if (sw.getSubstation() != null) {
+            fields.addProperty("substationId", sw.getSubstation().getId());
+        }
+        fields.addProperty("switchType", sw.getSwitchType() == null ? "unknown" : sw.getSwitchType().getName());
+        fields.addProperty("closed", sw.getCurrentStatus() == 1);
+        fields.addProperty("normalClosed", sw.getNormalStatus() == 1);
+        if (sw.getFromNBNode() != null) {
+            fields.addProperty("fromNodeId", sw.getFromNBNode().getId());
+        }
+        if (sw.getToNBNode() != null) {
+            fields.addProperty("toNodeId", sw.getToNBNode().getId());
+        }
+        return fields;
     }
 
     private static String blankToNull(String value) {

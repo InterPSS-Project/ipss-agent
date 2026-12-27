@@ -1,6 +1,6 @@
 # Open Ontology integration plan for `ipss-agent`
 
-Status: **stopped after Phase 1** (2026-12-27). Phase 1 was reopened, scored, and stopped: arm B scored 57/60 and arm C scored 55/60 against arm A's 60/60. The tools and vocabulary stay unmerged.
+Status: **stopped after Phase 2** (2026-12-27). Phase 2 was implemented on the `ontology` branch and stopped for review. See [PHASE2_FINDINGS.md](PHASE2_FINDINGS.md). Nothing was merged.
 
 ## 1. Goal and the question to settle
 
@@ -177,8 +177,8 @@ The existing test suites must also pass. With 60 runs per arm, treat a result cl
 
 Only the parts that passed continue.
 
-- **Phase 2, scope:** voltage limits, generator sensitivities, redispatch context, and a node-breaker fixture for substations.
-- **Phase 3, hardening:** version pinning, error contracts, Codex plugin packaging, and performance on Texas 2K. IEEE 118 is a regression case, not a scale test.
+- **Phase 2, scope:** voltage limits, generator sensitivities, redispatch context, and a node-breaker fixture for substations. Implemented on 2026-12-27; see [PHASE2_FINDINGS.md](PHASE2_FINDINGS.md). Stop for review.
+- **Phase 3, hardening:** version pinning, error contracts, Codex plugin packaging, and performance on Texas 2K. IEEE 118 is a regression case, not a scale test. Phase 3 is not started.
 
 ## 9. Tool contract requirements
 

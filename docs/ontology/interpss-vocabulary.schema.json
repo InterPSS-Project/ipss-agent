@@ -2,12 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://interpss.local/ontology/interpss-vocabulary.schema.json",
   "title": "InterPSS agent vocabulary",
-  "description": "Schema-only vocabulary for Phase 1 arm C. Instances stay in InterPSS. Object IDs are InterPSS IDs.",
+  "description": "Schema-only vocabulary for the InterPSS agent. Instances stay in InterPSS. Object IDs are InterPSS IDs.",
   "$defs": {
     "ratingProvider": {
       "type": "string",
       "enum": ["RATING_A", "RATING_B", "default"],
       "description": "CA rating basis. default is the library provider, which is rating B on the current engine."
+    },
+    "voltageBand": {
+      "type": "string",
+      "enum": ["nerc_p0", "nerc_p1", "case", "custom"],
+      "description": "nerc_p0 is 0.95-1.05 pu. nerc_p1 is 0.90-1.05 pu. case uses the bus vLimit. custom uses caller vMinPu/vMaxPu."
     },
     "StudyCase": {
       "type": "object",
@@ -28,7 +33,11 @@
         "number": { "type": "integer" },
         "name": { "type": "string" },
         "nomVoltV": { "type": "number", "description": "Nominal voltage in volts. 100000 is 100 kV." },
-        "inService": { "type": "boolean" }
+        "voltageMagPu": { "type": "number", "description": "Solved voltage magnitude in pu." },
+        "vMinPu": { "type": "number", "description": "Case voltage lower limit in pu, when the bus stores a usable vLimit." },
+        "vMaxPu": { "type": "number", "description": "Case voltage upper limit in pu, when the bus stores a usable vLimit." },
+        "inService": { "type": "boolean" },
+        "substationId": { "type": "string", "description": "Present on a node-breaker model." }
       }
     },
     "Branch": {
@@ -52,7 +61,9 @@
         "id": { "type": "string", "examples": ["Bus31-G1"] },
         "bus": { "type": "string" },
         "pMinPu": { "type": "number", "description": "Minimum active power in pu on the 100 MVA system base." },
-        "pMaxPu": { "type": "number", "description": "Maximum active power in pu on the 100 MVA system base." }
+        "pMaxPu": { "type": "number", "description": "Maximum active power in pu on the 100 MVA system base." },
+        "pGenPu": { "type": "number", "description": "Scheduled or solved active power in pu." },
+        "upHeadroomPu": { "type": "number", "description": "Remaining raise margin to Pmax, in pu." }
       }
     },
     "Load": {
@@ -77,6 +88,52 @@
         "ratingProvider": { "$ref": "#/$defs/ratingProvider" },
         "analysis": { "const": "DCLF" },
         "overloaded": { "type": "boolean", "description": "True when loadingPct is at least 100 on the stated rating." }
+      }
+    },
+    "Sensitivity": {
+      "type": "object",
+      "required": ["type", "injectBusId", "value", "unit", "analysis"],
+      "properties": {
+        "type": { "type": "string", "enum": ["QVOLTAGE", "BRANCH_FLOW"] },
+        "injectBusId": { "type": "string" },
+        "monitorBusId": { "type": "string" },
+        "monitorBranchId": { "type": "string" },
+        "value": { "type": "number" },
+        "unit": { "const": "pu/pu" },
+        "analysis": { "type": "string", "enum": ["Bprime", "DCLF"] },
+        "swingInjection": { "type": "boolean" }
+      }
+    },
+    "Substation": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "examples": ["1"] },
+        "name": { "type": "string", "examples": ["STATION 1"] },
+        "nodeCount": { "type": "integer" },
+        "switchCount": { "type": "integer" }
+      }
+    },
+    "NBNode": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "examples": ["NBNode_1-1@STATION 1"] },
+        "name": { "type": "string" },
+        "substationId": { "type": "string" },
+        "bus": { "type": "string" }
+      }
+    },
+    "NBSwitch": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "examples": ["NBSwitch_1-1-2-1@STATION 1"] },
+        "name": { "type": "string", "examples": ["Sw-BusBars"] },
+        "switchType": { "type": "string" },
+        "closed": { "type": "boolean", "description": "True when current status is 1." },
+        "fromNodeId": { "type": "string" },
+        "toNodeId": { "type": "string" }
       }
     }
   }
