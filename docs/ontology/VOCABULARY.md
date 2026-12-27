@@ -2,6 +2,8 @@
 
 This is the rendered form of [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json). InterPSS remains the source of instances. Object IDs are InterPSS IDs.
 
+Pinned versions: `vocabularyVersion` 1, `contractVersion` 1. Query replies carry both. Error codes and payload bounds are in [QUERY_CONTRACT.md](QUERY_CONTRACT.md).
+
 ## Objects
 
 | Type | ID example | Fields and units |

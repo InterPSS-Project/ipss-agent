@@ -51,8 +51,14 @@ public final class NetworkQuery {
         out.addProperty("type", resolved.type);
         out.addProperty("id", resolved.canonicalId);
         out.addProperty("requestedId", rawId);
+        boolean storedId = storedId(net, ctx, rawId, resolved);
+        out.addProperty("storedId", storedId);
         if (!resolved.canonicalId.equals(rawId)) {
             out.addProperty("resolvedFrom", rawId);
+        }
+        if (!storedId && "Branch".equals(resolved.type)) {
+            out.addProperty("storedIdNote",
+                    "requested ID is not a stored branch ID; canonical ID is " + resolved.canonicalId);
         }
         out.add("fields", resolved.fields);
         out.addProperty("source", "live-network");
@@ -62,14 +68,14 @@ public final class NetworkQuery {
     public static JsonObject neighborhood(AclfNetwork net, QueryContext ctx, String rawId,
             int hops, String outageBranchId) {
         if (hops < 0 || hops > MAX_HOPS) {
-            throw new IllegalArgumentException("hops must be between 0 and " + MAX_HOPS);
+            throw QueryException.invalid("hops must be between 0 and " + MAX_HOPS);
         }
         Resolved seed = resolve(net, ctx, rawId);
         String outageId = null;
         if (outageBranchId != null && !outageBranchId.isBlank()) {
             Resolved outage = resolve(net, ctx, outageBranchId);
             if (!"Branch".equals(outage.type)) {
-                throw new IllegalArgumentException("outageBranchId must be a branch: " + outageBranchId);
+                throw QueryException.invalid("outageBranchId must be a branch: " + outageBranchId);
             }
             outageId = outage.canonicalId;
         }
@@ -95,11 +101,11 @@ public final class NetworkQuery {
             String stem, String monitoredBranchId, String outageBranchId, double minLoadingPct)
             throws IOException {
         if (resultsDir == null || stem == null || stem.isBlank()) {
-            throw new IllegalArgumentException("contingency result directory and stem are required");
+            throw QueryException.invalid("contingency result directory and stem are required");
         }
         Path csv = resultsDir.resolve(stem + "_DF_contingency.csv");
         if (!Files.isRegularFile(csv)) {
-            throw new IllegalArgumentException("missing contingency results: " + csv.getFileName());
+            throw QueryException.missingResults(csv.getFileName().toString());
         }
         String monitored = blankToNull(monitoredBranchId);
         String outage = blankToNull(outageBranchId);
@@ -171,15 +177,26 @@ public final class NetworkQuery {
         if (lookup.warning() != null) {
             out.addProperty("summaryWarning", lookup.warning());
         }
-        out.add("rows", matches);
-        out.addProperty("rowCount", matches.size());
+        int matchCount = matches.size();
+        boolean truncated = matchCount > QueryContract.MAX_ROWS;
+        JsonArray returned = matches;
+        if (truncated) {
+            returned = new JsonArray();
+            for (int i = 0; i < QueryContract.MAX_ROWS; i++) {
+                returned.add(matches.get(i));
+            }
+        }
+        out.add("rows", returned);
+        out.addProperty("matchCount", matchCount);
+        out.addProperty("rowCount", returned.size());
+        out.addProperty("truncated", truncated);
         return out;
     }
 
     public static String canonicalBranchId(AclfNetwork net, String rawId) {
         AclfBranch branch = findBranch(net, rawId);
         if (branch == null) {
-            throw new IllegalArgumentException("unknown ID: " + rawId);
+            throw QueryException.unknownId(rawId);
         }
         return branch.getId();
     }
@@ -189,12 +206,28 @@ public final class NetworkQuery {
         out.addProperty("case", ctx.casePath());
         out.addProperty("net", ctx.onCopy() ? "copy" : "base");
         out.addProperty("onCopy", ctx.onCopy());
-        return out;
+        return QueryContract.stamp(out);
+    }
+
+    private static boolean storedId(AclfNetwork net, QueryContext ctx, String rawId, Resolved resolved) {
+        if (rawId == null) {
+            return false;
+        }
+        String id = rawId.trim();
+        return switch (resolved.type) {
+            case "StudyCase" -> isStudyCaseId(ctx.casePath(), id);
+            case "Bus" -> net.getBus(id) != null;
+            case "Branch" -> net.getBranch(id) != null;
+            case "Substation" -> net.getSubstation(id) != null;
+            case "Generator", "Load", "NBNode", "NBSwitch" -> id.equals(resolved.canonicalId)
+                    || id.equals(resolved.fields.has("name") ? resolved.fields.get("name").getAsString() : "");
+            default -> id.equals(resolved.canonicalId);
+        };
     }
 
     private static Resolved resolve(AclfNetwork net, QueryContext ctx, String rawId) {
         if (rawId == null || rawId.isBlank()) {
-            throw new IllegalArgumentException("id is required");
+            throw QueryException.invalid("id is required");
         }
         String id = rawId.trim();
         if (isStudyCaseId(ctx.casePath(), id)) {
@@ -242,7 +275,7 @@ public final class NetworkQuery {
         if (sw != null) {
             return new Resolved("NBSwitch", sw.getId(), switchFields(sw));
         }
-        throw new IllegalArgumentException("unknown ID: " + rawId);
+        throw QueryException.unknownId(rawId);
     }
 
     private static boolean isStudyCaseId(String casePath, String id) {
@@ -379,7 +412,7 @@ public final class NetworkQuery {
                     seeds.add(seed.fields.get("bus").getAsString());
                 }
             }
-            default -> throw new IllegalArgumentException(
+            default -> throw QueryException.invalid(
                     "neighborhood is defined for a bus, branch, generator, load, substation, or node");
         }
         return seeds;
@@ -535,7 +568,7 @@ public final class NetworkQuery {
         for (String required : List.of("BranchID", "OutageBranchId", "PostFlowMW",
                 "LineRatingMW", "LoadingPercent")) {
             if (!index.containsKey(required)) {
-                throw new IllegalArgumentException("contingency CSV is missing column " + required);
+                throw QueryException.invalid("contingency CSV is missing column " + required);
             }
         }
         return index;
@@ -553,7 +586,7 @@ public final class NetworkQuery {
         for (Substation substation : net.getSubstationMap().values()) {
             if (rawId.equals(substation.getName())) {
                 if (named != null) {
-                    throw new IllegalArgumentException("ambiguous ID: " + rawId);
+                    throw QueryException.ambiguousId(rawId);
                 }
                 named = substation;
             }
@@ -573,7 +606,7 @@ public final class NetworkQuery {
                 }
                 if (rawId.equals(node.getName())) {
                     if (named != null) {
-                        throw new IllegalArgumentException("ambiguous ID: " + rawId);
+                        throw QueryException.ambiguousId(rawId);
                     }
                     named = node;
                 }
@@ -594,7 +627,7 @@ public final class NetworkQuery {
                 }
                 if (rawId.equals(sw.getName())) {
                     if (named != null) {
-                        throw new IllegalArgumentException("ambiguous ID: " + rawId);
+                        throw QueryException.ambiguousId(rawId);
                     }
                     named = sw;
                 }

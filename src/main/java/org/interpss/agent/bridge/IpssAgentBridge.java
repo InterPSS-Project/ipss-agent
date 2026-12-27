@@ -8,6 +8,8 @@ import java.nio.file.Paths;
 import org.interpss.agent.input.NetworkLoader;
 import org.interpss.agent.model.SimuModelRepository;
 import org.interpss.agent.query.NetworkQuery;
+import org.interpss.agent.query.QueryContract;
+import org.interpss.agent.query.QueryException;
 import org.interpss.agent.query.StudyQuery;
 import org.interpss.agent.report.ReportRunner;
 import org.interpss.agent.report.ReportType;
@@ -446,10 +448,10 @@ public final class IpssAgentBridge {
      */
     public synchronized String getNetworkEntity(String format, String absoluteCasePath, String id) {
         try {
-            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            AclfNetwork net = queryNet(format, absoluteCasePath);
             return GSON.toJson(NetworkQuery.entity(net, queryContext(), id));
         } catch (Exception e) {
-            return error(e);
+            return queryError(e);
         }
     }
 
@@ -461,10 +463,10 @@ public final class IpssAgentBridge {
     public synchronized String getNeighborhood(String format, String absoluteCasePath, String id,
             int hops, String outageBranchId) {
         try {
-            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            AclfNetwork net = queryNet(format, absoluteCasePath);
             return GSON.toJson(NetworkQuery.neighborhood(net, queryContext(), id, hops, outageBranchId));
         } catch (Exception e) {
-            return error(e);
+            return queryError(e);
         }
     }
 
@@ -476,7 +478,7 @@ public final class IpssAgentBridge {
             String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
             double minLoadingPct) {
         try {
-            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            AclfNetwork net = queryNet(format, absoluteCasePath);
             boolean onCopy = repo.getAclfNetCopy() != null;
             Path resultsDir = onCopy
                     ? Paths.get(absoluteResultsDir).resolve("copied")
@@ -485,27 +487,27 @@ public final class IpssAgentBridge {
             return GSON.toJson(NetworkQuery.contingencyContext(net, queryContext(), resultsDir,
                     outputStem, monitoredBranchId, outageBranchId, minLoadingPct));
         } catch (Exception e) {
-            return error(e);
+            return queryError(e);
         }
     }
 
     public synchronized String getVoltageContext(String format, String absoluteCasePath, String busId,
             String band, Double vMinPu, Double vMaxPu) {
         try {
-            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            AclfNetwork net = queryNet(format, absoluteCasePath);
             return GSON.toJson(StudyQuery.voltageContext(net, queryContext(), busId, band, vMinPu, vMaxPu));
         } catch (Exception e) {
-            return error(e);
+            return queryError(e);
         }
     }
 
     public synchronized String getSensitivity(String format, String absoluteCasePath, String type,
             String injectId, String monitorId, String withdrawId) {
         try {
-            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            AclfNetwork net = queryNet(format, absoluteCasePath);
             return GSON.toJson(StudyQuery.sensitivity(net, queryContext(), type, injectId, monitorId, withdrawId));
         } catch (Exception e) {
-            return error(e);
+            return queryError(e);
         }
     }
 
@@ -513,7 +515,7 @@ public final class IpssAgentBridge {
             String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
             double minLoadingPct) {
         try {
-            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            AclfNetwork net = queryNet(format, absoluteCasePath);
             boolean onCopy = repo.getAclfNetCopy() != null;
             Path resultsDir = onCopy
                     ? Paths.get(absoluteResultsDir).resolve("copied")
@@ -522,17 +524,38 @@ public final class IpssAgentBridge {
             return GSON.toJson(StudyQuery.redispatchContext(net, queryContext(), resultsDir,
                     outputStem, monitoredBranchId, outageBranchId, minLoadingPct));
         } catch (Exception e) {
-            return error(e);
+            return queryError(e);
         }
     }
 
     public synchronized String getSubstation(String format, String absoluteCasePath, String id) {
         try {
-            AclfNetwork net = cachedOrLoad(format, absoluteCasePath);
+            AclfNetwork net = queryNet(format, absoluteCasePath);
             return GSON.toJson(StudyQuery.substation(net, queryContext(), id));
         } catch (Exception e) {
-            return error(e);
+            return queryError(e);
         }
+    }
+
+    private AclfNetwork queryNet(String format, String absoluteCasePath) throws Exception {
+        if (absoluteCasePath == null || absoluteCasePath.isBlank()) {
+            AclfNetwork net = activeNet();
+            if (net == null) {
+                throw QueryException.noCase();
+            }
+            return net;
+        }
+        try {
+            return cachedOrLoad(format, absoluteCasePath);
+        } catch (QueryException e) {
+            throw e;
+        } catch (Exception e) {
+            throw QueryException.loadFailed(e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
+    private String queryError(Exception e) {
+        return GSON.toJson(QueryContract.error(e));
     }
 
     private NetworkQuery.QueryContext queryContext() {

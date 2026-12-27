@@ -56,4 +56,4 @@ Every Phase 2 reply names the case, base or working copy, units, and live-networ
 
 - Phase 1 keep rules already failed. Phase 2 tools are unmerged with the Phase 1 tools.
 - Nearby plus sensitive is not the same as dispatchable. The IEEE 39 example shows `Bus39-G1` with PTDF 0.278 and no raise headroom.
-- A later Phase 3 pass would still need error-contract hardening, Texas 2K performance, and an IEEE 118 regression. That work is not started.
+- Phase 3 later implemented error-contract hardening, Texas 2K performance, and an IEEE 118 regression. See [PHASE3_FINDINGS.md](PHASE3_FINDINGS.md).

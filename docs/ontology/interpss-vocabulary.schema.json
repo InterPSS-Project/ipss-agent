@@ -3,6 +3,8 @@
   "$id": "https://interpss.local/ontology/interpss-vocabulary.schema.json",
   "title": "InterPSS agent vocabulary",
   "description": "Schema-only vocabulary for the InterPSS agent. Instances stay in InterPSS. Object IDs are InterPSS IDs.",
+  "vocabularyVersion": 1,
+  "contractVersion": 1,
   "$defs": {
     "ratingProvider": {
       "type": "string",

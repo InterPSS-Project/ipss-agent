@@ -1,0 +1,46 @@
+package org.interpss.agent.bridge;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.interpss.agent.query.QueryContract;
+import org.interpss.agent.support.AgentTestSupport;
+import org.junit.jupiter.api.Test;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+class QueryBridgeContractTest {
+
+    @Test
+    void queryToolsReturnExplicitErrorCodes() throws Exception {
+        IpssAgentBridge bridge = new IpssAgentBridge();
+
+        JsonObject noCase = JsonParser.parseString(
+                bridge.getNetworkEntity("ieee", "", "Bus1")).getAsJsonObject();
+        assertThat(noCase.get("ok").getAsBoolean()).isFalse();
+        assertThat(noCase.get("errorCode").getAsString()).isEqualTo(QueryContract.NO_CASE);
+        assertThat(noCase.get("contractVersion").getAsInt()).isEqualTo(QueryContract.CONTRACT_VERSION);
+
+        String casePath = AgentTestSupport.absoluteResourcePath(AgentTestSupport.IEEE14_CASE).toString();
+        JsonObject loaded = JsonParser.parseString(bridge.loadCase("ieee", casePath)).getAsJsonObject();
+        assertThat(loaded.get("ok").getAsBoolean()).isTrue();
+
+        JsonObject unknown = JsonParser.parseString(
+                bridge.getNetworkEntity("ieee", casePath, "Bus999")).getAsJsonObject();
+        assertThat(unknown.get("ok").getAsBoolean()).isFalse();
+        assertThat(unknown.get("errorCode").getAsString()).isEqualTo(QueryContract.UNKNOWN_ID);
+
+        JsonObject missing = JsonParser.parseString(
+                bridge.getContingencyContext("ieee", casePath,
+                        casePath + "-missing-results", "ieee14", "", "", 100.0)).getAsJsonObject();
+        assertThat(missing.get("ok").getAsBoolean()).isFalse();
+        assertThat(missing.get("errorCode").getAsString()).isEqualTo(QueryContract.MISSING_RESULTS);
+
+        JsonObject entity = JsonParser.parseString(
+                bridge.getNetworkEntity("ieee", casePath, "Bus1")).getAsJsonObject();
+        assertThat(entity.get("ok").getAsBoolean()).isTrue();
+        assertThat(entity.get("contractVersion").getAsInt()).isEqualTo(QueryContract.CONTRACT_VERSION);
+        assertThat(entity.get("vocabularyVersion").getAsInt()).isEqualTo(QueryContract.VOCABULARY_VERSION);
+        assertThat(entity.get("storedId").getAsBoolean()).isTrue();
+    }
+}

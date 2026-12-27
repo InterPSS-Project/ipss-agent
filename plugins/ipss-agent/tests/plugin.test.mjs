@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { access, mkdir, mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -281,6 +281,15 @@ try {
     'interpss_generate_report',
     'interpss_read_rows',
   ])
+  const vocabulary = JSON.parse(await readFile(join(PLUGIN, 'ontology', 'interpss-vocabulary.schema.json'), 'utf8'))
+  assert.equal(vocabulary.vocabularyVersion, 1)
+  assert.equal(vocabulary.contractVersion, 1)
+  const jarListing = execFileSync('jar', ['tf', join(PLUGIN, 'runtime', 'ipss-agent-cmd-1.0.0-uber.jar')], {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  })
+  assert.match(jarListing, /org\/interpss\/agent\/query\/StudyQuery\.class/)
+  assert.match(jarListing, /org\/interpss\/agent\/query\/QueryContract\.class/)
   assert.ok(names.every((name) => {
     const tool = listed.tools.find((entry) => entry.name === name)
     return tool.description && tool.inputSchema?.type === 'object'

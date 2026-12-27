@@ -62,15 +62,25 @@ public final class StudyQuery {
                 outside.add(row);
             }
         }
-        out.add("busesOutsideBand", outside);
-        out.addProperty("outsideCount", outside.size());
+        int outsideCount = outside.size();
+        boolean truncated = outsideCount > QueryContract.MAX_OUTSIDE_BUSES;
+        JsonArray returned = outside;
+        if (truncated) {
+            returned = new JsonArray();
+            for (int i = 0; i < QueryContract.MAX_OUTSIDE_BUSES; i++) {
+                returned.add(outside.get(i));
+            }
+        }
+        out.add("busesOutsideBand", returned);
+        out.addProperty("outsideCount", outsideCount);
+        out.addProperty("truncated", truncated);
         return out;
     }
 
     public static JsonObject sensitivity(AclfNetwork net, NetworkQuery.QueryContext ctx,
             String type, String injectId, String monitorId, String withdrawId) {
         if (type == null || type.isBlank()) {
-            throw new IllegalArgumentException("type is required: QVOLTAGE or BRANCH_FLOW");
+            throw QueryException.invalid("type is required: QVOLTAGE or BRANCH_FLOW");
         }
         String kind = type.trim().toUpperCase(Locale.ROOT);
         String injectBusId = injectBusId(net, injectId);
@@ -97,7 +107,7 @@ public final class StudyQuery {
             String branchId = NetworkQuery.canonicalBranchId(net, monitorId);
             AclfBranch branch = net.getBranch(branchId);
             if (!sen.calculateDclf()) {
-                throw new IllegalArgumentException("DC load flow did not converge for sensitivity");
+                throw QueryException.notConverged("DC load flow did not converge for sensitivity");
             }
             double value;
             try {
@@ -110,7 +120,7 @@ public final class StudyQuery {
                     value = sen.pTransferDistFactor(injectBusId, branch);
                 }
             } catch (InterpssException e) {
-                throw new IllegalArgumentException(e.getMessage() == null ? e.toString() : e.getMessage());
+                throw QueryException.invalid(e.getMessage() == null ? e.toString() : e.getMessage());
             }
             AclfBus injectBus = net.getBus(injectBusId);
             out.addProperty("monitorBranchId", branchId);
@@ -121,7 +131,7 @@ public final class StudyQuery {
             out.addProperty("meaning", "DC PTDF: change in monitored branch flow for a 1 pu P injection");
             return out;
         }
-        throw new IllegalArgumentException("type must be QVOLTAGE or BRANCH_FLOW");
+        throw QueryException.invalid("type must be QVOLTAGE or BRANCH_FLOW");
     }
 
     public static JsonObject redispatchContext(AclfNetwork net, NetworkQuery.QueryContext ctx,
@@ -131,7 +141,7 @@ public final class StudyQuery {
                 monitoredBranchId, outageBranchId, minLoadingPct);
         SenAnalysisAlgorithm sen = DclfAlgoObjectFactory.createSenAnalysisAlgorithm(net);
         if (!sen.calculateDclf()) {
-            throw new IllegalArgumentException("DC load flow did not converge for redispatch context");
+            throw QueryException.notConverged("DC load flow did not converge for redispatch context");
         }
         JsonArray rows = context.getAsJsonArray("rows");
         for (int i = 0; i < rows.size(); i++) {
@@ -174,7 +184,7 @@ public final class StudyQuery {
 
     public static JsonObject substation(AclfNetwork net, NetworkQuery.QueryContext ctx, String rawId) {
         if (!net.isNodeBreakerModel() || net.getSubstationMap() == null || net.getSubstationMap().isEmpty()) {
-            throw new IllegalArgumentException("network is not a node-breaker model");
+            throw QueryException.notNodeBreaker();
         }
         JsonObject out = base(ctx);
         out.addProperty("ok", true);
@@ -190,13 +200,23 @@ public final class StudyQuery {
                 row.addProperty("switchCount", substation.getNbSwitchList().size());
                 list.add(row);
             }
-            out.add("substations", list);
-            out.addProperty("substationCount", list.size());
+            int substationCount = list.size();
+            boolean truncated = substationCount > QueryContract.MAX_SUBSTATIONS;
+            JsonArray returned = list;
+            if (truncated) {
+                returned = new JsonArray();
+                for (int i = 0; i < QueryContract.MAX_SUBSTATIONS; i++) {
+                    returned.add(list.get(i));
+                }
+            }
+            out.add("substations", returned);
+            out.addProperty("substationCount", substationCount);
+            out.addProperty("truncated", truncated);
             return out;
         }
         Substation substation = NetworkQuery.findSubstation(net, rawId.trim());
         if (substation == null) {
-            throw new IllegalArgumentException("unknown ID: " + rawId);
+            throw QueryException.unknownId(rawId);
         }
         out.addProperty("type", "Substation");
         out.addProperty("id", substation.getId());
@@ -250,7 +270,7 @@ public final class StudyQuery {
         if ("case".equals(band.name)) {
             LimitType limit = bus.getVLimit();
             if (!NetworkQuery.usableVoltageLimit(limit)) {
-                throw new IllegalArgumentException("bus has no usable case voltage limit: " + bus.getId());
+                throw QueryException.noCaseVlimit(bus.getId());
             }
             applied = new Band("case", limit.getMin(), limit.getMax());
             caseLimit = true;
@@ -277,7 +297,7 @@ public final class StudyQuery {
     private static Band resolveBand(String band, Double vMinPu, Double vMaxPu) {
         if (vMinPu != null || vMaxPu != null) {
             if (vMinPu == null || vMaxPu == null || !(vMaxPu > vMinPu)) {
-                throw new IllegalArgumentException("custom band needs vMinPu < vMaxPu");
+                throw QueryException.invalid("custom band needs vMinPu < vMaxPu");
             }
             return new Band("custom", vMinPu, vMaxPu);
         }
@@ -286,30 +306,30 @@ public final class StudyQuery {
             case "nerc_p0", "p0" -> new Band("nerc_p0", NERC_P0_VMIN, NERC_P0_VMAX);
             case "nerc_p1", "p1", "nerc_p1_p7" -> new Band("nerc_p1", NERC_P1_VMIN, NERC_P1_VMAX);
             case "case" -> new Band("case", Double.NaN, Double.NaN);
-            default -> throw new IllegalArgumentException("unknown voltage band: " + band);
+            default -> throw QueryException.invalid("unknown voltage band: " + band);
         };
     }
 
     private static void requireSolved(AclfNetwork net) {
         if (!net.isLfConverged()) {
-            throw new IllegalArgumentException("AC load flow has not converged");
+            throw QueryException.notSolved();
         }
     }
 
     private static AclfBus requireBus(AclfNetwork net, String rawId) {
         if (rawId == null || rawId.isBlank()) {
-            throw new IllegalArgumentException("bus id is required");
+            throw QueryException.invalid("bus id is required");
         }
         AclfBus bus = net.getBus(rawId.trim());
         if (bus == null) {
-            throw new IllegalArgumentException("unknown ID: " + rawId);
+            throw QueryException.unknownId(rawId);
         }
         return bus;
     }
 
     static String injectBusId(AclfNetwork net, String rawId) {
         if (rawId == null || rawId.isBlank()) {
-            throw new IllegalArgumentException("inject id is required");
+            throw QueryException.invalid("inject id is required");
         }
         String id = rawId.trim();
         AclfBus bus = net.getBus(id);
@@ -340,7 +360,7 @@ public final class StudyQuery {
         if (load != null) {
             return load.getParentBus().getId();
         }
-        throw new IllegalArgumentException("unknown ID: " + rawId);
+        throw QueryException.unknownId(rawId);
     }
 
     private static AclfGen findGen(AclfNetwork net, String genId) {
@@ -361,7 +381,7 @@ public final class StudyQuery {
         out.addProperty("case", ctx.casePath());
         out.addProperty("net", ctx.onCopy() ? "copy" : "base");
         out.addProperty("onCopy", ctx.onCopy());
-        return out;
+        return QueryContract.stamp(out);
     }
 
     private record Band(String name, double min, double max) {

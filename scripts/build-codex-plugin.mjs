@@ -50,6 +50,18 @@ for (const name of ['index.js', 'headless.js', 'mcp-runtime.js']) {
 }
 await copyFile(join(ROOT, 'interpss-persistent', 'package.json'), join(SHARED, 'package.json'))
 
+console.log('==> Copy the pinned query vocabulary')
+const ONTOLOGY = join(PLUGIN, 'ontology')
+await rm(ONTOLOGY, { recursive: true, force: true })
+await mkdir(ONTOLOGY, { recursive: true })
+for (const name of [
+  'interpss-vocabulary.schema.json',
+  'VOCABULARY.md',
+  'QUERY_CONTRACT.md',
+]) {
+  await copyFile(join(ROOT, 'docs', 'ontology', name), join(ONTOLOGY, name))
+}
+
 console.log('==> Install pinned plugin dependencies');
 const packageLock = join(PLUGIN, 'package-lock.json')
 try {

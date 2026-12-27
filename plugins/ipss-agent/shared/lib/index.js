@@ -5226,7 +5226,15 @@ async function prepareReadQuery(ctx, args, exec) {
 
 function jsonToolResult(parsed, source, target) {
   if (!parsed || parsed.ok !== true) {
-    return { ok: false, error: String((parsed && parsed.error) || 'query failed'), source: source }
+    const failed = {
+      ok: false,
+      error: String((parsed && parsed.error) || 'query failed'),
+      source: source,
+    }
+    if (parsed && typeof parsed.errorCode === 'string') failed.errorCode = parsed.errorCode
+    if (parsed && parsed.contractVersion !== undefined) failed.contractVersion = parsed.contractVersion
+    if (parsed && parsed.vocabularyVersion !== undefined) failed.vocabularyVersion = parsed.vocabularyVersion
+    return failed
   }
   return Object.assign({ case: target.input, source: source }, parsed)
 }
@@ -5275,9 +5283,10 @@ function getNetworkEntityTool(ctx) {
     title: 'InterPSS network entity',
     description:
       'Read one live-network object by InterPSS ID: a bus, branch, generator, load, or the study case. ' +
-      'Branch IDs are directional; a reversed ID such as Bus15->Bus16(1) resolves to the canonical ID ' +
-      'Bus16->Bus15(1). Returns units with every numerical field, whether the base or working copy was read, ' +
-      'and the live-network source. Read-only. ' + LOAD_FIRST_HINT,
+      'Branch IDs are directional. A reversed ID such as Bus15->Bus16(1) is not a stored branch ID; the reply ' +
+      'returns the canonical ID Bus16->Bus15(1) with storedId false. Returns units with every numerical field, ' +
+      'whether the base or working copy was read, and the live-network source. Failures include errorCode. Read-only. ' +
+      LOAD_FIRST_HINT,
     parameters: {
       type: 'object',
       additionalProperties: false,

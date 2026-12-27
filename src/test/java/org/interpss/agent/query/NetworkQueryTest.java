@@ -74,8 +74,14 @@ class NetworkQueryTest {
         assertThat(entity.get("ok").getAsBoolean()).isTrue();
         assertThat(entity.get("type").getAsString()).isEqualTo("Branch");
         assertThat(entity.get("id").getAsString()).isEqualTo("Bus16->Bus15(1)");
+        assertThat(entity.get("storedId").getAsBoolean()).isFalse();
+        assertThat(entity.get("storedIdNote").getAsString()).contains("not a stored branch ID");
+        assertThat(entity.get("contractVersion").getAsInt()).isEqualTo(QueryContract.CONTRACT_VERSION);
         assertThat(entity.getAsJsonObject("fields").get("rateAMva").getAsDouble()).isEqualTo(600.0);
         assertThat(entity.getAsJsonObject("fields").get("rateBMva").getAsDouble()).isCloseTo(690.0, within(1e-6));
+
+        JsonObject stored = NetworkQuery.entity(net, ctx, "Bus16->Bus15(1)");
+        assertThat(stored.get("storedId").getAsBoolean()).isTrue();
     }
 
     @Test
