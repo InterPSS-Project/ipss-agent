@@ -2655,6 +2655,29 @@ return {
       return out
     }
 
+    function ontologyProcesses(catalog) {
+      const list = catalog && Array.isArray(catalog.processes) ? catalog.processes : []
+      const strings = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [])
+      return list.filter((item) => item !== null && typeof item === 'object' && typeof item.id === 'string')
+        .map((item) => ({
+          id: item.id,
+          name: typeof item.name === 'string' ? item.name : item.id,
+          goal: typeof item.goal === 'string' ? item.goal : '',
+          skill: typeof item.skill === 'string' ? item.skill : '',
+          concepts: strings(item.concepts),
+          prerequisites: strings(item.prerequisites),
+          steps: (Array.isArray(item.steps) ? item.steps : [])
+            .filter((step) => step !== null && typeof step === 'object')
+            .map((step) => ({
+              action: typeof step.action === 'string' ? step.action : '',
+              via: typeof step.via === 'string' ? step.via : '',
+              changesModel: step.changesModel === true,
+            })),
+          outputs: strings(item.outputs),
+          pitfalls: strings(item.pitfalls),
+        }))
+    }
+
     function ontologyFieldType(spec) {
       if (spec === null || typeof spec !== 'object') return ''
       if (Array.isArray(spec.enum)) return 'enum: ' + spec.enum.join(' | ')
@@ -2711,6 +2734,8 @@ return {
       // so the guard's index-addressed overrides keep their positions.
       const [queryOpen, setQueryOpen] = React.useState(true)
       const [conceptsOpen, setConceptsOpen] = React.useState(true)
+      const [processId, setProcessId] = React.useState('')
+      const [processesOpen, setProcessesOpen] = React.useState(true)
 
       React.useEffect(() => {
         let alive = true
@@ -2938,12 +2963,65 @@ return {
                 JSON.stringify(result, null, 2))
               : null))
 
+      // Processes: a descriptive catalog. Selecting a concept or a query tool only
+      // navigates the panels above; nothing here runs a step.
+      const processes = manifest !== null ? ontologyProcesses(manifest.processes) : []
+      const currentProcess = processes.find((item) => item.id === processId) || processes[0] || null
+      const muted = { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }
+      const processList = (label, items) => items.length === 0 ? null : React.createElement('div', { style: { marginTop: '8px' } },
+        React.createElement('div', { style: { fontSize: '12px', fontWeight: 600 } }, label),
+        React.createElement('ul', { style: { ...muted, margin: '4px 0 0', paddingLeft: '18px' } },
+          items.map((item, index) => React.createElement('li', { key: index }, item))))
+      const processPanel = currentProcess === null ? null : React.createElement('div', { style: sectionStyle },
+        panelHeader('Processes', processesOpen, () => setProcessesOpen(!processesOpen), 'Processes'),
+        !processesOpen ? null : React.createElement(React.Fragment, null,
+          React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
+            processes.map((item) => React.createElement('button', {
+              key: item.id,
+              onClick: () => setProcessId(item.id),
+              style: {
+                ...smallBtn,
+                borderColor: item.id === currentProcess.id ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l1)',
+                fontWeight: item.id === currentProcess.id ? 600 : 400,
+              },
+            }, item.name))),
+          React.createElement('div', { style: { marginTop: '12px' } },
+            React.createElement('div', { style: { fontSize: '12px', fontWeight: 600, marginBottom: '4px' } },
+              currentProcess.name + (currentProcess.skill !== '' ? ' \u00b7 ' + currentProcess.skill : '')),
+            React.createElement('div', { style: muted }, currentProcess.goal),
+            processList('Prerequisites', currentProcess.prerequisites),
+            React.createElement('div', { style: { fontSize: '12px', fontWeight: 600, marginTop: '8px' } }, 'Steps'),
+            React.createElement('ol', { style: { fontSize: '12px', margin: '4px 0 0', paddingLeft: '18px' } },
+              currentProcess.steps.map((step, index) => {
+                const queryTool = tools.find((item) => item.name === step.via)
+                return React.createElement('li', { key: index, style: { marginBottom: '4px' } },
+                  step.action + ' ',
+                  queryTool !== undefined
+                    ? React.createElement('button', {
+                      onClick: () => { pickTool(queryTool.name); setQueryOpen(true) },
+                      title: 'Open this query',
+                      style: { ...panelToggleStyle, fontFamily: 'ui-monospace, Menlo, monospace' },
+                    }, step.via)
+                    : React.createElement('code', { style: { fontFamily: 'ui-monospace, Menlo, monospace' } }, step.via),
+                  React.createElement('span', { style: muted }, step.changesModel ? ' \u00b7 changes the model' : ' \u00b7 leaves the model unchanged'))
+              })),
+            processList('Outputs', currentProcess.outputs),
+            processList('Pitfalls', currentProcess.pitfalls),
+            currentProcess.concepts.length === 0 ? null : React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '8px' } },
+              React.createElement('span', { style: { fontSize: '12px', fontWeight: 600 } }, 'Concepts'),
+              currentProcess.concepts.map((name) => React.createElement('button', {
+                key: name,
+                onClick: () => { setConcept(name); setConceptsOpen(true) },
+                style: panelToggleStyle,
+              }, name))))))
+
       return React.createElement('div', { style: { padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' } },
         caseRow,
         header,
         React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'flex-start' } },
           queryPanel,
-          conceptPanel))
+          conceptPanel),
+        processPanel)
     }
 
     function InterPssView(props) {

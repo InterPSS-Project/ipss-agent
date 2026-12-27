@@ -80,6 +80,25 @@ class Texas2kQueryPerfTest {
         assertThat(tight.getAsJsonArray("busesOutsideBand").size()).isEqualTo(QueryContract.MAX_OUTSIDE_BUSES);
         assertThat(tight.get("truncated").getAsBoolean()).isTrue();
 
+        Path root = AgentTestSupport.projectRootPath("");
+        long studyStart = System.nanoTime();
+        JsonObject study = ProcessQuery.studyContext(net, net, ctx, root, resultsDir, "texas2k", null);
+        long studyMs = (System.nanoTime() - studyStart) / 1_000_000L;
+        assertThat(study.getAsJsonObject("readiness").getAsJsonObject("ca").get("ratedBranches").getAsInt())
+                .isPositive();
+        assertThat(studyMs).isLessThan(5_000L);
+
+        long aclfStart = System.nanoTime();
+        JsonObject aclf = ProcessQuery.aclfContext(net, ctx, root, busId);
+        long aclfMs = (System.nanoTime() - aclfStart) / 1_000_000L;
+        JsonObject balance = aclf.getAsJsonObject("reactiveBalance");
+        assertThat(Math.abs(balance.get("residualMvar").getAsDouble())).isLessThan(1.0);
+        assertThat(aclf.getAsJsonObject("generatorsAtQLimit").getAsJsonArray("rows").size())
+                .isLessThanOrEqualTo(QueryContract.MAX_ROWS);
+        assertThat(aclf.getAsJsonObject("loadsServedShort").getAsJsonArray("rows").size())
+                .isLessThanOrEqualTo(QueryContract.MAX_ROWS);
+        assertThat(aclfMs).isLessThan(5_000L);
+
         long senStart = System.nanoTime();
         JsonObject sen = StudyQuery.sensitivity(net, ctx, "BRANCH_FLOW", busId, branch.getId(), null);
         long senMs = (System.nanoTime() - senStart) / 1_000_000L;
@@ -91,6 +110,8 @@ class Texas2kQueryPerfTest {
                 + " neighborhood=" + neighborhoodMs
                 + " voltage=" + voltageMs
                 + " ptdf=" + senMs
+                + " study=" + studyMs
+                + " aclf=" + aclfMs
                 + " outsideCount=" + voltage.get("outsideCount").getAsInt());
     }
 

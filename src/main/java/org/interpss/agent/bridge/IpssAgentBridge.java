@@ -8,6 +8,7 @@ import java.nio.file.Paths;
 import org.interpss.agent.input.NetworkLoader;
 import org.interpss.agent.model.SimuModelRepository;
 import org.interpss.agent.query.NetworkQuery;
+import org.interpss.agent.query.ProcessQuery;
 import org.interpss.agent.query.QueryContract;
 import org.interpss.agent.query.QueryException;
 import org.interpss.agent.query.StudyQuery;
@@ -532,6 +533,56 @@ public final class IpssAgentBridge {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
             return GSON.toJson(StudyQuery.substation(net, queryContext(), id));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getSensitivityWithBand(String format, String absoluteCasePath, String type,
+            String injectId, String monitorId, String withdrawId, Double targetMinPu, Double targetMaxPu) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(StudyQuery.sensitivity(net, queryContext(), type, injectId, monitorId,
+                    withdrawId, targetMinPu, targetMaxPu));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    /** {@code runConfigsJson} is the Host's resolved ACLF, CA, and OptAdj settings, or empty. */
+    public synchronized String getStudyContext(String format, String absoluteCasePath,
+            String absoluteProjectRoot, String absoluteResultsDir, String stem, String runConfigsJson) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            JsonObject configs = runConfigsJson == null || runConfigsJson.isBlank()
+                    ? null : GSON.fromJson(runConfigsJson, JsonObject.class);
+            return GSON.toJson(ProcessQuery.studyContext(net, repo.getAclfNetBase(), queryContext(),
+                    Paths.get(absoluteProjectRoot), Paths.get(absoluteResultsDir), stem, configs));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getAclfContext(String format, String absoluteCasePath,
+            String absoluteProjectRoot, String busId) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(ProcessQuery.aclfContext(net, queryContext(), Paths.get(absoluteProjectRoot), busId));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getOptAdjResult(String format, String absoluteCasePath,
+            String absoluteResultsDir, String stem, String loadingType) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            boolean onCopy = repo.getAclfNetCopy() != null;
+            Path resultsDir = onCopy
+                    ? Paths.get(absoluteResultsDir).resolve("copied")
+                    : Paths.get(absoluteResultsDir);
+            String outputStem = onCopy ? stem + "_copy" : stem;
+            return GSON.toJson(ProcessQuery.optAdjResult(net, queryContext(), resultsDir, outputStem, loadingType));
         } catch (Exception e) {
             return queryError(e);
         }

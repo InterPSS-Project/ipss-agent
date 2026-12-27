@@ -9,7 +9,7 @@ import com.google.gson.JsonObject;
 public final class QueryContract {
 
     public static final int CONTRACT_VERSION = 1;
-    public static final int VOCABULARY_VERSION = 1;
+    public static final int VOCABULARY_VERSION = 2;
 
     public static final int MAX_ROWS = 100;
     public static final int MAX_OUTSIDE_BUSES = 100;

@@ -79,10 +79,30 @@ public final class StudyQuery {
 
     public static JsonObject sensitivity(AclfNetwork net, NetworkQuery.QueryContext ctx,
             String type, String injectId, String monitorId, String withdrawId) {
+        return sensitivity(net, ctx, type, injectId, monitorId, withdrawId, null, null);
+    }
+
+    /**
+     * As above. A target band on {@code QVOLTAGE} adds a first-cut load-Q sizing
+     * estimate toward the band midpoint.
+     */
+    public static JsonObject sensitivity(AclfNetwork net, NetworkQuery.QueryContext ctx,
+            String type, String injectId, String monitorId, String withdrawId,
+            Double targetMinPu, Double targetMaxPu) {
         if (type == null || type.isBlank()) {
             throw QueryException.invalid("type is required: QVOLTAGE or BRANCH_FLOW");
         }
         String kind = type.trim().toUpperCase(Locale.ROOT);
+        boolean sized = targetMinPu != null || targetMaxPu != null;
+        if (sized) {
+            if (!"QVOLTAGE".equals(kind)) {
+                throw QueryException.invalid("a target voltage band applies only to QVOLTAGE");
+            }
+            if (targetMinPu == null || targetMaxPu == null || !Double.isFinite(targetMinPu)
+                    || !Double.isFinite(targetMaxPu) || !(targetMinPu > 0.0) || !(targetMaxPu > targetMinPu)) {
+                throw QueryException.invalid("target band needs 0 < targetMinPu < targetMaxPu");
+            }
+        }
         String injectBusId = injectBusId(net, injectId);
         JsonObject out = base(ctx);
         out.addProperty("ok", true);
@@ -101,6 +121,10 @@ public final class StudyQuery {
             out.addProperty("unit", "pu/pu");
             out.addProperty("analysis", "Bprime");
             out.addProperty("meaning", "dV/dQ at the monitor bus for Q injection at the inject bus, against the reference bus");
+            if (sized) {
+                out.add("loadQSizing", ProcessQuery.loadQSizing(net, injectId, net.getBus(injectBusId),
+                        monitor, value, targetMinPu, targetMaxPu));
+            }
             return out;
         }
         if ("BRANCH_FLOW".equals(kind)) {
@@ -316,7 +340,7 @@ public final class StudyQuery {
         }
     }
 
-    private static AclfBus requireBus(AclfNetwork net, String rawId) {
+    static AclfBus requireBus(AclfNetwork net, String rawId) {
         if (rawId == null || rawId.isBlank()) {
             throw QueryException.invalid("bus id is required");
         }

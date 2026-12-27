@@ -16,6 +16,8 @@
 // `apply`, so the MCP tool list cannot drift from the chat tool list.
 
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { ONTOLOGY_VOCABULARY } from './ontology-vocabulary.js'
+import { ONTOLOGY_PROCESSES } from './ontology-processes.js'
 import { writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { mkdir, cp, lstat, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path'
@@ -110,7 +112,7 @@ async function writeConfigText(fs, target, text, directPath) {
 
 const NAMESPACE = 'interpss'
 const PACKAGE = '@deepseek-ai/dsh-interpss'
-const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem']
+const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem', 'ontologyManifest', 'runOntologyQuery']
 
 function jsonParam(name, wire) {
   return { name, wire, source: 'json', codec: { mode: 'src-json' } }
@@ -2922,6 +2924,51 @@ class InterpssService extends TypertRemoteService {
     return value
   }
 
+  // 1.1.1: the Ontology tab's reference data — the vocabulary schema shipped with the
+  // plugin, plus the read-only query tools' own parameter schemas (built from the same
+  // definitions the chat agent calls, so the tab cannot drift from the tools). Never
+  // starts the JVM.
+  async ontologyManifest() {
+    const vocabulary = loadOntologyVocabulary()
+    if (vocabulary === null) return { ok: false, error: 'the ontology vocabulary asset is missing from the plugin' }
+    const tools = createChatToolDefinitions(this.ctx)
+      .filter((definition) => /^interpss_get_/.test(definition.name))
+      .map((definition) => {
+        let title = definition.name
+        try {
+          const call = typeof definition.presentCall === 'function' ? definition.presentCall({}) : null
+          if (call && typeof call.title === 'string') title = call.title
+        } catch (e) {}
+        return { name: definition.name, title: title, description: definition.description, parameters: definition.parameters }
+      })
+    return {
+      ok: true,
+      vocabulary: vocabulary,
+      vocabularyVersion: vocabulary.vocabularyVersion,
+      contractVersion: vocabulary.contractVersion,
+      processes: ONTOLOGY_PROCESSES,
+      tools: tools,
+    }
+  }
+
+  // 1.1.1: run one read-only ontology query tool (the `interpss_get_*` set) by name on
+  // behalf of the Ontology tab. Only those names are accepted — a name outside the set is
+  // refused — and the tool's own validation/error contract is untouched.
+  async runOntologyQuery(input) {
+    const name = input && typeof input.tool === 'string' ? input.tool : ''
+    const args = input && input.args !== null && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {}
+    const sessionId = input && typeof input.sessionId === 'string' ? input.sessionId : ''
+    const definitions = createChatToolDefinitions(this.ctx)
+    const definition = definitions.find((item) => item.name === name && /^interpss_get_/.test(item.name))
+    if (definition === undefined) return { ok: false, error: 'unknown ontology query: ' + name }
+    try {
+      const value = await definition.execute(args, { agent: { id: sessionId } })
+      return value !== null && typeof value === 'object' ? value : { ok: false, error: 'the query returned no value' }
+    } catch (e) {
+      return { ok: false, error: 'ontology query failed: ' + (e && e.message ? e.message : String(e)) }
+    }
+  }
+
   async runReport(input) {
     const casePath = input && typeof input.input === 'string' ? input.input : ''
     if (casePath.indexOf('..') !== -1 || !CASE_PATH_RE.test(casePath)) {
@@ -5173,6 +5220,16 @@ function signed(after, before) {
   return (delta >= 0 ? '+' : '') + delta.toFixed(2)
 }
 
+// The InterPSS ontology vocabulary — the concepts, their fields and units, and the
+// contract/vocabulary version pins — as a static module generated from
+// docs/ontology/interpss-vocabulary.schema.json. The Ontology tab renders it, and the
+// seven read-only query tools are the contract's tools. A static import, not a file
+// read through import.meta.url: the DSH Host does not resolve a package-relative
+// asset that way (tested by the tab showing "vocabulary asset is missing").
+function loadOntologyVocabulary() {
+  return ONTOLOGY_VOCABULARY !== null && typeof ONTOLOGY_VOCABULARY === 'object' ? ONTOLOGY_VOCABULARY : null
+}
+
 // The workspace root of an absolute case path. The case path is always
 // <workspace>/wspace/data/…, but the DSH home itself may live under a directory
 // also named "wspace" (e.g. ~/Documents/wspace/…), so anchor on the unique
@@ -5350,7 +5407,8 @@ function getContingencyContextTool(ctx) {
     description:
       'Read contingency rows at or above minLoadingPct (default 100), with the outage ID, monitored branch ID, ' +
       'DC post-contingency flow in MW, rating basis, rating provider, nearby generators within two hops after ' +
-      'the outage, and whether the live network fingerprint still matches the CA sidecar. Cite outage ID and ' +
+      'the outage, and whether the live network fingerprint still matches the CA sidecar. When the sidecar is ' +
+      'present, the reply adds the run scanThresholdPct and the screened contingencies and monitoredBranches counts. Cite outage ID and ' +
       'monitored branch ID; parallel CA can change CSV row order. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
       type: 'object',
@@ -5427,7 +5485,9 @@ function getSensitivityTool(ctx) {
     description:
       'Read a linear sensitivity on the live network. type QVOLTAGE returns dV/dQ in pu/pu and needs a converged AC load flow. ' +
       'type BRANCH_FLOW returns the DC PTDF of a monitored branch for P injection at a bus or generator. ' +
-      'Optional withdrawId makes a transfer PTDF. Swing-bus injection returns PTDF 0. Read-only. ' + LOAD_FIRST_HINT,
+      'Optional withdrawId makes a transfer PTDF. Swing-bus injection returns PTDF 0. ' +
+      'With targetMinPu and targetMaxPu, QVOLTAGE adds a loadQSizing estimate toward the band midpoint. ' +
+      'That estimate is a B″ first cut that needs AC confirmation. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -5437,6 +5497,8 @@ function getSensitivityTool(ctx) {
         injectId: { type: 'string', description: 'Bus, generator, or load ID of the injection.' },
         monitorId: { type: 'string', description: 'Monitor bus ID for QVOLTAGE, or branch ID for BRANCH_FLOW.' },
         withdrawId: { type: 'string', description: 'Optional withdrawal bus or generator for a transfer PTDF.' },
+        targetMinPu: { type: 'number', description: 'Optional lower edge of a target voltage band in pu for load-Q sizing.' },
+        targetMaxPu: { type: 'number', description: 'Optional upper edge of a target voltage band in pu for load-Q sizing.' },
         case: CASE_ARG,
       },
     },
@@ -5451,9 +5513,19 @@ function getSensitivityTool(ctx) {
       if (type === '' || injectId === '' || monitorId === '') {
         return { ok: false, error: 'type, injectId, and monitorId are required', source: 'argument' }
       }
+      const absCase = prepared.root + '/wspace/' + prepared.target.input
+      const targetMin = typeof args.targetMinPu === 'number' && Number.isFinite(args.targetMinPu) ? args.targetMinPu : null
+      const targetMax = typeof args.targetMaxPu === 'number' && Number.isFinite(args.targetMaxPu) ? args.targetMaxPu : null
+      if (targetMin !== null || targetMax !== null) {
+        if (typeof prepared.bridge.getSensitivityWithBand !== 'function') {
+          return { ok: false, error: 'this bridge has no getSensitivityWithBand entry point; rebuild the uber JAR', source: prepared.source }
+        }
+        const sized = JSON.parse(await prepared.bridge.getSensitivityWithBand(
+          prepared.target.format, absCase, type, injectId, monitorId, withdrawId, targetMin, targetMax))
+        return jsonToolResult(sized, prepared.source, prepared.target)
+      }
       const parsed = JSON.parse(await prepared.bridge.getSensitivity(
-        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input,
-        type, injectId, monitorId, withdrawId))
+        prepared.target.format, absCase, type, injectId, monitorId, withdrawId))
       return jsonToolResult(parsed, prepared.source, prepared.target)
     },
   })
@@ -5529,6 +5601,140 @@ function getSubstationTool(ctx) {
   })
 }
 
+// The settings the next ACLF, CA, and OptAdj runs would use, resolved by the same
+// helpers those runs call.
+async function studyRunConfigs(ctx, root, caseInput) {
+  const { parent } = casePartsOf(caseInput)
+  const fs = ctx.get('fs')
+  const aclfPath = await resolveAclfConfigPath(ctx, root, caseInput)
+  const projectAclf = root + '/config/aclf_run.json'
+  const aclf = { kind: 'aclf', source: 'default', settings: DEFAULT_ACLF_CONFIG }
+  if (fs !== undefined) {
+    let text = null
+    try {
+      text = await fs.readText(await fs.resolve(aclfPath))
+    } catch (e) {}
+    if (text !== null) {
+      aclf.source = aclfPath === projectAclf ? 'project' : 'case'
+      aclf.path = aclfPath
+      try {
+        const parsed = JSON.parse(text)
+        aclf.settings = parsed && typeof parsed === 'object' ? parsed : {}
+      } catch (e) {
+        aclf.settings = {}
+        aclf.error = aclfPath + ' is not valid JSON'
+      }
+    }
+  }
+  const entry = (kind, resolved, path) => {
+    if (!resolved.ok) return { kind: kind, source: 'case', path: path, settings: {}, error: resolved.error }
+    const out = { kind: kind, source: resolved.source, settings: resolved.config }
+    if (resolved.source === 'case') out.path = path
+    return out
+  }
+  const ca = entry('ca', await resolveCaRunConfig(ctx, root, parent, undefined), caConfigPath(root, parent))
+  const optadj = entry('optadj', await resolveOptAdjRunConfig(ctx, root, parent, undefined), optAdjConfigPath(root, parent))
+  if (optadj.error === undefined) {
+    const type = resolveOptAdjType(optadj.settings[OPTADJ_MODE_KEY], optadj.settings.contingencyFile)
+    optadj.defaultOptAdjType = type
+    optadj.settings = optAdjConfigPayload(optadj.settings, type)
+  }
+  return { aclf: aclf, ca: ca, optadj: optadj }
+}
+
+function missingBridgeEntry(prepared, method) {
+  return { ok: false, error: 'this bridge has no ' + method + ' entry point; rebuild the uber JAR', source: prepared.source }
+}
+
+function getStudyContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_study_context',
+    title: 'InterPSS study context',
+    description:
+      'Read the state of a study: the active network, whether a working copy exists, the effective ACLF, CA, and ' +
+      'OptAdj settings and where each came from, the result, report, and diagram files present, the thresholds each ' +
+      'process applies, and readiness for CA and OptAdj. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared) {
+      if (typeof prepared.bridge.getStudyContext !== 'function') return missingBridgeEntry(prepared, 'getStudyContext')
+      const { parent, stem } = casePartsOf(prepared.target.input)
+      const configs = await studyRunConfigs(ctx, prepared.root, prepared.target.input)
+      const parsed = JSON.parse(await prepared.bridge.getStudyContext(
+        prepared.target.format,
+        prepared.root + '/wspace/' + prepared.target.input,
+        prepared.root,
+        prepared.root + '/wspace/' + parent + '/result',
+        stem,
+        JSON.stringify(configs)))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getAclfContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_aclf_context',
+    title: 'InterPSS ACLF context',
+    description:
+      'Read evidence about the present AC state: convergence and mismatch, reactive balance in MVAr, generators at ' +
+      'Q limits, loads served below their specified value, and angle spread. An optional bus id adds the connected ' +
+      'branches with their solved and approximate voltage drop. Reports evidence and leaves the diagnosis to the caller. ' +
+      'Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', description: 'Optional bus ID whose connected branches are reported.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getAclfContext !== 'function') return missingBridgeEntry(prepared, 'getAclfContext')
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      const parsed = JSON.parse(await prepared.bridge.getAclfContext(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, prepared.root, id))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getOptAdjResultTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'interpss_get_optadj_result',
+    title: 'InterPSS OptAdj result',
+    description:
+      'Read the last OptAdj generator and branch tables in MW on rating A, split by loadingType. Reports whether the ' +
+      'live dispatch matches genP + adjP. The mode and thresholds of that run are unknown because the CSVs do not ' +
+      'record them. Reads the working copy results when a copy exists. Does not run OptAdj. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        loadingType: { type: 'string', description: 'Optional branch family: Basecase or N-1. Omit for both.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getOptAdjResult !== 'function') return missingBridgeEntry(prepared, 'getOptAdjResult')
+      const { parent, stem } = casePartsOf(prepared.target.input)
+      const loadingType = typeof args.loadingType === 'string' ? args.loadingType.trim() : ''
+      const parsed = JSON.parse(await prepared.bridge.getOptAdjResult(
+        prepared.target.format,
+        prepared.root + '/wspace/' + prepared.target.input,
+        prepared.root + '/wspace/' + parent + '/result',
+        stem,
+        loadingType))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
 // The chat tool definitions, in registration order. `apply` registers them on
 // the DSH tool registry and `lib/mcp.js` serves the same array over MCP, so the
 // model-facing name, description and JSON Schema of every tool has exactly one
@@ -5550,6 +5756,9 @@ export function createChatToolDefinitions(ctx) {
     getSensitivityTool(ctx),
     getRedispatchContextTool(ctx),
     getSubstationTool(ctx),
+    getStudyContextTool(ctx),
+    getAclfContextTool(ctx),
+    getOptAdjResultTool(ctx),
   ]
 }
 
@@ -5692,6 +5901,34 @@ export function createJavaBridgeProvider() {
         return JSON.stringify({ ok: false, error: 'this bridge JAR has no getSubstation entry point; rebuild the uber JAR' })
       }
       return bridge.getSubstation(format, absCase, id || '')
+    },
+    async getSensitivityWithBand(format, absCase, type, injectId, monitorId, withdrawId, targetMinPu, targetMaxPu) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getSensitivityWithBand !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getSensitivityWithBand entry point; rebuild the uber JAR' })
+      }
+      return bridge.getSensitivityWithBand(format, absCase, type, injectId, monitorId, withdrawId || '', targetMinPu, targetMaxPu)
+    },
+    async getStudyContext(format, absCase, absRoot, absResults, stem, runConfigsJson) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getStudyContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getStudyContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getStudyContext(format, absCase, absRoot, absResults, stem, runConfigsJson || '')
+    },
+    async getAclfContext(format, absCase, absRoot, busId) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getAclfContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getAclfContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getAclfContext(format, absCase, absRoot, busId || '')
+    },
+    async getOptAdjResult(format, absCase, absResults, stem, loadingType) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getOptAdjResult !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getOptAdjResult entry point; rebuild the uber JAR' })
+      }
+      return bridge.getOptAdjResult(format, absCase, absResults, stem, loadingType || '')
     },
     // Deep-copy the held base case into the working-copy slot (jsonCopy). Later
     // bridge reads/mutations prefer that copy until a load/reload clears it.

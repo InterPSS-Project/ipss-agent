@@ -42,5 +42,27 @@ class QueryBridgeContractTest {
         assertThat(entity.get("contractVersion").getAsInt()).isEqualTo(QueryContract.CONTRACT_VERSION);
         assertThat(entity.get("vocabularyVersion").getAsInt()).isEqualTo(QueryContract.VOCABULARY_VERSION);
         assertThat(entity.get("storedId").getAsBoolean()).isTrue();
+
+        String root = AgentTestSupport.projectRootPath("").toString();
+        String results = casePath + "-missing-results";
+        JsonObject study = JsonParser.parseString(
+                bridge.getStudyContext("ieee", casePath, root, results, "ieee14", "")).getAsJsonObject();
+        assertThat(study.get("ok").getAsBoolean()).isTrue();
+        assertThat(study.get("workingCopyExists").getAsBoolean()).isFalse();
+        JsonObject aclf = JsonParser.parseString(
+                bridge.getAclfContext("ieee", casePath, root, "Bus1")).getAsJsonObject();
+        assertThat(aclf.get("ok").getAsBoolean()).isTrue();
+        JsonObject optadj = JsonParser.parseString(
+                bridge.getOptAdjResult("ieee", casePath, results, "ieee14", "")).getAsJsonObject();
+        assertThat(optadj.get("errorCode").getAsString()).isEqualTo(QueryContract.MISSING_RESULTS);
+        JsonObject band = JsonParser.parseString(bridge.getSensitivityWithBand(
+                "ieee", casePath, "QVOLTAGE", "Bus14", "Bus14", "", 0.9, 0.91)).getAsJsonObject();
+        assertThat(band.get("errorCode").getAsString()).isEqualTo(QueryContract.NOT_SOLVED);
+
+        bridge.copyCase();
+        JsonObject copied = JsonParser.parseString(
+                bridge.getStudyContext("ieee", casePath, root, results, "ieee14", "")).getAsJsonObject();
+        assertThat(copied.get("workingCopyExists").getAsBoolean()).isTrue();
+        assertThat(copied.get("net").getAsString()).isEqualTo("copy");
     }
 }

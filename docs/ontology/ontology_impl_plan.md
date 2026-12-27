@@ -1,6 +1,6 @@
 # Open Ontology integration plan for `ipss-agent`
 
-Status: **Phases 0–3 implemented; Ontology tab added in plugin 1.1.1** (2026-12-27). The work is committed on the `ontology` branch and has not been merged into `master`. Phase records are in [findings/](findings/).
+Status: **Phases 0–4 implemented; Ontology tab added in plugin 1.1.1** (2026-12-27). Phases 0–3 and the Ontology tab are committed on the `ontology` branch. Phase 4 is uncommitted work on the same branch. Nothing has been merged into `master`. Phase records are in [findings/](findings/).
 
 | Document | Contents |
 | --- | --- |
@@ -54,12 +54,12 @@ The older `ipss.ai.mcp` server is out of scope.
 
 | Surface | Mechanism |
 | --- | --- |
-| DSH and `interpss-mcp` | Fifteen Node tools: the original eight plus seven read-only `interpss_get_*` query tools |
-| Codex plugin | The same fifteen tools plus the four Codex-only tools. The build copies the schema, `VOCABULARY.md`, and `QUERY_CONTRACT.md` into `plugins/ipss-agent/ontology/` |
-| Ontology tab (DSH 1.1.1) | A conversation view next to Diagram with a vocabulary browser and a query console for the seven query tools |
+| DSH and `interpss-mcp` | Eighteen Node tools: the original eight plus ten read-only `interpss_get_*` query tools |
+| Codex plugin | The same eighteen tools plus the four Codex-only tools. The build copies the schema, the process catalog, `VOCABULARY.md`, and `QUERY_CONTRACT.md` into `plugins/ipss-agent/ontology/` |
+| Ontology tab (DSH 1.1.1) | A conversation view next to Diagram with a vocabulary browser, a process catalog, and a query console for the ten query tools |
 | Java | `org.interpss.agent.query` reads the live `AclfNetwork` through `IpssAgentBridge` |
 
-The Ontology tab is backed by two Host RPCs, `ontologyManifest` and `runOntologyQuery`. Its vocabulary is the static module `interpss-persistent/lib/ontology-vocabulary.js`, which the client guard checks against the schema in this folder.
+The Ontology tab is backed by two Host RPCs, `ontologyManifest` and `runOntologyQuery`. Its vocabulary and process catalog are the static modules `interpss-persistent/lib/ontology-vocabulary.js` and `ontology-processes.js`, which the client guard checks against the JSON sources in this folder. `node scripts/sync-ontology-assets.mjs` regenerates them.
 
 ## 3. Open Ontology v0.1 constraints
 
@@ -103,7 +103,7 @@ Rules:
 - **Ratings.** Every loading percentage states its rating basis. In the current IEEE 39 results, base-case `Loading%` uses rating A (600 for most lines), while contingency `LoadingPercent` uses 690, which matches rating B.
 - **AC and DC.** Base-case loading comes from AC load flow, and contingency loading comes from DC analysis. They are not directly comparable.
 
-Phase 2 added `Sensitivity`, `Substation`, `NBNode`, and `NBSwitch`, plus voltage-limit fields on `Bus`. The IEEE 39 CDF case contains no substation objects, so substations use a separate node-breaker fixture. Still deferred: three-winding transformers, HVDC, and stability.
+Phase 2 added `Sensitivity`, `Substation`, `NBNode`, and `NBSwitch`, plus voltage-limit fields on `Bus`. The IEEE 39 CDF case contains no substation objects, so substations use a separate node-breaker fixture. Phase 4 added 17 process concepts for study runs, adjustments, diagnosis, and outputs, and a descriptive catalog of eleven business processes. Still deferred: three-winding transformers, HVDC, and stability.
 
 ## 6. Phase 0: investigation and go/no-go
 
@@ -205,10 +205,11 @@ The plan allowed only the parts that passed to continue. Phases 1, 2, and 3 were
 - **Phase 2, scope:** voltage limits, generator sensitivities, redispatch context, and a node-breaker fixture for substations. Implemented on 2026-12-27; see [PHASE2_FINDINGS.md](findings/PHASE2_FINDINGS.md).
 - **Phase 3, hardening:** version pinning, error contracts, Codex plugin packaging, and performance on Texas 2K. IEEE 118 is a regression case, not a scale test. Implemented on 2026-12-27; see [PHASE3_FINDINGS.md](findings/PHASE3_FINDINGS.md).
 - **Ontology tab, plugin 1.1.1:** a DSH view that browses the vocabulary and runs the seven query tools against the case selected in the InterPSS tab. Added after Phase 3 with no Java changes. See [interpss-tools.md](../interpss-tools.md).
+- **Phase 4, business processes:** vocabulary version 2, the process catalog, and three read-only queries for study context, ACLF context, and OptAdj results. Contingency context and sensitivity were extended. Implemented on 2026-12-27; see [PHASE4_FINDINGS.md](findings/PHASE4_FINDINGS.md).
 
 Open items:
 
-- `scripts/build-codex-plugin.mjs` copies only `index.js`, `headless.js`, and `mcp-runtime.js`. Since 1.1.1, `index.js` imports `./ontology-vocabulary.js`, so the next Codex plugin build needs that module copied too.
+- OptAdj results do not record their mode or thresholds, so `interpss_get_optadj_result` reports them as unknown.
 - The Phase 1 keep rules failed. No later agent-score test has been run.
 
 ## 9. Tool contract requirements
@@ -234,7 +235,7 @@ The implemented contract is in [QUERY_CONTRACT.md](QUERY_CONTRACT.md). No separa
 | Answers mix stale and current results | Staleness reporting; dedicated test questions |
 | IEEE 39 results do not generalize | Repeat on a PSS/E case before Phase 3. Phase 3 added IEEE 9 RAW and Texas 2K query tests |
 | Extra tools make tool selection worse | Check for losses against arm A. Arm B scored 57/60 against A's 60/60 |
-| Shipped vocabulary drifts from the schema | The client guard compares `lib/ontology-vocabulary.js` with the schema |
+| Shipped vocabulary drifts from the schema | The client guard compares `lib/ontology-vocabulary.js` and `lib/ontology-processes.js` with their sources |
 
 ## 11. Decisions recorded
 
@@ -253,4 +254,4 @@ Accepted on 2026-12-27 from the Phase 0 findings:
 6. Arm A is scored before any Phase 1 implementation.
 7. Stale contingency results are detected with a network fingerprint in the CA sidecar.
 
-Arm A scored 60/60 on 2026-12-27. Phase 1 was later reopened, implemented on the `ontology` branch, and scored. See [PHASE1_FINDINGS.md](findings/PHASE1_FINDINGS.md). The keep rules failed. Phases 2 and 3 and the Ontology tab followed on the same branch, which remains unmerged.
+Arm A scored 60/60 on 2026-12-27. Phase 1 was later reopened, implemented on the `ontology` branch, and scored. See [PHASE1_FINDINGS.md](findings/PHASE1_FINDINGS.md). The keep rules failed. Phases 2, 3, and 4 and the Ontology tab followed on the same branch, which remains unmerged.

@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.apache.commons.math3.complex.Complex;
 import org.interpss.agent.report.ContingencyRunSummary;
 import org.interpss.numeric.datatype.LimitType;
 
@@ -25,6 +26,7 @@ import com.interpss.core.aclf.AclfBus;
 import com.interpss.core.aclf.AclfGen;
 import com.interpss.core.aclf.AclfLoad;
 import com.interpss.core.aclf.AclfNetwork;
+import com.interpss.core.aclf.BaseAclfNetwork;
 import com.interpss.core.net.Branch;
 import com.interpss.core.net.Substation;
 import com.interpss.core.net.nb.NBNode;
@@ -177,6 +179,14 @@ public final class NetworkQuery {
         if (lookup.warning() != null) {
             out.addProperty("summaryWarning", lookup.warning());
         }
+        ContingencyRunSummary summary = lookup.summary();
+        out.addProperty("runSummaryAvailable", summary != null);
+        if (summary != null) {
+            out.addProperty("scanThresholdPct", summary.thresholdPct());
+            out.addProperty("contingencies", summary.contingencies());
+            out.addProperty("monitoredBranches", summary.monitoredBranches());
+            out.addProperty("resultRows", summary.resultRows());
+        }
         int matchCount = matches.size();
         boolean truncated = matchCount > QueryContract.MAX_ROWS;
         JsonArray returned = matches;
@@ -201,7 +211,7 @@ public final class NetworkQuery {
         return branch.getId();
     }
 
-    private static JsonObject base(QueryContext ctx) {
+    static JsonObject base(QueryContext ctx) {
         JsonObject out = new JsonObject();
         out.addProperty("case", ctx.casePath());
         out.addProperty("net", ctx.onCopy() ? "copy" : "base");
@@ -337,7 +347,28 @@ public final class NetworkQuery {
         if (bus.getSubstation() != null) {
             fields.addProperty("substationId", bus.getSubstation().getId());
         }
+        if (bus.getArea() != null) {
+            fields.addProperty("areaNum", bus.getArea().getNumber());
+            fields.addProperty("areaName", bus.getArea().getName());
+        }
+        if (bus.getZone() != null) {
+            fields.addProperty("zoneNum", bus.getZone().getNumber());
+            fields.addProperty("zoneName", bus.getZone().getName());
+        }
+        fields.addProperty("busType", busType(bus));
+        finite(fields, "voltageAngDeg", Math.toDegrees(bus.getVoltageAng()));
         return fields;
+    }
+
+    static String busType(AclfBus bus) {
+        return bus.isSwing() ? "Swing" : (bus.isGenPV() ? "PV" : "PQ");
+    }
+
+    /** Gson refuses NaN and Infinity, which a diverged or unsolved network can hold. */
+    static void finite(JsonObject out, String key, double value) {
+        if (Double.isFinite(value)) {
+            out.addProperty(key, value);
+        }
     }
 
     static boolean usableVoltageLimit(LimitType limit) {
@@ -354,6 +385,19 @@ public final class NetworkQuery {
         fields.addProperty("rateAMva", branch.getRatingMvaA());
         fields.addProperty("rateBMva", branch.getRatingMvaB());
         fields.addProperty("ratingUnit", "MVA");
+        Complex z = branch.getZ();
+        if (z != null) {
+            finite(fields, "rPu", z.getReal());
+            finite(fields, "xPu", z.getImaginary());
+        }
+        if (branch.isActive() && branch.getNetwork() instanceof BaseAclfNetwork<?, ?> net && net.isLfConverged()) {
+            Complex flow = branch.powerFrom2To();
+            finite(fields, "pFromPu", flow.getReal());
+            finite(fields, "qFromPu", flow.getImaginary());
+            if (branch.getRatingMvaA() > 0.0) {
+                finite(fields, "loadingPct", flow.abs() * net.getBaseMva() / branch.getRatingMvaA() * 100.0);
+            }
+        }
         return fields;
     }
 
@@ -371,6 +415,13 @@ public final class NetworkQuery {
         }
         fields.addProperty("pGenPu", gen.getGen().getReal());
         fields.addProperty("pGenUnit", "pu");
+        finite(fields, "qGenPu", gen.getGen().getImaginary());
+        LimitType qLimit = gen.getQGenLimit();
+        if (qLimit != null) {
+            finite(fields, "qMinPu", qLimit.getMin());
+            finite(fields, "qMaxPu", qLimit.getMax());
+        }
+        finite(fields, "vSchedPu", gen.getDesiredVoltMag());
         return fields;
     }
 
@@ -383,6 +434,14 @@ public final class NetworkQuery {
         fields.addProperty("pPu", load.getLoadCP().getReal());
         fields.addProperty("qPu", load.getLoadCP().getImaginary());
         fields.addProperty("pqUnit", "pu");
+        if (bus.getLoadCode() != null) {
+            fields.addProperty("loadCode", bus.getLoadCode().toString());
+        }
+        if (load.isActive() && bus.isActive()) {
+            Complex served = load.getLoad(bus.getVoltageMag());
+            finite(fields, "pServedPu", served.getReal());
+            finite(fields, "qServedPu", served.getImaginary());
+        }
         return fields;
     }
 

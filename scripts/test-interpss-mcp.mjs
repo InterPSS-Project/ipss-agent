@@ -164,6 +164,9 @@ async function drive() {
     'interpss_get_sensitivity',
     'interpss_get_redispatch_context',
     'interpss_get_substation',
+    'interpss_get_study_context',
+    'interpss_get_aclf_context',
+    'interpss_get_optadj_result',
   ];
   check('tools/list serves the chat tools in order',
     tools.length === expected.length && tools.every((tool, index) => tool.name === expected[index]),
@@ -212,6 +215,33 @@ async function drive() {
   const infoText = info && info.content && info.content[0] ? String(info.content[0].text) : '';
   check('network_info answers from the held case', /14/.test(infoText) && /bus/i.test(infoText),
     infoText.slice(0, 120));
+
+  const query = async (name, args) => {
+    const reply = await callTool(name, args);
+    return (reply && reply.structuredContent) || {};
+  };
+  const study = await query('interpss_get_study_context', {});
+  check('get_study_context reports the copy and the resolved run settings',
+    study.ok === true && study.workingCopyExists === true && study.vocabularyVersion === 2
+    && ['case', 'project'].indexOf(study.runConfigs.aclf.source) >= 0
+    && ['case', 'suggested'].indexOf(study.runConfigs.ca.source) >= 0
+    && typeof study.runConfigs.optadj.defaultOptAdjType === 'string'
+    && study.resultSets.some((set) => set.net === 'copy' && set.files.indexOf('ieee14_copy_DF_bus.csv') >= 0),
+    JSON.stringify(study).slice(0, 300));
+  const aclfContext = await query('interpss_get_aclf_context', { id: 'Bus14' });
+  check('get_aclf_context reports the reactive balance and the bus branches',
+    aclfContext.ok === true && aclfContext.converged === true
+    && Math.abs(aclfContext.reactiveBalance.residualMvar) < 0.1 && aclfContext.bus.branches.length === 2,
+    JSON.stringify(aclfContext).slice(0, 300));
+  const sized = await query('interpss_get_sensitivity',
+    { type: 'QVOLTAGE', injectId: 'Bus14', monitorId: 'Bus14', targetMinPu: 0.95, targetMaxPu: 1.05 });
+  check('get_sensitivity adds a load-Q sizing estimate for a target band',
+    sized.ok === true && sized.loadQSizing && sized.loadQSizing.needsAcConfirmation === true,
+    JSON.stringify(sized).slice(0, 300));
+  const optadjResult = await query('interpss_get_optadj_result', {});
+  check('get_optadj_result answers with the query contract',
+    optadjResult.contractVersion === 1 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
+    JSON.stringify(optadjResult).slice(0, 300));
 
   const unknown = await callTool('interpss_no_such_tool', {});
   check('an unknown tool is an error result, not a crash',

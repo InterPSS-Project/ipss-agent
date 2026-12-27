@@ -145,7 +145,7 @@ function build(overrides) {
       + ' caSolverError: caSolverError, caSolverPayload: caSolverPayload,'
       + ' OPT_DEFAULTS: OPT_DEFAULTS, buildOptForm: buildOptForm, configFromForm: configFromForm,'
       + ' aclfOptionsError: aclfOptionsError,'
-      + ' OntologyView: OntologyView, ontologyConcepts: ontologyConcepts,'
+      + ' OntologyView: OntologyView, ontologyConcepts: ontologyConcepts, ontologyProcesses: ontologyProcesses,'
       + ' ontologyFieldType: ontologyFieldType, ontologyQueryArgs: ontologyQueryArgs };');
 
 
@@ -3216,7 +3216,7 @@ check('the vocabulary module ships inside the plugin and matches the docs schema
     const moduleText = rd(ONTOLOGY_MODULE);
     const vocab = ontologyVocabulary();
     const docs = JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-vocabulary.schema.json')));
-    return vocab.$defs !== undefined && vocab.vocabularyVersion === 1 && vocab.contractVersion === 1
+    return vocab.$defs !== undefined && vocab.vocabularyVersion === 2 && vocab.contractVersion === 1
       && JSON.stringify(vocab) === JSON.stringify(docs)
       && moduleText.indexOf('export const ONTOLOGY_VOCABULARY = ') >= 0
       && rd(LIB_HOST).indexOf("import { ONTOLOGY_VOCABULARY } from './ontology-vocabulary.js'") >= 0
@@ -3227,7 +3227,8 @@ check('the ontology concepts list only the object defs of the vocabulary',
     const vocab = ontologyVocabulary();
     const concepts = api.ontologyConcepts(vocab);
     const names = concepts.map((c) => c.name);
-    return names.length === 10 && names[0] === 'StudyCase' && names.indexOf('Bus') >= 0
+    return names.length === 27 && names[0] === 'StudyCase' && names.indexOf('OptAdjRun') >= 0
+      && names.indexOf('Criterion') >= 0 && names.indexOf('Bus') >= 0
       && names.indexOf('NBSwitch') >= 0
       && concepts.every((c) => c.properties !== null && typeof c.properties === 'object')
       && api.ontologyConcepts({ $defs: { ratingProvider: { type: 'string' } } }).length === 0
@@ -3264,7 +3265,7 @@ check('OntologyView renders the vocabulary and the query console',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
-      ok: true, vocabulary: vocab, vocabularyVersion: 1, contractVersion: 1,
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
       tools: [{
         name: 'interpss_get_network_entity',
         title: 'InterPSS network entity',
@@ -3279,7 +3280,7 @@ check('OntologyView renders the vocabulary and the query console',
     const tree = build({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {} })
       .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
     const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
-    return flat.indexOf('Vocabulary v1') >= 0 && flat.indexOf('Contract v1') >= 0
+    return flat.indexOf('Vocabulary v2') >= 0 && flat.indexOf('Contract v1') >= 0
       && flat.indexOf('StudyCase') >= 0 && flat.indexOf('voltageMagPu') >= 0
       && flat.indexOf('Run query') >= 0 && flat.indexOf('interpss_get_network_entity') >= 0
       && flat.indexOf('"case"') < 0;
@@ -3289,7 +3290,7 @@ check('the Ontology tab puts the Query panel before the Concepts panel',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
-      ok: true, vocabulary: vocab, vocabularyVersion: 1, contractVersion: 1,
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
       tools: [{
         name: 'interpss_get_network_entity',
         title: 'InterPSS network entity',
@@ -3310,7 +3311,7 @@ check('the Ontology tab can hide and show each panel',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
-      ok: true, vocabulary: vocab, vocabularyVersion: 1, contractVersion: 1,
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
       tools: [{
         name: 'interpss_get_network_entity',
         title: 'InterPSS network entity',
@@ -3327,6 +3328,56 @@ check('the Ontology tab can hide and show each panel',
       && closed.indexOf('Show Query panel') >= 0 && closed.indexOf('Show Concepts panel') >= 0
       && closed.indexOf('Run query') < 0 && closed.indexOf('voltageMagPu') < 0
       && closed.indexOf('Concepts') >= 0 && closed.indexOf('Query') >= 0;
+  })());
+
+const PROCESS_MODULE = join(ROOT, 'interpss-persistent', 'lib', 'ontology-processes.js');
+function ontologyCatalog() {
+  const text = rd(PROCESS_MODULE);
+  return JSON.parse(text.slice(text.indexOf('=') + 1).trim());
+}
+check('the process catalog ships inside the plugin and matches the docs catalog',
+  (function () {
+    const catalog = ontologyCatalog();
+    const docs = JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json')));
+    const defs = ontologyVocabulary().$defs;
+    const host = rd(LIB_HOST);
+    return JSON.stringify(catalog) === JSON.stringify(docs) && catalog.vocabularyVersion === 2
+      && host.indexOf("import { ONTOLOGY_PROCESSES } from './ontology-processes.js'") >= 0
+      && host.indexOf('processes: ONTOLOGY_PROCESSES,') >= 0
+      && JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json'))).files.indexOf('lib/ontology-processes.js') >= 0
+      && catalog.processes.length === 11
+      && catalog.processes.every((item) => item.goal && item.prerequisites.length > 0 && item.steps.length > 0
+        && item.outputs.length > 0 && item.pitfalls.length > 0
+        && item.concepts.every((name) => defs[name] !== undefined)
+        && item.steps.every((step) => step.action && step.via && typeof step.changesModel === 'boolean'
+          && (!/^interpss_/.test(step.via) || host.indexOf("name: '" + step.via + "'") >= 0)));
+  })());
+check('the new process concepts carry descriptions',
+  api.ontologyConcepts(ontologyVocabulary()).slice(10).every((c) => c.description !== ''));
+check('OntologyView renders the process catalog',
+  (function () {
+    const catalog = ontologyCatalog();
+    const manifest = {
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 1, processes: catalog,
+      tools: [{
+        name: 'interpss_get_optadj_result',
+        title: 'InterPSS OptAdj result',
+        description: 'Read the last OptAdj tables',
+        parameters: { type: 'object', properties: { loadingType: { type: 'string' } } },
+      }],
+    };
+    const flatOf = (over) => JSON.stringify(
+      build(over).OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) }),
+      (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    const base = { 1: manifest, 3: 'Bus', 4: 'interpss_get_optadj_result', 5: {} };
+    const first = flatOf(base);
+    const optadj = flatOf(Object.assign({}, base, { 11: 'optadj' }));
+    const closed = flatOf(Object.assign({}, base, { 12: false }));
+    return first.indexOf('Hide Processes panel') >= 0 && first.indexOf(catalog.processes[0].goal) >= 0
+      && optadj.indexOf('interpss_case_optadj') >= 0 && optadj.indexOf('changes the model') >= 0
+      && optadj.indexOf('Open this query') >= 0 && optadj.indexOf('Pitfalls') >= 0
+      && closed.indexOf('Show Processes panel') >= 0 && closed.indexOf('Prerequisites') < 0
+      && api.ontologyProcesses(null).length === 0;
   })());
 
 // 1.0.1: the standalone MCP server serves the DSH chat tools, not a second copy of them. The

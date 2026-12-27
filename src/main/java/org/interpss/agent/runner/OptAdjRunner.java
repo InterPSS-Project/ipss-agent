@@ -424,7 +424,7 @@ public final class OptAdjRunner {
     }
 
     /** Names of the active generators the LP would dereference without a limit. */
-    private static List<String> gensWithoutPLimit(AclfNetwork net) {
+    public static List<String> gensWithoutPLimit(AclfNetwork net) {
         List<String> names = new ArrayList<>();
         net.createAclfGenUIDLookupTable(true).values().stream()
                 .filter(AclfGen::isActive)
@@ -434,7 +434,7 @@ public final class OptAdjRunner {
     }
 
     /** Ids of the branches the scan could not measure: no rating MVA 1 to divide by. */
-    private static List<String> branchesWithoutRatingMva1(AclfNetwork net) {
+    public static List<String> branchesWithoutRatingMva1(AclfNetwork net) {
         List<String> ids = new ArrayList<>();
         for (Branch branch : net.getBranchList()) {
             if (branch instanceof AclfBranch aclfBranch && aclfBranch.getRatingMvaA() <= 0.0) {

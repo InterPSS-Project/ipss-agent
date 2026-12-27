@@ -277,12 +277,18 @@ try {
     'interpss_get_sensitivity',
     'interpss_get_redispatch_context',
     'interpss_get_substation',
+    'interpss_get_study_context',
+    'interpss_get_aclf_context',
+    'interpss_get_optadj_result',
     'interpss_job_status',
     'interpss_generate_report',
     'interpss_read_rows',
   ])
   const vocabulary = JSON.parse(await readFile(join(PLUGIN, 'ontology', 'interpss-vocabulary.schema.json'), 'utf8'))
-  assert.equal(vocabulary.vocabularyVersion, 1)
+  assert.equal(vocabulary.vocabularyVersion, 2)
+  const processes = JSON.parse(await readFile(join(PLUGIN, 'ontology', 'interpss-processes.json'), 'utf8'))
+  assert.equal(processes.vocabularyVersion, 2)
+  assert.equal(processes.processes.length, 11)
   assert.equal(vocabulary.contractVersion, 1)
   const jarListing = execFileSync('jar', ['tf', join(PLUGIN, 'runtime', 'ipss-agent-cmd-1.0.0-uber.jar')], {
     encoding: 'utf8',
@@ -290,6 +296,7 @@ try {
   })
   assert.match(jarListing, /org\/interpss\/agent\/query\/StudyQuery\.class/)
   assert.match(jarListing, /org\/interpss\/agent\/query\/QueryContract\.class/)
+  assert.match(jarListing, /org\/interpss\/agent\/query\/ProcessQuery\.class/)
   assert.ok(names.every((name) => {
     const tool = listed.tools.find((entry) => entry.name === name)
     return tool.description && tool.inputSchema?.type === 'object'

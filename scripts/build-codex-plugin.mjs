@@ -42,7 +42,7 @@ async function validateJson(path) {
 console.log('==> Copy the shared InterPSS MCP runtime');
 await rm(SHARED, { recursive: true, force: true })
 await mkdir(join(SHARED, 'lib'), { recursive: true })
-for (const name of ['index.js', 'headless.js', 'mcp-runtime.js']) {
+for (const name of ['index.js', 'headless.js', 'mcp-runtime.js', 'ontology-vocabulary.js', 'ontology-processes.js']) {
   await copyFile(
     join(ROOT, 'interpss-persistent', 'lib', name),
     join(SHARED, 'lib', name),
@@ -56,6 +56,7 @@ await rm(ONTOLOGY, { recursive: true, force: true })
 await mkdir(ONTOLOGY, { recursive: true })
 for (const name of [
   'interpss-vocabulary.schema.json',
+  'interpss-processes.json',
   'VOCABULARY.md',
   'QUERY_CONTRACT.md',
 ]) {

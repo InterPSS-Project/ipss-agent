@@ -634,27 +634,37 @@ interpss_run_aclf()          # solves the edited case and rewrites the result CS
 ## Ontology tab (1.1.1)
 
 A third conversation view next to **Diagram** (slot `conversation.view`, id `ontology`,
-order 3). It has two halves, both read-only:
+order 3). It has three read-only panels:
 
-- **Vocabulary browser** — the 10 object concepts of the shipped vocabulary
-  (`StudyCase`, `Bus`, `Branch`, `Generator`, `Load`, `ContingencyResult`,
-  `Sensitivity`, `Substation`, `NBNode`, `NBSwitch`), each with its field types and
-  meanings (units are in the descriptions). The Host serves it from `lib/ontology-vocabulary.js`, a static module generated
+- **Vocabulary browser** — the 27 concepts of the shipped vocabulary: the 10 network
+  and result concepts (`StudyCase`, `Bus`, `Branch`, `Generator`, `Load`,
+  `ContingencyResult`, `Sensitivity`, `Substation`, `NBNode`, `NBSwitch`) and 17 process
+  concepts such as `WorkingCopy`, `RunConfig`, `OptAdjRun`, `ReactiveBalance`, and
+  `Criterion`. Each shows its field types and meanings, with units in the descriptions.
+  The Host serves it from `lib/ontology-vocabulary.js`, a static module generated
   from `docs/ontology/interpss-vocabulary.schema.json`; the tab prints the
   `vocabularyVersion` / `contractVersion` pins.
-- **Query console** — pick one of the seven read-only tools
+- **Query console** — pick one of the ten read-only tools
   (`interpss_get_network_entity`, `…_neighborhood`, `…_contingency_context`,
-  `…_voltage_context`, `…_sensitivity`, `…_redispatch_context`, `…_substation`), fill
+  `…_voltage_context`, `…_sensitivity`, `…_redispatch_context`, `…_substation`,
+  `…_study_context`, `…_aclf_context`, `…_optadj_result`), fill
   a form generated from that tool's own JSON Schema, and see the canonical JSON
   result. The form never asks for `case`: the tab always passes the case selected in
   the InterPSS tab (the same shared selection Diagram follows). Each panel header
   carries a `▶` / `◀` toggle: a hidden panel collapses to its header and the other
   panel takes the width.
+- **Process catalog** — eleven business processes from case setup to the batch
+  workflow, each with its goal, prerequisites, ordered steps, outputs, and pitfalls.
+  Every step names its tool or skill and whether it changes the model. Clicking a
+  query step opens that query in the console, and clicking a concept opens it in the
+  vocabulary browser. The catalog runs nothing. It ships as `lib/ontology-processes.js`,
+  generated from `docs/ontology/interpss-processes.json` by
+  `node scripts/sync-ontology-assets.mjs`.
 
-Two Host RPCs back it. `ontologyManifest` returns the vocabulary plus each
+Two Host RPCs back it. `ontologyManifest` returns the vocabulary, the process catalog, and each
 `interpss_get_*` tool's name, title, description and parameter schema — built from
 `createChatToolDefinitions` (the same definitions the chat agent calls), so it cannot
-drift. `runOntologyQuery({ tool, args, sessionId })` runs one of those seven tools
+drift. `runOntologyQuery({ tool, args, sessionId })` runs one of those ten tools
 through its own handler and returns its value unchanged; any other tool name is
 refused, and the tool's own validation, `errorCode` contract and read-only guarantee
 apply. The manifest never starts the JVM; a query starts it through the tool's own

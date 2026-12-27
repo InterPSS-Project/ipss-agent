@@ -47,6 +47,9 @@ const TITLES = {
   interpss_get_sensitivity: 'Read InterPSS sensitivity',
   interpss_get_redispatch_context: 'Read InterPSS redispatch context',
   interpss_get_substation: 'Read InterPSS substation',
+  interpss_get_study_context: 'Read InterPSS study context',
+  interpss_get_aclf_context: 'Read InterPSS ACLF context',
+  interpss_get_optadj_result: 'Read InterPSS OptAdj result',
 }
 const DESCRIPTIVE_SUFFIX =
   ' In the Codex adapter, JVM-intensive operations may return a jobId; '
