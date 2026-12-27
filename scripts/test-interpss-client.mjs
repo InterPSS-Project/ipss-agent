@@ -3207,8 +3207,8 @@ check('the Ontology tab is registered next to Diagram in both client builds',
       && rd(LIB_HOST).indexOf("'ontologyManifest', 'runOntologyQuery'") >= 0
       && rd(LIB_HOST).indexOf('async ontologyManifest()') >= 0
       && rd(LIB_HOST).indexOf('async runOntologyQuery(input)') >= 0
-      && rd(LIB_HOST).indexOf('/^interpss_get_/.test(definition.name)') >= 0
-      && rd(LIB_HOST).indexOf('/^interpss_get_/.test(item.name)') >= 0
+      && rd(LIB_HOST).indexOf('/^ipss_ontology_get_/.test(definition.name)') >= 0
+      && rd(LIB_HOST).indexOf('/^ipss_ontology_get_/.test(item.name)') >= 0
       && JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json'))).files.indexOf('assets') >= 0;
   })());
 check('the vocabulary module ships inside the plugin and matches the docs schema',
@@ -3267,7 +3267,7 @@ check('OntologyView renders the vocabulary and the query console',
     const manifest = {
       ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
       tools: [{
-        name: 'interpss_get_network_entity',
+        name: 'ipss_ontology_get_network_entity',
         title: 'InterPSS network entity',
         description: 'Read one live-network object by InterPSS ID',
         parameters: {
@@ -3277,12 +3277,12 @@ check('OntologyView renders the vocabulary and the query console',
         },
       }],
     };
-    const tree = build({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {}, 10: true })
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_ontology_get_network_entity', 5: {}, 10: true })
       .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
     const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
     return flat.indexOf('Vocabulary v2') >= 0 && flat.indexOf('Contract v1') >= 0
       && flat.indexOf('StudyCase') >= 0 && flat.indexOf('voltageMagPu') >= 0
-      && flat.indexOf('Run query') >= 0 && flat.indexOf('interpss_get_network_entity') >= 0
+      && flat.indexOf('Run query') >= 0 && flat.indexOf('ipss_ontology_get_network_entity') >= 0
       && flat.indexOf('"case"') < 0;
   })());
 
@@ -3293,13 +3293,13 @@ check('the Ontology tab puts the Query panel before the Concepts panel',
       ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
       processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
-        name: 'interpss_get_network_entity',
+        name: 'ipss_ontology_get_network_entity',
         title: 'InterPSS network entity',
         description: 'Read one live-network object by InterPSS ID',
         parameters: { type: 'object', properties: { id: { type: 'string', description: 'InterPSS object ID' } }, required: ['id'] },
       }],
     };
-    const tree = build({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {} })
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_ontology_get_network_entity', 5: {} })
       .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
     const row = tree && tree.kids && tree.kids[2];
     const panels = row && row.kids ? row.kids : [];
@@ -3319,7 +3319,7 @@ check('the Ontology tab can hide and show each panel',
     const manifest = {
       ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
       tools: [{
-        name: 'interpss_get_network_entity',
+        name: 'ipss_ontology_get_network_entity',
         title: 'InterPSS network entity',
         description: 'Read one live-network object by InterPSS ID',
         parameters: { type: 'object', properties: { id: { type: 'string', description: 'InterPSS object ID' } }, required: ['id'] },
@@ -3328,8 +3328,8 @@ check('the Ontology tab can hide and show each panel',
     const flatOf = (over) => JSON.stringify(
       build(over).OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) }),
       (k, v) => (typeof v === 'function' ? '[fn]' : v));
-    const open = flatOf({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {}, 10: true });
-    const closed = flatOf({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {}, 9: false, 10: false });
+    const open = flatOf({ 1: manifest, 3: 'Bus', 4: 'ipss_ontology_get_network_entity', 5: {}, 10: true });
+    const closed = flatOf({ 1: manifest, 3: 'Bus', 4: 'ipss_ontology_get_network_entity', 5: {}, 9: false, 10: false });
     return open.indexOf('Hide Query panel') >= 0 && open.indexOf('Hide Concepts panel') >= 0
       && closed.indexOf('Show Query panel') >= 0 && closed.indexOf('Show Concepts panel') >= 0
       && closed.indexOf('Run query') < 0 && closed.indexOf('voltageMagPu') < 0
@@ -3342,13 +3342,13 @@ check('the Ontology tab opens with Query visible and Concepts and Processes hidd
       ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 1,
       processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
-        name: 'interpss_get_network_entity',
+        name: 'ipss_ontology_get_network_entity',
         title: 'InterPSS network entity',
         description: 'Read one live-network object by InterPSS ID',
         parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
       }],
     };
-    const tree = build({ 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {} })
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_ontology_get_network_entity', 5: {} })
       .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
     const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
     const row = tree && tree.kids && tree.kids[2];
@@ -3366,7 +3366,7 @@ check('the right column shrinks to its headers when both right panels are hidden
       ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 1,
       processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
-        name: 'interpss_get_network_entity',
+        name: 'ipss_ontology_get_network_entity',
         title: 'InterPSS network entity',
         description: 'Read one live-network object by InterPSS ID',
         parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
@@ -3377,7 +3377,7 @@ check('the right column shrinks to its headers when both right panels are hidden
       const row = tree && tree.kids && tree.kids[2];
       return row && row.kids && row.kids.length > 1 ? row.kids[1] : null;
     };
-    const base = { 1: manifest, 3: 'Bus', 4: 'interpss_get_network_entity', 5: {} };
+    const base = { 1: manifest, 3: 'Bus', 4: 'ipss_ontology_get_network_entity', 5: {} };
     const defaultLayout = rightOf(base);
     const open = rightOf(Object.assign({}, base, { 10: true, 12: true }));
     const oneOpen = rightOf(Object.assign({}, base, { 10: true }));
@@ -3407,7 +3407,7 @@ check('the process catalog ships inside the plugin and matches the docs catalog'
         && item.outputs.length > 0 && item.pitfalls.length > 0
         && item.concepts.every((name) => defs[name] !== undefined)
         && item.steps.every((step) => step.action && step.via && typeof step.changesModel === 'boolean'
-          && (!/^interpss_/.test(step.via) || host.indexOf("name: '" + step.via + "'") >= 0)));
+          && (!/^(interpss_|ipss_ontology_)/.test(step.via) || host.indexOf("name: '" + step.via + "'") >= 0)));
   })());
 check('the new process concepts carry descriptions',
   api.ontologyConcepts(ontologyVocabulary()).slice(10).every((c) => c.description !== ''));
@@ -3417,7 +3417,7 @@ check('OntologyView renders the process catalog',
     const manifest = {
       ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 1, processes: catalog,
       tools: [{
-        name: 'interpss_get_optadj_result',
+        name: 'ipss_ontology_get_optadj_result',
         title: 'InterPSS OptAdj result',
         description: 'Read the last OptAdj tables',
         parameters: { type: 'object', properties: { loadingType: { type: 'string' } } },
@@ -3426,7 +3426,7 @@ check('OntologyView renders the process catalog',
     const flatOf = (over) => JSON.stringify(
       build(over).OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) }),
       (k, v) => (typeof v === 'function' ? '[fn]' : v));
-    const base = { 1: manifest, 3: 'Bus', 4: 'interpss_get_optadj_result', 5: {}, 12: true };
+    const base = { 1: manifest, 3: 'Bus', 4: 'ipss_ontology_get_optadj_result', 5: {}, 12: true };
     const first = flatOf(base);
     const optadj = flatOf(Object.assign({}, base, { 11: 'optadj' }));
     const closed = flatOf(Object.assign({}, base, { 12: false }));

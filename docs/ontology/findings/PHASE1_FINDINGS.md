@@ -22,9 +22,9 @@ Leave the Phase 1 tools, fingerprint sidecar, and vocabulary unmerged unless a l
 
 Read-only tools, added to `createChatToolDefinitions` so DSH, `interpss-mcp`, and the Codex plugin share one definition:
 
-- `interpss_get_network_entity`
-- `interpss_get_neighborhood`
-- `interpss_get_contingency_context`
+- `ipss_ontology_get_network_entity`
+- `ipss_ontology_get_neighborhood`
+- `ipss_ontology_get_contingency_context`
 
 Java query code lives in `org.interpss.agent.query`. Contingency runs now write `networkFingerprint` and `ratingProvider` into the existing sidecar. A later contingency-context read reports `mayBeStale` when the live fingerprint does not match.
 

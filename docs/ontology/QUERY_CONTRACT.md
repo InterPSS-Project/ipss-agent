@@ -2,7 +2,7 @@
 
 Pinned versions: `contractVersion` 1, `vocabularyVersion` 2.
 
-This contract covers the ten read-only `interpss_get_*` tools listed in [VOCABULARY.md](VOCABULARY.md). The versions are defined in `QueryContract.java` and repeated in [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json).
+This contract covers the ten read-only `ipss_ontology_get_*` tools listed in [VOCABULARY.md](VOCABULARY.md). The versions are defined in `QueryContract.java` and repeated in [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json).
 
 ## Successful replies
 
@@ -39,7 +39,7 @@ Stale contingency results are not an error. The reply sets `mayBeStale` true and
 
 ## Branch IDs
 
-Branch IDs are directional. Lookup accepts the reversed endpoint order and returns the canonical stored ID. `interpss_get_network_entity` sets `storedId` false when the requested ID is not itself a stored object ID, and adds `storedIdNote` for a reversed branch ID.
+Branch IDs are directional. Lookup accepts the reversed endpoint order and returns the canonical stored ID. `ipss_ontology_get_network_entity` sets `storedId` false when the requested ID is not itself a stored object ID, and adds `storedIdNote` for a reversed branch ID.
 
 ## Payload bounds
 
@@ -58,15 +58,15 @@ On large cases, list replies are capped and report the full count:
 
 | Tool | Arguments | Reply |
 | --- | --- | --- |
-| `interpss_get_study_context` | none | `workingCopyExists`, `workingCopy`, `runConfigs` (`aclf`, `ca`, `optadj`, each with `source` and `settings`), `resultSets`, `reports`, `diagrams`, `readiness.ca`, `readiness.optadj`, and `criteria`. |
-| `interpss_get_aclf_context` | optional bus `id` | `converged`, `mismatch`, `reactiveBalance`, `generatorsAtQLimit`, `loadsServedShort`, `angleSpread`, `voltageRange`, and `bus` with its connected `branches`. |
-| `interpss_get_optadj_result` | optional `loadingType` (`Basecase` or `N-1`) | `generators`, `liveDispatch`, and `branches.basecase` and `branches.n1`. |
+| `ipss_ontology_get_study_context` | none | `workingCopyExists`, `workingCopy`, `runConfigs` (`aclf`, `ca`, `optadj`, each with `source` and `settings`), `resultSets`, `reports`, `diagrams`, `readiness.ca`, `readiness.optadj`, and `criteria`. |
+| `ipss_ontology_get_aclf_context` | optional bus `id` | `converged`, `mismatch`, `reactiveBalance`, `generatorsAtQLimit`, `loadsServedShort`, `angleSpread`, `voltageRange`, and `bus` with its connected `branches`. |
+| `ipss_ontology_get_optadj_result` | optional `loadingType` (`Basecase` or `N-1`) | `generators`, `liveDispatch`, and `branches.basecase` and `branches.n1`. |
 
 - **Run settings:** `runConfigs` holds the settings the next run would use. An invalid config file sets `error` on that entry and blocks readiness for that run.
 - **Readiness:** OptAdj readiness uses the same missing-limit and missing-rating checks as the OptAdj runner. CA readiness fails when no active branch has a rating on the CA rating basis.
 - **ACLF evidence:** an unconverged network still returns a reply, with `stateNote`. Generator Q limits use `generator.q_at_limit_margin` from `config/gen_report.json`. A load is short-served when it is below its value at 1.0 pu. `approxDropPu` is `(P·R + Q·X)/V` and ignores transformer taps. The reply gives no diagnosis verdict.
 - **OptAdj result:** reads the copy's files when a working copy exists. `optAdjType`, `scanThresholdPct`, and `enforceThresholdPct` are `unknown` because the CSVs do not record them. `liveDispatch.state` is `applied`, `not_applied`, `differs`, or `no_adjustment`, using a 0.05 MW tolerance. Older files without `loadingType` infer it from `outageBranchId`.
-- **Contingency run summary:** `interpss_get_contingency_context` sets `runSummaryAvailable` and, when the CA sidecar is usable, adds `scanThresholdPct`, `contingencies`, `monitoredBranches`, and `resultRows`.
+- **Contingency run summary:** `ipss_ontology_get_contingency_context` sets `runSummaryAvailable` and, when the CA sidecar is usable, adds `scanThresholdPct`, `contingencies`, `monitoredBranches`, and `resultRows`.
 - **Load-Q sizing:** `targetMinPu` and `targetMaxPu` on a `QVOLTAGE` call add `loadQSizing`, aimed at the band midpoint. `loadQChangePu` is the change in load Q at the inject bus. The estimate has `method` `Bprime` and `needsAcConfirmation` true. A target band on `BRANCH_FLOW` is `INVALID_ARGUMENT`.
 
 ## Ontology tab RPCs
@@ -74,7 +74,7 @@ On large cases, list replies are capped and report the full count:
 The DSH Ontology tab (1.1.1) uses two Host RPCs:
 
 - `ontologyManifest` returns the vocabulary, the process catalog as `processes`, both version pins, and each query tool's name, title, description, and parameter schema. It does not start the JVM.
-- `runOntologyQuery({ tool, args, sessionId })` runs one `interpss_get_*` tool through that tool's own handler and returns its reply unchanged. Any other tool name is refused with `ok: false` and `error`.
+- `runOntologyQuery({ tool, args, sessionId })` runs one `ipss_ontology_get_*` tool through that tool's own handler and returns its reply unchanged. Any other tool name is refused with `ok: false` and `error`.
 
 ## Engine pin
 

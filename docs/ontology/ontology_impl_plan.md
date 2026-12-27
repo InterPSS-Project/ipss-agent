@@ -54,7 +54,7 @@ The older `ipss.ai.mcp` server is out of scope.
 
 | Surface | Mechanism |
 | --- | --- |
-| DSH and `interpss-mcp` | Eighteen Node tools: the original eight plus ten read-only `interpss_get_*` query tools |
+| DSH and `interpss-mcp` | Eighteen Node tools: the original eight plus ten read-only `ipss_ontology_get_*` query tools |
 | Codex plugin | The same eighteen tools plus the four Codex-only tools. The build copies the schema, the process catalog, `VOCABULARY.md`, and `QUERY_CONTRACT.md` into `plugins/ipss-agent/ontology/` |
 | Ontology tab (DSH 1.1.1) | A conversation view next to Diagram with a vocabulary browser, a process catalog, and a query console for the ten query tools |
 | Java | `org.interpss.agent.query` reads the live `AclfNetwork` through `IpssAgentBridge` |
@@ -166,9 +166,9 @@ A short script can produce this table from three CSVs, so it is one test questio
 
 Candidate tools, to be confirmed in Phase 0:
 
-- `interpss_get_network_entity`: one object by ID, with units and source
-- `interpss_get_neighborhood`: objects within N hops of a bus or branch, with an optional outage
-- `interpss_get_contingency_context`: an overload with its outage, rating basis, and nearby generators
+- `ipss_ontology_get_network_entity`: one object by ID, with units and source
+- `ipss_ontology_get_neighborhood`: objects within N hops of a bus or branch, with an optional outage
+- `ipss_ontology_get_contingency_context`: an overload with its outage, rating basis, and nearby generators
 
 Build them on a feature branch and update the two tool-list tests there. Nothing merges until the test is scored.
 
@@ -209,7 +209,7 @@ The plan allowed only the parts that passed to continue. Phases 1, 2, and 3 were
 
 Open items:
 
-- OptAdj results do not record their mode or thresholds, so `interpss_get_optadj_result` reports them as unknown.
+- OptAdj results do not record their mode or thresholds, so `ipss_ontology_get_optadj_result` reports them as unknown.
 - The Phase 1 keep rules failed. No later agent-score test has been run.
 
 ## 9. Tool contract requirements

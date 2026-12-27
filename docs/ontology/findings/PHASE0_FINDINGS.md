@@ -190,19 +190,19 @@ Even with that caveat, arm A is near-perfect on this set. The Phase 0 rule is to
 
 These remain unused. Arm A left no gap on the scored set.
 
-`interpss_get_network_entity`
+`ipss_ontology_get_network_entity`
 
 - Input: `id`, optional `case`
 - Output: object type, canonical ID, fields with units, base or working copy, source
 
-`interpss_get_neighborhood`
+`ipss_ontology_get_neighborhood`
 
 - Input: bus or branch `id`, `hops` (default 1, maximum 2 for Phase 1), optional `outageBranchId`
 - Output: reached buses, branches, generators, and loads, with hop counts
 - Accept either branch endpoint order and return the canonical ID
 - Build on `busConnections` where that already answers the one-hop bus case
 
-`interpss_get_contingency_context`
+`ipss_ontology_get_contingency_context`
 
 - Input: optional monitored branch, optional outage, `minLoadingPct` default 100
 - Output: matching contingency rows with rating basis, rating provider, outage ID, nearby generators, and P limits in pu

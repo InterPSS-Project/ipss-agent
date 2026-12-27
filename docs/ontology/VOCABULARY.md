@@ -65,16 +65,16 @@ Pinned versions: `vocabularyVersion` 2, `contractVersion` 1. Query replies carry
 
 | Tool | Returns |
 | --- | --- |
-| `interpss_get_network_entity` | One object by ID, with units and `storedId` |
-| `interpss_get_neighborhood` | Buses, branches, generators, and loads within 0–2 hops, with an optional outage |
-| `interpss_get_contingency_context` | CA rows at or above `minLoadingPct` (default 100), rating basis, nearby generators, staleness, and the run's scan threshold and screened and monitored counts |
-| `interpss_get_voltage_context` | One bus against a voltage band, or every active bus outside it |
-| `interpss_get_sensitivity` | `QVOLTAGE` `dV/dQ` or `BRANCH_FLOW` DC PTDF. A target band adds a load-Q sizing estimate |
-| `interpss_get_redispatch_context` | CA rows with nearby-generator headroom and PTDF. Does not run OptAdj |
-| `interpss_get_substation` | Node-breaker substation list, or one station's connectivity |
-| `interpss_get_study_context` | Active network, working copy, effective run settings, present outputs, criteria, and CA and OptAdj readiness |
-| `interpss_get_aclf_context` | Convergence, mismatch, reactive balance, generators at Q limits, short-served loads, angle spread, and an optional bus's branches |
-| `interpss_get_optadj_result` | Last OptAdj generator and branch tables in MW and whether the live dispatch matches them |
+| `ipss_ontology_get_network_entity` | One object by ID, with units and `storedId` |
+| `ipss_ontology_get_neighborhood` | Buses, branches, generators, and loads within 0–2 hops, with an optional outage |
+| `ipss_ontology_get_contingency_context` | CA rows at or above `minLoadingPct` (default 100), rating basis, nearby generators, staleness, and the run's scan threshold and screened and monitored counts |
+| `ipss_ontology_get_voltage_context` | One bus against a voltage band, or every active bus outside it |
+| `ipss_ontology_get_sensitivity` | `QVOLTAGE` `dV/dQ` or `BRANCH_FLOW` DC PTDF. A target band adds a load-Q sizing estimate |
+| `ipss_ontology_get_redispatch_context` | CA rows with nearby-generator headroom and PTDF. Does not run OptAdj |
+| `ipss_ontology_get_substation` | Node-breaker substation list, or one station's connectivity |
+| `ipss_ontology_get_study_context` | Active network, working copy, effective run settings, present outputs, criteria, and CA and OptAdj readiness |
+| `ipss_ontology_get_aclf_context` | Convergence, mismatch, reactive balance, generators at Q limits, short-served loads, angle spread, and an optional bus's branches |
+| `ipss_ontology_get_optadj_result` | Last OptAdj generator and branch tables in MW and whether the live dispatch matches them |
 
 ## Where the vocabulary is used
 

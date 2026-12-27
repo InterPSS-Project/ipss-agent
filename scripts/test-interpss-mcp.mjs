@@ -157,16 +157,16 @@ async function drive() {
     'interpss_run_gvy',
     'interpss_run_ca',
     'interpss_case_optadj',
-    'interpss_get_network_entity',
-    'interpss_get_neighborhood',
-    'interpss_get_contingency_context',
-    'interpss_get_voltage_context',
-    'interpss_get_sensitivity',
-    'interpss_get_redispatch_context',
-    'interpss_get_substation',
-    'interpss_get_study_context',
-    'interpss_get_aclf_context',
-    'interpss_get_optadj_result',
+    'ipss_ontology_get_network_entity',
+    'ipss_ontology_get_neighborhood',
+    'ipss_ontology_get_contingency_context',
+    'ipss_ontology_get_voltage_context',
+    'ipss_ontology_get_sensitivity',
+    'ipss_ontology_get_redispatch_context',
+    'ipss_ontology_get_substation',
+    'ipss_ontology_get_study_context',
+    'ipss_ontology_get_aclf_context',
+    'ipss_ontology_get_optadj_result',
   ];
   check('tools/list serves the chat tools in order',
     tools.length === expected.length && tools.every((tool, index) => tool.name === expected[index]),
@@ -220,7 +220,7 @@ async function drive() {
     const reply = await callTool(name, args);
     return (reply && reply.structuredContent) || {};
   };
-  const study = await query('interpss_get_study_context', {});
+  const study = await query('ipss_ontology_get_study_context', {});
   check('get_study_context reports the copy and the resolved run settings',
     study.ok === true && study.workingCopyExists === true && study.vocabularyVersion === 2
     && ['case', 'project'].indexOf(study.runConfigs.aclf.source) >= 0
@@ -228,17 +228,17 @@ async function drive() {
     && typeof study.runConfigs.optadj.defaultOptAdjType === 'string'
     && study.resultSets.some((set) => set.net === 'copy' && set.files.indexOf('ieee14_copy_DF_bus.csv') >= 0),
     JSON.stringify(study).slice(0, 300));
-  const aclfContext = await query('interpss_get_aclf_context', { id: 'Bus14' });
+  const aclfContext = await query('ipss_ontology_get_aclf_context', { id: 'Bus14' });
   check('get_aclf_context reports the reactive balance and the bus branches',
     aclfContext.ok === true && aclfContext.converged === true
     && Math.abs(aclfContext.reactiveBalance.residualMvar) < 0.1 && aclfContext.bus.branches.length === 2,
     JSON.stringify(aclfContext).slice(0, 300));
-  const sized = await query('interpss_get_sensitivity',
+  const sized = await query('ipss_ontology_get_sensitivity',
     { type: 'QVOLTAGE', injectId: 'Bus14', monitorId: 'Bus14', targetMinPu: 0.95, targetMaxPu: 1.05 });
   check('get_sensitivity adds a load-Q sizing estimate for a target band',
     sized.ok === true && sized.loadQSizing && sized.loadQSizing.needsAcConfirmation === true,
     JSON.stringify(sized).slice(0, 300));
-  const optadjResult = await query('interpss_get_optadj_result', {});
+  const optadjResult = await query('ipss_ontology_get_optadj_result', {});
   check('get_optadj_result answers with the query contract',
     optadjResult.contractVersion === 1 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
     JSON.stringify(optadjResult).slice(0, 300));

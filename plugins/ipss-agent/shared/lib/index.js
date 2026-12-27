@@ -2932,7 +2932,7 @@ class InterpssService extends TypertRemoteService {
     const vocabulary = loadOntologyVocabulary()
     if (vocabulary === null) return { ok: false, error: 'the ontology vocabulary asset is missing from the plugin' }
     const tools = createChatToolDefinitions(this.ctx)
-      .filter((definition) => /^interpss_get_/.test(definition.name))
+      .filter((definition) => /^ipss_ontology_get_/.test(definition.name))
       .map((definition) => {
         let title = definition.name
         try {
@@ -2951,7 +2951,7 @@ class InterpssService extends TypertRemoteService {
     }
   }
 
-  // 1.1.1: run one read-only ontology query tool (the `interpss_get_*` set) by name on
+  // 1.1.1: run one read-only ontology query tool (the `ipss_ontology_get_*` set) by name on
   // behalf of the Ontology tab. Only those names are accepted — a name outside the set is
   // refused — and the tool's own validation/error contract is untouched.
   async runOntologyQuery(input) {
@@ -2959,7 +2959,7 @@ class InterpssService extends TypertRemoteService {
     const args = input && input.args !== null && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {}
     const sessionId = input && typeof input.sessionId === 'string' ? input.sessionId : ''
     const definitions = createChatToolDefinitions(this.ctx)
-    const definition = definitions.find((item) => item.name === name && /^interpss_get_/.test(item.name))
+    const definition = definitions.find((item) => item.name === name && /^ipss_ontology_get_/.test(item.name))
     if (definition === undefined) return { ok: false, error: 'unknown ontology query: ' + name }
     try {
       const value = await definition.execute(args, { agent: { id: sessionId } })
@@ -5336,7 +5336,7 @@ function readQueryTool(ctx, spec) {
 
 function getNetworkEntityTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_network_entity',
+    name: 'ipss_ontology_get_network_entity',
     title: 'InterPSS network entity',
     description:
       'Read one live-network object by InterPSS ID: a bus, branch, generator, load, or the study case. ' +
@@ -5368,7 +5368,7 @@ function getNetworkEntityTool(ctx) {
 
 function getNeighborhoodTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_neighborhood',
+    name: 'ipss_ontology_get_neighborhood',
     title: 'InterPSS neighborhood',
     description:
       'Read the buses, branches, generators, and loads within N hops of a bus or branch on the live network. ' +
@@ -5402,7 +5402,7 @@ function getNeighborhoodTool(ctx) {
 
 function getContingencyContextTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_contingency_context',
+    name: 'ipss_ontology_get_contingency_context',
     title: 'InterPSS contingency context',
     description:
       'Read contingency rows at or above minLoadingPct (default 100), with the outage ID, monitored branch ID, ' +
@@ -5445,7 +5445,7 @@ function getContingencyContextTool(ctx) {
 
 function getVoltageContextTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_voltage_context',
+    name: 'ipss_ontology_get_voltage_context',
     title: 'InterPSS voltage context',
     description:
       'Read solved bus voltage magnitude in pu against a stated band. Default band is NERC P0 0.95-1.05. ' +
@@ -5480,7 +5480,7 @@ function getVoltageContextTool(ctx) {
 
 function getSensitivityTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_sensitivity',
+    name: 'ipss_ontology_get_sensitivity',
     title: 'InterPSS sensitivity',
     description:
       'Read a linear sensitivity on the live network. type QVOLTAGE returns dV/dQ in pu/pu and needs a converged AC load flow. ' +
@@ -5533,7 +5533,7 @@ function getSensitivityTool(ctx) {
 
 function getRedispatchContextTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_redispatch_context',
+    name: 'ipss_ontology_get_redispatch_context',
     title: 'InterPSS redispatch context',
     description:
       'Read contingency rows at or above minLoadingPct (default 100) with nearby generators, P headroom in pu, ' +
@@ -5575,7 +5575,7 @@ function getRedispatchContextTool(ctx) {
 
 function getSubstationTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_substation',
+    name: 'ipss_ontology_get_substation',
     title: 'InterPSS substation',
     description:
       'Read node-breaker substation connectivity: nodes, switches, equipment terminals, and planning buses. ' +
@@ -5648,7 +5648,7 @@ function missingBridgeEntry(prepared, method) {
 
 function getStudyContextTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_study_context',
+    name: 'ipss_ontology_get_study_context',
     title: 'InterPSS study context',
     description:
       'Read the state of a study: the active network, whether a working copy exists, the effective ACLF, CA, and ' +
@@ -5679,7 +5679,7 @@ function getStudyContextTool(ctx) {
 
 function getAclfContextTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_aclf_context',
+    name: 'ipss_ontology_get_aclf_context',
     title: 'InterPSS ACLF context',
     description:
       'Read evidence about the present AC state: convergence and mismatch, reactive balance in MVAr, generators at ' +
@@ -5706,7 +5706,7 @@ function getAclfContextTool(ctx) {
 
 function getOptAdjResultTool(ctx) {
   return readQueryTool(ctx, {
-    name: 'interpss_get_optadj_result',
+    name: 'ipss_ontology_get_optadj_result',
     title: 'InterPSS OptAdj result',
     description:
       'Read the last OptAdj generator and branch tables in MW on rating A, split by loadingType. Reports whether the ' +

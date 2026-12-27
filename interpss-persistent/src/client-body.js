@@ -2634,7 +2634,7 @@ return {
     // The vocabulary and its read-only query tools as a conversation view (order 3,
     // next to Diagram). The vocabulary comes from the plugin's shipped schema asset
     // and the tool list and parameter schemas from the Host's `ontologyManifest` —
-    // which builds them from the same `interpss_get_*` definitions the chat agent
+    // which builds them from the same `ipss_ontology_get_*` definitions the chat agent
     // calls — so the tab cannot drift from the tools. Pure helpers first, so the guard
     // can exercise the view's data rules without a DOM.
     function ontologyConcepts(vocabulary) {
