@@ -2,7 +2,7 @@
 
 Date: 2026-12-27. Investigation only. No production source, dependency, MCP tool, or skill was changed.
 
-This document is the Phase 0 deliverable named in [ontology_impl_plan.md](ontology_impl_plan.md). Phase 1 is not approved.
+This document is the Phase 0 deliverable named in [ontology_impl_plan.md](../ontology_impl_plan.md). Phase 0 did not approve Phase 1. Phase 1 was later started by request.
 
 ## 1. Recommendation
 

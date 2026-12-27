@@ -2,7 +2,7 @@
 
 Date: 2026-12-27. Phase 3 was started by request after the Phase 2 stop. Work stayed on the `ontology` branch. Nothing was merged.
 
-This document records the Phase 3 hardening named in [ontology_impl_plan.md](ontology_impl_plan.md). Phase 3 did not reopen the Phase 1 keep rules. The work stops here for review.
+This document records the Phase 3 hardening named in [ontology_impl_plan.md](../ontology_impl_plan.md). Phase 3 did not reopen the Phase 1 keep rules. The work stopped here for review.
 
 ## 1. Recommendation
 
@@ -16,7 +16,7 @@ Phase 3 pinned the query contract, added explicit error codes, shipped the vocab
 - Successful query replies carry those versions. Failures return `ok: false`, `error`, and `errorCode`.
 - A reversed branch lookup still returns the canonical ID, and now sets `storedId` false with a note that the requested ID is not a stored branch ID.
 - List replies are capped: 100 contingency/redispatch rows, 100 buses outside a voltage band, 200 substations. The full count is still returned, and `truncated` is true when the cap applied.
-- Codex plugin packaging copies the schema, [VOCABULARY.md](VOCABULARY.md), and [QUERY_CONTRACT.md](QUERY_CONTRACT.md) into the plugin archive. The bundled JAR is checked for `StudyQuery` and `QueryContract`.
+- Codex plugin packaging copies the schema, [VOCABULARY.md](../VOCABULARY.md), and [QUERY_CONTRACT.md](../QUERY_CONTRACT.md) into the plugin archive. The bundled JAR is checked for `StudyQuery` and `QueryContract`.
 
 ## 3. Error contract
 
@@ -53,4 +53,5 @@ Stale contingency results remain a successful reply with `mayBeStale` true.
 - Phase 1 keep rules already failed. Phase 3 hardens the unmerged Phase 1 and Phase 2 tools; it does not change that score.
 - Texas 2K after a converged ACLF happened to sit inside NERC P0 on this run. The payload cap was exercised with a custom band.
 - IEEE 118 and IEEE 9 regressions check identity, units, reversed IDs, and solved voltage. They do not repeat the IEEE 39 contingency table.
+- After Phase 3, DSH plugin 1.1.1 added an Ontology tab that reuses these query tools and this contract. See section 8 of [ontology_impl_plan.md](../ontology_impl_plan.md).
 - Query tools still load a case when the caller passes a path. `NO_CASE` applies when no path is given and no network is loaded. Chat tools already require a selected case before they call the bridge.

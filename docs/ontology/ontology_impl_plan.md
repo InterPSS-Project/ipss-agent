@@ -1,6 +1,16 @@
 # Open Ontology integration plan for `ipss-agent`
 
-Status: **stopped after Phase 3** (2026-12-27). Phase 3 was implemented on the `ontology` branch and stopped for review. See [PHASE3_FINDINGS.md](PHASE3_FINDINGS.md). Nothing was merged.
+Status: **Phases 0–3 implemented; Ontology tab added in plugin 1.1.1** (2026-12-27). The work is committed on the `ontology` branch and has not been merged into `master`. Phase records are in [findings/](findings/).
+
+| Document | Contents |
+| --- | --- |
+| [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json) | Source vocabulary schema and version pins |
+| [VOCABULARY.md](VOCABULARY.md) | Rendered vocabulary, domain rules, and query tools |
+| [QUERY_CONTRACT.md](QUERY_CONTRACT.md) | Reply fields, error codes, payload bounds, and the Ontology tab RPCs |
+| [findings/PHASE0_FINDINGS.md](findings/PHASE0_FINDINGS.md) | Open Ontology evaluation and arm A baseline |
+| [findings/PHASE1_FINDINGS.md](findings/PHASE1_FINDINGS.md) | Three-arm IEEE 39 test |
+| [findings/PHASE2_FINDINGS.md](findings/PHASE2_FINDINGS.md) | Voltage, sensitivity, redispatch, and substation queries |
+| [findings/PHASE3_FINDINGS.md](findings/PHASE3_FINDINGS.md) | Contract hardening, packaging, regression, and Texas 2K performance |
 
 ## 1. Goal and the question to settle
 
@@ -17,6 +27,10 @@ InterPSS remains the only source of network data and calculations. Open Ontology
 The third is an engineering choice. The agent sees rendered vocabulary, so an agent test cannot distinguish Open Ontology from a plain schema with the same content.
 
 ## 2. Current system
+
+### 2.1 Before the ontology work
+
+The plan was written against this baseline.
 
 | Surface | Mechanism |
 | --- | --- |
@@ -35,6 +49,17 @@ Facts that constrain the design:
 - Network object APIs live in `ipss-core`. Adapters live in `ipss-plugin`. Apache Jena is used there for CIM import and is not a dependency of `ipss-agent`.
 
 The older `ipss.ai.mcp` server is out of scope.
+
+### 2.2 On the `ontology` branch
+
+| Surface | Mechanism |
+| --- | --- |
+| DSH and `interpss-mcp` | Fifteen Node tools: the original eight plus seven read-only `interpss_get_*` query tools |
+| Codex plugin | The same fifteen tools plus the four Codex-only tools. The build copies the schema, `VOCABULARY.md`, and `QUERY_CONTRACT.md` into `plugins/ipss-agent/ontology/` |
+| Ontology tab (DSH 1.1.1) | A conversation view next to Diagram with a vocabulary browser and a query console for the seven query tools |
+| Java | `org.interpss.agent.query` reads the live `AclfNetwork` through `IpssAgentBridge` |
+
+The Ontology tab is backed by two Host RPCs, `ontologyManifest` and `runOntologyQuery`. Its vocabulary is the static module `interpss-persistent/lib/ontology-vocabulary.js`, which the client guard checks against the schema in this folder.
 
 ## 3. Open Ontology v0.1 constraints
 
@@ -78,7 +103,7 @@ Rules:
 - **Ratings.** Every loading percentage states its rating basis. In the current IEEE 39 results, base-case `Loading%` uses rating A (600 for most lines), while contingency `LoadingPercent` uses 690, which matches rating B.
 - **AC and DC.** Base-case loading comes from AC load flow, and contingency loading comes from DC analysis. They are not directly comparable.
 
-Deferred: substations, node-breaker connectivity, three-winding transformers, HVDC, and stability. The IEEE 39 CDF case contains no substation objects.
+Phase 2 added `Sensitivity`, `Substation`, `NBNode`, and `NBSwitch`, plus voltage-limit fields on `Bus`. The IEEE 39 CDF case contains no substation objects, so substations use a separate node-breaker fixture. Still deferred: three-winding transformers, HVDC, and stability.
 
 ## 6. Phase 0: investigation and go/no-go
 
@@ -89,7 +114,7 @@ No changes to production source, dependencies, MCP tools, or skills.
 3. **Write the question set** and score arm A, the current agent.
 4. **Decide what is missing.** If arm A already answers nearly everything correctly, stop.
 
-Deliverable: one document, `docs/ontology/PHASE0_FINDINGS.md`, containing the evaluation, fixture recipe, question set, baseline scores, proposed tool contracts, and a go/no-go recommendation. Stop for review.
+Deliverable: one document, `docs/ontology/findings/PHASE0_FINDINGS.md`, containing the evaluation, fixture recipe, question set, baseline scores, proposed tool contracts, and a go/no-go recommendation. Stop for review.
 
 Phase 0 findings were written on 2026-12-27. Arm A later scored 60/60, so the stop rule applies.
 
@@ -175,10 +200,16 @@ The existing test suites must also pass. With 60 runs per arm, treat a result cl
 
 ## 8. After Phase 1
 
-Only the parts that passed continue.
+The plan allowed only the parts that passed to continue. Phases 1, 2, and 3 were each started by request despite the earlier stop recommendations.
 
-- **Phase 2, scope:** voltage limits, generator sensitivities, redispatch context, and a node-breaker fixture for substations. Implemented on 2026-12-27; see [PHASE2_FINDINGS.md](PHASE2_FINDINGS.md). Stop for review.
-- **Phase 3, hardening:** version pinning, error contracts, Codex plugin packaging, and performance on Texas 2K. IEEE 118 is a regression case, not a scale test. Implemented on 2026-12-27; see [PHASE3_FINDINGS.md](PHASE3_FINDINGS.md). Stop for review.
+- **Phase 2, scope:** voltage limits, generator sensitivities, redispatch context, and a node-breaker fixture for substations. Implemented on 2026-12-27; see [PHASE2_FINDINGS.md](findings/PHASE2_FINDINGS.md).
+- **Phase 3, hardening:** version pinning, error contracts, Codex plugin packaging, and performance on Texas 2K. IEEE 118 is a regression case, not a scale test. Implemented on 2026-12-27; see [PHASE3_FINDINGS.md](findings/PHASE3_FINDINGS.md).
+- **Ontology tab, plugin 1.1.1:** a DSH view that browses the vocabulary and runs the seven query tools against the case selected in the InterPSS tab. Added after Phase 3 with no Java changes. See [interpss-tools.md](../interpss-tools.md).
+
+Open items:
+
+- `scripts/build-codex-plugin.mjs` copies only `index.js`, `headless.js`, and `mcp-runtime.js`. Since 1.1.1, `index.js` imports `./ontology-vocabulary.js`, so the next Codex plugin build needs that module copied too.
+- The Phase 1 keep rules failed. No later agent-score test has been run.
 
 ## 9. Tool contract requirements
 
@@ -190,9 +221,9 @@ Every new tool must:
 - return explicit errors for no loaded case, unknown ID, and missing results
 - report when results may be out of date
 
-The last item is new work. The contingency CSV has no run identifier, and a Groovy or OptAdj change can leave earlier result files in place. Phase 0 must propose how to detect this.
+The contingency CSV has no run identifier, and a Groovy or OptAdj change can leave earlier result files in place. CA runs now store a network fingerprint in the sidecar, and the contingency queries report `mayBeStale` when it no longer matches.
 
-Phase 1 needs only an ID resolver and a neighborhood query. Do not build a loader, validator, action service, or provenance service as separate components unless Phase 1 shows a need.
+The implemented contract is in [QUERY_CONTRACT.md](QUERY_CONTRACT.md). No separate loader, validator, action service, or provenance service was built.
 
 ## 10. Risks
 
@@ -201,8 +232,9 @@ Phase 1 needs only an ID resolver and a neighborhood query. Do not build a loade
 | Tool benefits are credited to the ontology | Three-arm test |
 | Upstream breaking changes | Pin a commit; keep the plain-schema alternative |
 | Answers mix stale and current results | Staleness reporting; dedicated test questions |
-| IEEE 39 results do not generalize | Repeat on a PSS/E case before Phase 3 |
-| Extra tools make tool selection worse | Check for losses against arm A |
+| IEEE 39 results do not generalize | Repeat on a PSS/E case before Phase 3. Phase 3 added IEEE 9 RAW and Texas 2K query tests |
+| Extra tools make tool selection worse | Check for losses against arm A. Arm B scored 57/60 against A's 60/60 |
+| Shipped vocabulary drifts from the schema | The client guard compares `lib/ontology-vocabulary.js` with the schema |
 
 ## 11. Decisions recorded
 
@@ -221,4 +253,4 @@ Accepted on 2026-12-27 from the Phase 0 findings:
 6. Arm A is scored before any Phase 1 implementation.
 7. Stale contingency results are detected with a network fingerprint in the CA sidecar.
 
-Arm A scored 60/60 on 2026-12-27. Phase 1 was later reopened, implemented on the `ontology` branch, and scored. See [PHASE1_FINDINGS.md](PHASE1_FINDINGS.md). The keep rules failed, so Phase 1 stops without merging.
+Arm A scored 60/60 on 2026-12-27. Phase 1 was later reopened, implemented on the `ontology` branch, and scored. See [PHASE1_FINDINGS.md](findings/PHASE1_FINDINGS.md). The keep rules failed. Phases 2 and 3 and the Ontology tab followed on the same branch, which remains unmerged.

@@ -2,11 +2,13 @@
 
 Date: 2026-12-27. Phase 2 was started by request after the Phase 1 stop. Work stayed on the `ontology` branch. Nothing was merged.
 
-This document records the Phase 2 implementation named in [ontology_impl_plan.md](ontology_impl_plan.md). Phase 2 did not define a three-arm score gate. The work stops here for review.
+This document records the Phase 2 implementation named in [ontology_impl_plan.md](../ontology_impl_plan.md). Phase 2 did not define a three-arm score gate. Phase 3 followed by request.
 
 ## 1. Recommendation
 
 **Stop for review. Do not start Phase 3.**
+
+This was the recommendation at the end of Phase 2. Phase 3 was later implemented by request; see [PHASE3_FINDINGS.md](PHASE3_FINDINGS.md).
 
 Phase 2 added read-only study queries for the four deferred topics: voltage limits, generator sensitivities, redispatch context, and a node-breaker substation fixture. InterPSS remains the source of instances. The new tools do not run OptAdj, do not mutate the network, and do not load Open Ontology.
 
@@ -21,7 +23,7 @@ Read-only tools, appended to `createChatToolDefinitions`:
 
 Java query code lives in `org.interpss.agent.query.StudyQuery`. `NetworkQuery` now also resolves substations, node-breaker nodes, and switches, and returns solved bus voltage plus a usable case `vLimit`.
 
-Vocabulary updates are in [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json) and [VOCABULARY.md](VOCABULARY.md).
+Vocabulary updates are in [interpss-vocabulary.schema.json](../interpss-vocabulary.schema.json) and [VOCABULARY.md](../VOCABULARY.md).
 
 ## 3. Fixtures
 

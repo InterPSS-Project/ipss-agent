@@ -2,7 +2,7 @@
 
 Date: 2026-12-27. Phase 1 was reopened by request after the Phase 0 stop. Work stayed on the `ontology` branch. Nothing was merged.
 
-This document records the Phase 1 fixture, tools, vocabulary, and scores named in [ontology_impl_plan.md](ontology_impl_plan.md).
+This document records the Phase 1 fixture, tools, vocabulary, and scores named in [ontology_impl_plan.md](../ontology_impl_plan.md).
 
 ## 1. Recommendation
 
@@ -16,7 +16,7 @@ This document records the Phase 1 fixture, tools, vocabulary, and scores named i
 
 Arm A was already at the ceiling, so a 10-point gain was impossible on this 12-question set. Arms B and C also lost points on the reversed branch ID. The keep rules therefore fail even without the ceiling argument.
 
-Leave the Phase 1 tools, fingerprint sidecar, and vocabulary unmerged unless a later study uses a harder question set that the current agent actually misses. Phase 2 was later implemented by request; see [PHASE2_FINDINGS.md](PHASE2_FINDINGS.md).
+Leave the Phase 1 tools, fingerprint sidecar, and vocabulary unmerged unless a later study uses a harder question set that the current agent actually misses. Phases 2 and 3 were later implemented by request on the same branch; see [PHASE2_FINDINGS.md](PHASE2_FINDINGS.md) and [PHASE3_FINDINGS.md](PHASE3_FINDINGS.md).
 
 ## 2. What was built
 
@@ -28,7 +28,7 @@ Read-only tools, added to `createChatToolDefinitions` so DSH, `interpss-mcp`, an
 
 Java query code lives in `org.interpss.agent.query`. Contingency runs now write `networkFingerprint` and `ratingProvider` into the existing sidecar. A later contingency-context read reports `mayBeStale` when the live fingerprint does not match.
 
-The IEEE 39 fixture inputs, settings, and expected answers are under `src/test/resources/cases/ieee39/`. Arm C vocabulary is [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json), rendered as [VOCABULARY.md](VOCABULARY.md).
+The IEEE 39 fixture inputs, settings, and expected answers are under `src/test/resources/cases/ieee39/`. Arm C vocabulary is [interpss-vocabulary.schema.json](../interpss-vocabulary.schema.json), rendered as [VOCABULARY.md](../VOCABULARY.md).
 
 `scripts/ontology-p1-tool.mjs` is a one-shot caller used only for this proxy test. `--prepare-ieee39` loads the case, applies the limit script, and runs ACLF in that same process so the live-network tools see the rated study.
 
@@ -79,6 +79,6 @@ The existing Java, MCP, client, and Codex plugin checks passed on the feature br
 ## 7. Caveats
 
 - Arm A was scored before the tools existed. Arms B and C were scored after the tools and vocabulary were added to the tree.
-- The reversed-ID lookup made Q7 easier to misread. A later tool contract should return the canonical ID and still say that the requested reversed ID is not a stored branch ID.
+- The reversed-ID lookup made Q7 easier to misread. A later tool contract should return the canonical ID and still say that the requested reversed ID is not a stored branch ID. Phase 3 added `storedId` for this; the score was not rerun.
 - The fingerprint sidecar remains a useful CA improvement. It does not need an ontology.
 - A later study can reopen the work only with a harder question set that the current agent misses, preferably through Codex or DSH rather than a file-reading proxy.
