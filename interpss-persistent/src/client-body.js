@@ -2730,12 +2730,13 @@ return {
       const [result, setResult] = React.useState(null)
       const [queryError, setQueryError] = React.useState(null)
       // Hide/show: each panel header carries a toggle; a hidden panel collapses to its
-      // header so the other panel gets the full width. Declared after every other state
-      // so the guard's index-addressed overrides keep their positions.
+      // header so the other panel gets the full width. Default layout: Query open,
+      // Concepts and Processes hidden (the right column shrunk to its headers). Declared
+      // after every other state so the guard's index-addressed overrides keep their positions.
       const [queryOpen, setQueryOpen] = React.useState(true)
-      const [conceptsOpen, setConceptsOpen] = React.useState(true)
+      const [conceptsOpen, setConceptsOpen] = React.useState(false)
       const [processId, setProcessId] = React.useState('')
-      const [processesOpen, setProcessesOpen] = React.useState(true)
+      const [processesOpen, setProcessesOpen] = React.useState(false)
 
       React.useEffect(() => {
         let alive = true
@@ -3017,13 +3018,15 @@ return {
 
       // Two columns: Query on the left; the right column stacks Concepts above Processes,
       // so the process catalog stays visible beside a long query result instead of being
-      // pushed below the whole row.
+      // pushed below the whole row. When both right panels are hidden the column shrinks to
+      // its headers, and Query takes the rest of the width.
+      const rightOpen = conceptsOpen || processesOpen
       return React.createElement('div', { style: { padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' } },
         caseRow,
         header,
         React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'flex-start' } },
           queryPanel,
-          React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px', flex: '1 1 340px', minWidth: 0 } },
+          React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px', flex: rightOpen ? '1 1 340px' : '0 0 auto', minWidth: 0 } },
             conceptPanel,
             processPanel)))
     }
