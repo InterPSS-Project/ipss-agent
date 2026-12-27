@@ -1,6 +1,6 @@
 # Phase 4 findings: business process coverage
 
-Date: 2026-12-27. Phase 4 was started by request after the Ontology tab. Work stayed on the `ontology` branch and is uncommitted. Nothing was merged.
+Date: 2026-12-27. Phase 4 was started by request after the Ontology tab. Work stayed on the `ontology` branch (committed as `5f990544`; the DSH plugin 1.1.1 package rebuilt from it is installed in the `desktop` profile). Nothing was merged.
 
 This document records the Phase 4 expansion named in [ontology_impl_plan.md](../ontology_impl_plan.md). The processes come from the DSH, load-flow adjustment, batch, one-line diagram, and Codex user guides, and from the two ACLF diagnosis skills.
 
@@ -52,7 +52,7 @@ Phase 4 extends the vocabulary from network objects to the business processes ar
 ## 6. Caveats
 
 - No agent-score test was run for the new tools. The Phase 1 keep rules still failed.
-- The Ontology tab was verified with the client guard's renderer. It was not opened in a running DSH session.
+- The Ontology tab is now verified in the running DSH 1.1.1 plugin: Vocabulary v2 shows 27 concepts, the Processes panel lists the 11 processes, and the query selector lists all 10 tools. The three Java-backed Phase 4 queries (study context, ACLF context, OptAdj result) need the app restarted so its JVM loads the rebuilt uber JAR; before the restart they return `this bridge JAR has no get…Context entry point; rebuild the uber JAR`.
 - `approxDropPu` ignores transformer taps, so transformer rows can differ from the solved drop.
 - The reactive balance does not account for HVDC separately. Any such contribution appears in `residualMvar`.
 - `runConfigs` describes the next run. It does not record the settings of an earlier run.

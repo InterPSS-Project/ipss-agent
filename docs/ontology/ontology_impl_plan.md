@@ -1,6 +1,6 @@
 # Open Ontology integration plan for `ipss-agent`
 
-Status: **Phases 0–4 implemented; Ontology tab added in plugin 1.1.1** (2026-12-27). Phases 0–3 and the Ontology tab are committed on the `ontology` branch. Phase 4 is uncommitted work on the same branch. Nothing has been merged into `master`. Phase records are in [findings/](findings/).
+Status: **Phases 0–4 implemented; Ontology tab added in plugin 1.1.1** (2026-12-27). Phases 0–3, the Ontology tab and Phase 4 are committed on the `ontology` branch (Phase 4: `5f990544`). Nothing has been merged into `master`. Phase records are in [findings/](findings/).
 
 | Document | Contents |
 | --- | --- |

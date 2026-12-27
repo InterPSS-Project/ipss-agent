@@ -3291,6 +3291,7 @@ check('the Ontology tab puts the Query panel before the Concepts panel',
     const vocab = ontologyVocabulary();
     const manifest = {
       ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
+      processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
         name: 'interpss_get_network_entity',
         title: 'InterPSS network entity',
@@ -3303,8 +3304,13 @@ check('the Ontology tab puts the Query panel before the Concepts panel',
     const row = tree && tree.kids && tree.kids[2];
     const panels = row && row.kids ? row.kids : [];
     const first = panels.length > 0 ? JSON.stringify(panels[0]) : '';
-    const second = panels.length > 1 ? JSON.stringify(panels[1]) : '';
-    return first.indexOf('Run query') >= 0 && second.indexOf('Concepts') >= 0;
+    const right = panels.length > 1 ? panels[1] : null;
+    const second = right !== null ? JSON.stringify(right) : '';
+    const rightStyle = right && right.props && right.props.style ? right.props.style : {};
+    // Query on the left; Concepts and Processes stacked in one right column.
+    return panels.length === 2 && first.indexOf('Run query') >= 0
+      && rightStyle.flexDirection === 'column'
+      && second.indexOf('Concepts') >= 0 && second.indexOf('Processes') >= 0;
   })());
 
 check('the Ontology tab can hide and show each panel',

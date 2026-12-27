@@ -2880,7 +2880,7 @@ return {
             typeof spec.description === 'string' ? spec.description : ''))
       })
 
-      const conceptPanel = React.createElement('div', { style: { ...sectionStyle, flex: conceptsOpen ? '1 1 340px' : '0 0 auto' } },
+      const conceptPanel = React.createElement('div', { style: { ...sectionStyle, flex: '0 0 auto' } },
         panelHeader('Concepts', conceptsOpen, () => setConceptsOpen(!conceptsOpen), 'Concepts'),
         conceptsOpen
           ? React.createElement(React.Fragment, null,
@@ -3015,13 +3015,17 @@ return {
                 style: panelToggleStyle,
               }, name))))))
 
+      // Two columns: Query on the left; the right column stacks Concepts above Processes,
+      // so the process catalog stays visible beside a long query result instead of being
+      // pushed below the whole row.
       return React.createElement('div', { style: { padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' } },
         caseRow,
         header,
         React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'flex-start' } },
           queryPanel,
-          conceptPanel),
-        processPanel)
+          React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px', flex: '1 1 340px', minWidth: 0 } },
+            conceptPanel,
+            processPanel)))
     }
 
     function InterPssView(props) {
