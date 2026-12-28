@@ -289,10 +289,13 @@ try {
   const processes = JSON.parse(await readFile(join(PLUGIN, 'ontology', 'interpss-processes.json'), 'utf8'))
   assert.equal(processes.vocabularyVersion, 2)
   assert.equal(processes.processes.length, 11)
-  assert.equal(vocabulary.contractVersion, 2)
+  assert.equal(vocabulary.contractVersion, 3)
   const entitySchema = listed.tools.find((entry) => entry.name === 'ipss_onto_get_network_entity').inputSchema
   assert.deepEqual(entitySchema.required, ['entityType', 'id'])
   assert.ok(entitySchema.properties.entityType.enum.includes('Bus'))
+  const neighborhoodSchema = listed.tools.find((entry) => entry.name === 'ipss_onto_get_neighborhood').inputSchema
+  assert.deepEqual(neighborhoodSchema.required, ['entityType', 'id'])
+  assert.deepEqual(neighborhoodSchema.properties.entityType.enum, ['Bus', 'Branch', 'Generator', 'Load', 'Substation', 'NBNode'])
   const jarListing = execFileSync('jar', ['tf', join(PLUGIN, 'runtime', 'ipss-agent-cmd-1.0.0-uber.jar')], {
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,

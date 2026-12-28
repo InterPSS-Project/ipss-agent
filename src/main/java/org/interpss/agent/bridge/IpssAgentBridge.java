@@ -458,15 +458,17 @@ public final class IpssAgentBridge {
     }
 
     /**
-     * Read-only neighborhood of a bus, branch, generator, or load. {@code hops}
-     * is limited to {@link NetworkQuery#MAX_HOPS}. An optional outage branch is
-     * removed from the topology walk without mutating the network.
+     * Read-only neighborhood of the object named by entity type and InterPSS ID:
+     * a bus, branch, generator, load, substation, or node. {@code hops} is limited
+     * to {@link NetworkQuery#MAX_HOPS}. An optional outage branch is removed from
+     * the topology walk without mutating the network.
      */
-    public synchronized String getNeighborhood(String format, String absoluteCasePath, String id,
-            int hops, String outageBranchId) {
+    public synchronized String getNeighborhood(String format, String absoluteCasePath, String entityType,
+            String id, int hops, String outageBranchId) {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
-            return GSON.toJson(NetworkQuery.neighborhood(net, queryContext(), id, hops, outageBranchId));
+            return GSON.toJson(NetworkQuery.neighborhood(net, queryContext(), entityType, id, hops,
+                    outageBranchId));
         } catch (Exception e) {
             return queryError(e);
         }

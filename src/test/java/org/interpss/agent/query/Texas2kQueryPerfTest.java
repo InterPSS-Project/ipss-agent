@@ -43,7 +43,7 @@ class Texas2kQueryPerfTest {
 
         AclfBranch branch = firstActiveBranch(net);
         long neighborhoodStart = System.nanoTime();
-        JsonObject neighborhood = NetworkQuery.neighborhood(net, ctx, branch.getId(), 2, null);
+        JsonObject neighborhood = NetworkQuery.neighborhood(net, ctx, "Branch", branch.getId(), 2, null);
         long neighborhoodMs = (System.nanoTime() - neighborhoodStart) / 1_000_000L;
         assertThat(neighborhood.getAsJsonArray("buses").size()).isPositive();
         assertThat(neighborhoodMs).isLessThan(2_000L);

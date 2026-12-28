@@ -49,7 +49,7 @@ class PsseQueryRegressionTest {
             assertThat(entity.get("storedId").getAsBoolean()).isFalse();
         }
 
-        JsonObject neighborhood = NetworkQuery.neighborhood(net, ctx, "Bus4", 1, null);
+        JsonObject neighborhood = NetworkQuery.neighborhood(net, ctx, "Bus", "Bus4", 1, null);
         assertThat(neighborhood.getAsJsonArray("branches").size()).isPositive();
 
         JsonObject voltage = StudyQuery.voltageContext(net, ctx, "Bus1", "nerc_p1", null, null);

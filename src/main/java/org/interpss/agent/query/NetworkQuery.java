@@ -40,9 +40,12 @@ import com.interpss.core.net.nb.NBSwitch;
 public final class NetworkQuery {
 
     public static final int MAX_HOPS = 2;
-    /** Live-network types accepted by {@link #entity}, in the order the untyped lookup tries them. */
+    /** Live-network types accepted by {@link #entity}. */
     static final List<String> ENTITY_TYPES = List.of(
             "StudyCase", "Bus", "Branch", "Substation", "Generator", "Load", "NBNode", "NBSwitch");
+    /** Live-network types a {@link #neighborhood} walk can start from. */
+    static final List<String> NEIGHBORHOOD_TYPES = List.of(
+            "Bus", "Branch", "Generator", "Load", "Substation", "NBNode");
     private static final Pattern BRANCH_ID =
             Pattern.compile("^(.+)->(.+)\\((.+)\\)$");
 
@@ -50,7 +53,7 @@ public final class NetworkQuery {
     }
 
     public static JsonObject entity(AclfNetwork net, QueryContext ctx, String entityType, String rawId) {
-        Resolved resolved = resolveTyped(net, ctx, entityType, rawId);
+        Resolved resolved = resolveTyped(net, ctx, ENTITY_TYPES, entityType, rawId);
         JsonObject out = base(ctx);
         out.addProperty("ok", true);
         out.addProperty("type", resolved.type);
@@ -70,19 +73,15 @@ public final class NetworkQuery {
         return out;
     }
 
-    public static JsonObject neighborhood(AclfNetwork net, QueryContext ctx, String rawId,
-            int hops, String outageBranchId) {
+    public static JsonObject neighborhood(AclfNetwork net, QueryContext ctx, String entityType,
+            String rawId, int hops, String outageBranchId) {
         if (hops < 0 || hops > MAX_HOPS) {
             throw QueryException.invalid("hops must be between 0 and " + MAX_HOPS);
         }
-        Resolved seed = resolve(net, ctx, rawId);
+        Resolved seed = resolveTyped(net, ctx, NEIGHBORHOOD_TYPES, entityType, rawId);
         String outageId = null;
         if (outageBranchId != null && !outageBranchId.isBlank()) {
-            Resolved outage = resolve(net, ctx, outageBranchId);
-            if (!"Branch".equals(outage.type)) {
-                throw QueryException.invalid("outageBranchId must be a branch: " + outageBranchId);
-            }
-            outageId = outage.canonicalId;
+            outageId = resolveTyped(net, ctx, NEIGHBORHOOD_TYPES, "Branch", outageBranchId).canonicalId;
         }
         Map<String, Integer> busHops = walk(net, seedBusIds(net, seed), hops, outageId);
         JsonObject out = base(ctx);
@@ -162,7 +161,7 @@ public final class NetworkQuery {
             item.addProperty("sourceFile", csv.getFileName().toString());
             item.addProperty("sourceKey", row.outageBranchId + " / " + row.branchId);
 
-            JsonObject nearby = neighborhood(net, ctx, row.branchId, MAX_HOPS, row.outageBranchId);
+            JsonObject nearby = neighborhood(net, ctx, "Branch", row.branchId, MAX_HOPS, row.outageBranchId);
             item.add("nearbyGenerators", nearby.getAsJsonArray("generators"));
             matches.add(item);
         }
@@ -238,31 +237,21 @@ public final class NetworkQuery {
         };
     }
 
-    private static Resolved resolveTyped(AclfNetwork net, QueryContext ctx, String entityType, String rawId) {
+    private static Resolved resolveTyped(AclfNetwork net, QueryContext ctx, List<String> allowed,
+            String entityType, String rawId) {
         if (entityType == null || entityType.isBlank()) {
-            throw QueryException.invalid("entityType is required; use one of " + String.join(", ", ENTITY_TYPES));
+            throw QueryException.invalid("entityType is required; use one of " + String.join(", ", allowed));
         }
         String type = entityType.trim();
-        if (!ENTITY_TYPES.contains(type)) {
+        if (!allowed.contains(type)) {
             throw QueryException.invalid("unsupported entityType: " + entityType
-                    + "; use one of " + String.join(", ", ENTITY_TYPES));
+                    + "; use one of " + String.join(", ", allowed));
         }
         Resolved resolved = resolveAs(net, ctx, type, requireId(rawId));
         if (resolved == null) {
             throw new QueryException(QueryContract.UNKNOWN_ID, "unknown ID: " + rawId + " for " + type);
         }
         return resolved;
-    }
-
-    private static Resolved resolve(AclfNetwork net, QueryContext ctx, String rawId) {
-        String id = requireId(rawId);
-        for (String type : ENTITY_TYPES) {
-            Resolved resolved = resolveAs(net, ctx, type, id);
-            if (resolved != null) {
-                return resolved;
-            }
-        }
-        throw QueryException.unknownId(rawId);
     }
 
     private static String requireId(String rawId) {

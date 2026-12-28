@@ -1,6 +1,6 @@
 # Query contract
 
-Pinned versions: `contractVersion` 2, `vocabularyVersion` 2.
+Pinned versions: `contractVersion` 3, `vocabularyVersion` 2.
 
 This contract covers the ten read-only `ipss_onto_get_*` tools listed in [VOCABULARY.md](VOCABULARY.md). The versions are defined in `QueryContract.java` and repeated in [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json).
 
@@ -24,7 +24,7 @@ Failures from the Java query layer return `ok: false`, `error`, `errorCode`, and
 | --- | --- |
 | `NO_CASE` | No live network is loaded and no case path was given. |
 | `LOAD_FAILED` | The case path could not be loaded. |
-| `UNKNOWN_ID` | The requested InterPSS ID does not resolve. For `ipss_onto_get_network_entity`, no object of the requested `entityType` has that ID. |
+| `UNKNOWN_ID` | The requested InterPSS ID does not resolve. For `ipss_onto_get_network_entity` and `ipss_onto_get_neighborhood`, no object of the requested `entityType` has that ID. |
 | `AMBIGUOUS_ID` | A name matches more than one substation, node, or switch. |
 | `MISSING_RESULTS` | The contingency CSV or an OptAdj CSV for this case/copy is absent. |
 | `NOT_SOLVED` | AC load flow has not converged. Required for voltage and `QVOLTAGE`. |
@@ -40,6 +40,8 @@ Stale contingency results are not an error. The reply sets `mayBeStale` true and
 ## Entity IDs
 
 An InterPSS ID is unique only within its entity type. `ipss_onto_get_network_entity` requires `entityType` and `id` and searches only objects of that type. `entityType` is one of `StudyCase`, `Bus`, `Branch`, `Generator`, `Load`, `Substation`, `NBNode`, or `NBSwitch`.
+
+`ipss_onto_get_neighborhood` also requires `entityType` and `id` to name the object the walk starts from. It accepts `Bus`, `Branch`, `Generator`, `Load`, `Substation`, or `NBNode`. Its optional `outageBranchId` is looked up among branches only.
 
 ## Branch IDs
 

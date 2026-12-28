@@ -55,7 +55,7 @@ class Ieee118QueryTest {
         assertThat(reversed.get("id").getAsString()).isEqualTo(first.getId());
         assertThat(reversed.get("storedId").getAsBoolean()).isFalse();
 
-        JsonObject neighborhood = NetworkQuery.neighborhood(net, ctx, "Bus1", 1, null);
+        JsonObject neighborhood = NetworkQuery.neighborhood(net, ctx, "Bus", "Bus1", 1, null);
         assertThat(neighborhood.getAsJsonArray("buses").size()).isGreaterThan(1);
 
         JsonObject voltage = StudyQuery.voltageContext(net, ctx, "Bus1", "nerc_p0", null, null);

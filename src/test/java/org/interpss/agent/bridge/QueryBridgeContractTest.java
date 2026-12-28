@@ -47,6 +47,14 @@ class QueryBridgeContractTest {
         assertThat(entity.get("vocabularyVersion").getAsInt()).isEqualTo(QueryContract.VOCABULARY_VERSION);
         assertThat(entity.get("storedId").getAsBoolean()).isTrue();
 
+        JsonObject neighborhood = JsonParser.parseString(
+                bridge.getNeighborhood("ieee", casePath, "Bus", "Bus1", 1, "")).getAsJsonObject();
+        assertThat(neighborhood.get("ok").getAsBoolean()).isTrue();
+        assertThat(neighborhood.get("type").getAsString()).isEqualTo("Bus");
+        JsonObject untypedNeighborhood = JsonParser.parseString(
+                bridge.getNeighborhood("ieee", casePath, "", "Bus1", 1, "")).getAsJsonObject();
+        assertThat(untypedNeighborhood.get("errorCode").getAsString()).isEqualTo(QueryContract.INVALID_ARGUMENT);
+
         String root = AgentTestSupport.projectRootPath("").toString();
         String results = casePath + "-missing-results";
         JsonObject study = JsonParser.parseString(

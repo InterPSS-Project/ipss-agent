@@ -134,7 +134,8 @@ class NetworkQueryTest {
 
     @Test
     void twoHopNeighborhoodAfterTheNamedOutageFindsTheExpectedGenerators() {
-        JsonObject neighborhood = NetworkQuery.neighborhood(net, ctx, "Bus8->Bus5(1)", 2, "Bus7->Bus6(1)");
+        JsonObject neighborhood = NetworkQuery.neighborhood(net, ctx, "Branch", "Bus8->Bus5(1)", 2,
+                "Bus7->Bus6(1)");
         Set<String> gens = new HashSet<>();
         JsonArray generators = neighborhood.getAsJsonArray("generators");
         for (int i = 0; i < generators.size(); i++) {
@@ -143,6 +144,33 @@ class NetworkQueryTest {
         }
         assertThat(gens).contains("Bus31-G1@2", "Bus39-G1@2");
         assertThat(neighborhood.get("outageBranchId").getAsString()).isEqualTo("Bus7->Bus6(1)");
+    }
+
+    @Test
+    void neighborhoodStartsFromTheRequestedEntityType() {
+        AclfLoad load = net.createAclfLoadUIDLookupTable(false).values().stream()
+                .filter(candidate -> "Bus3-L1".equals(candidate.getName()))
+                .findFirst().orElseThrow();
+        load.setName("Bus16");
+
+        JsonObject fromBus = NetworkQuery.neighborhood(net, ctx, "Bus", "Bus16", 0, null);
+        assertThat(fromBus.get("type").getAsString()).isEqualTo("Bus");
+        assertThat(fromBus.getAsJsonArray("buses").get(0).getAsJsonObject().get("id").getAsString())
+                .isEqualTo("Bus16");
+
+        JsonObject fromLoad = NetworkQuery.neighborhood(net, ctx, "Load", "Bus16", 0, null);
+        assertThat(fromLoad.get("type").getAsString()).isEqualTo("Load");
+        assertThat(fromLoad.getAsJsonArray("buses").get(0).getAsJsonObject().get("id").getAsString())
+                .isEqualTo("Bus3");
+
+        assertThatThrownBy(() -> NetworkQuery.neighborhood(net, ctx, "Generator", "Bus16", 1, null))
+                .isInstanceOfSatisfying(QueryException.class,
+                        e -> assertThat(e.code()).isEqualTo(QueryContract.UNKNOWN_ID));
+        for (String type : new String[] {null, " ", "StudyCase", "NBSwitch"}) {
+            assertThatThrownBy(() -> NetworkQuery.neighborhood(net, ctx, type, "Bus16", 1, null))
+                    .isInstanceOfSatisfying(QueryException.class,
+                            e -> assertThat(e.code()).isEqualTo(QueryContract.INVALID_ARGUMENT));
+        }
     }
 
     @Test

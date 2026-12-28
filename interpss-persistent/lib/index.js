@@ -5335,6 +5335,7 @@ function readQueryTool(ctx, spec) {
 }
 
 const NETWORK_ENTITY_TYPES = ['StudyCase', 'Bus', 'Branch', 'Generator', 'Load', 'Substation', 'NBNode', 'NBSwitch']
+const NEIGHBORHOOD_ENTITY_TYPES = ['Bus', 'Branch', 'Generator', 'Load', 'Substation', 'NBNode']
 
 function getNetworkEntityTool(ctx) {
   return readQueryTool(ctx, {
@@ -5381,15 +5382,22 @@ function getNeighborhoodTool(ctx) {
     name: 'ipss_onto_get_neighborhood',
     title: 'InterPSS neighborhood',
     description:
-      'Read the buses, branches, generators, and loads within N hops of a bus or branch on the live network. ' +
+      'Read the buses, branches, generators, and loads within N hops of the live-network object named by ' +
+      'entityType and InterPSS ID. IDs are unique only within an entity type, so the lookup searches only ' +
+      'objects of entityType. ' +
       'hops defaults to 1 and cannot exceed 2. An optional outageBranchId removes that branch from the walk ' +
       'without mutating the network. Branch IDs accept either endpoint order. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
       type: 'object',
       additionalProperties: false,
-      required: ['id'],
+      required: ['entityType', 'id'],
       properties: {
-        id: { type: 'string', description: 'Bus, branch, generator, or load ID to walk from.' },
+        entityType: {
+          type: 'string',
+          enum: NEIGHBORHOOD_ENTITY_TYPES,
+          description: 'Type of the object to walk from, for example Bus or Branch.',
+        },
+        id: { type: 'string', description: 'InterPSS ID of the object to walk from, for example Bus16 or Bus16->Bus15(1).' },
         hops: { type: 'integer', description: 'Hop limit, default 1, maximum 2.' },
         outageBranchId: { type: 'string', description: 'Optional branch ID to treat as outaged during the walk.' },
         case: CASE_ARG,
@@ -5399,12 +5407,14 @@ function getNeighborhoodTool(ctx) {
       if (typeof prepared.bridge.getNeighborhood !== 'function') {
         return { ok: false, error: 'this bridge has no getNeighborhood entry point; rebuild the uber JAR', source: prepared.source }
       }
+      const entityType = typeof args.entityType === 'string' ? args.entityType.trim() : ''
+      if (entityType === '') return { ok: false, error: 'entityType is required', source: 'argument' }
       const id = typeof args.id === 'string' ? args.id.trim() : ''
       if (id === '') return { ok: false, error: 'id is required', source: 'argument' }
       const hops = typeof args.hops === 'number' && Number.isInteger(args.hops) ? args.hops : 1
       const outage = typeof args.outageBranchId === 'string' ? args.outageBranchId : ''
       const parsed = JSON.parse(await prepared.bridge.getNeighborhood(
-        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, id, hops, outage))
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, entityType, id, hops, outage))
       return jsonToolResult(parsed, prepared.source, prepared.target)
     },
   })
@@ -5868,12 +5878,12 @@ export function createJavaBridgeProvider() {
       }
       return bridge.getNetworkEntity(format, absCase, entityType, id)
     },
-    async getNeighborhood(format, absCase, id, hops, outageBranchId) {
+    async getNeighborhood(format, absCase, entityType, id, hops, outageBranchId) {
       const bridge = await ensureBridge(rootFor(absCase))
       if (typeof bridge.getNeighborhood !== 'function') {
         return JSON.stringify({ ok: false, error: 'this bridge JAR has no getNeighborhood entry point; rebuild the uber JAR' })
       }
-      return bridge.getNeighborhood(format, absCase, id, hops, outageBranchId || '')
+      return bridge.getNeighborhood(format, absCase, entityType, id, hops, outageBranchId || '')
     },
     async getContingencyContext(format, absCase, absResults, stem, monitoredBranchId, outageBranchId, minLoadingPct) {
       const bridge = await ensureBridge(rootFor(absCase))
