@@ -436,7 +436,7 @@ public final class NetworkQuery {
         return fields;
     }
 
-    private static JsonObject genFields(AclfGen gen, String genId) {
+    static JsonObject genFields(AclfGen gen, String genId) {
         JsonObject fields = new JsonObject();
         fields.addProperty("id", genId);
         AclfBus bus = (AclfBus) gen.getParentBus();

@@ -481,6 +481,21 @@ public final class IpssAgentBridge {
     public synchronized String getContingencyContext(String format, String absoluteCasePath,
             String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
             double minLoadingPct) {
+        return contingencyContext(format, absoluteCasePath, absoluteResultsDir, stem, monitoredBranchId,
+                outageBranchId, minLoadingPct, false);
+    }
+
+    /** As {@link #getContingencyContext}, with each row's high-CGSF generators. */
+    public synchronized String getContingencyContextWithCgsf(String format, String absoluteCasePath,
+            String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct) {
+        return contingencyContext(format, absoluteCasePath, absoluteResultsDir, stem, monitoredBranchId,
+                outageBranchId, minLoadingPct, true);
+    }
+
+    private String contingencyContext(String format, String absoluteCasePath,
+            String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct, boolean withCgsf) {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
             boolean onCopy = repo.getAclfNetCopy() != null;
@@ -497,6 +512,10 @@ public final class IpssAgentBridge {
             } else {
                 resultsDir = baseDir;
                 outputStem = stem;
+            }
+            if (withCgsf) {
+                return GSON.toJson(StudyQuery.contingencyContextWithCgsf(net, queryContext(), resultsDir,
+                        outputStem, monitoredBranchId, outageBranchId, minLoadingPct));
             }
             return GSON.toJson(NetworkQuery.contingencyContext(net, queryContext(), resultsDir,
                     outputStem, monitoredBranchId, outageBranchId, minLoadingPct));

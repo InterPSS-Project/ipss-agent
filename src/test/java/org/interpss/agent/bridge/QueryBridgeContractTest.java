@@ -2,14 +2,21 @@ package org.interpss.agent.bridge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 import org.interpss.agent.query.QueryContract;
 import org.interpss.agent.support.AgentTestSupport;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 class QueryBridgeContractTest {
+
+    @TempDir
+    Path tempDir;
 
     @Test
     void queryToolsReturnExplicitErrorCodes() throws Exception {
@@ -76,6 +83,16 @@ class QueryBridgeContractTest {
         assertThat(cgsf.get("ok").getAsBoolean()).isTrue();
         assertThat(cgsf.get("type").getAsString()).isEqualTo("CGSF");
         assertThat(cgsf.get("outageBranchId").getAsString()).isEqualTo("Bus2->Bus4(1)");
+
+        Files.writeString(tempDir.resolve("ieee14_DF_contingency.csv"),
+                "BranchID,OutageBranchId,PostFlowMW,LineRatingMW,LoadingPercent\n"
+                        + "Bus2->Bus3(1),Bus2->Bus4(1),100,90,111\n");
+        JsonObject highCgsf = JsonParser.parseString(bridge.getContingencyContextWithCgsf(
+                "ieee", casePath, tempDir.toString(), "ieee14", "", "", 100.0)).getAsJsonObject();
+        assertThat(highCgsf.get("ok").getAsBoolean()).isTrue();
+        assertThat(highCgsf.get("cgsfThreshold").getAsDouble()).isEqualTo(0.05);
+        assertThat(highCgsf.getAsJsonArray("rows").get(0).getAsJsonObject()
+                .getAsJsonObject("highCgsfGenerators").get("count").getAsInt()).isPositive();
 
         bridge.copyCase();
         JsonObject copied = JsonParser.parseString(

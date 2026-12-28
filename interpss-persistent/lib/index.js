@@ -5328,7 +5328,9 @@ function getContingencyContextTool(ctx) {
       'DC post-contingency flow in MW, rating basis, rating provider, nearby generators within two hops after ' +
       'the outage, and whether the live network fingerprint still matches the CA sidecar. When the sidecar is ' +
       'present, the reply adds the run scanThresholdPct and the screened contingencies and monitoredBranches counts. Cite outage ID and ' +
-      'monitored branch ID; parallel CA can change CSV row order. Read-only. ' + LOAD_FIRST_HINT,
+      'monitored branch ID; parallel CA can change CSV row order. includeHighCgsfGenerators adds highCgsfGenerators ' +
+      'to each row: every in-service generator with abs(CGSF) above 0.05 for that outage, strongest first. ' +
+      'A positive loadingFactor means the generator adds to the loading. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -5336,12 +5338,17 @@ function getContingencyContextTool(ctx) {
         monitoredBranchId: { type: 'string', description: 'Optional monitored branch ID. Reversed endpoint order is accepted.' },
         outageBranchId: { type: 'string', description: 'Optional outage branch ID. Reversed endpoint order is accepted.' },
         minLoadingPct: { type: 'number', description: 'Minimum loading percent to include. Default 100.' },
+        includeHighCgsfGenerators: {
+          type: 'boolean',
+          description: 'Add the generators with abs(CGSF) above 0.05 to each row. Default false.',
+        },
         case: CASE_ARG,
       },
     },
     async run(prepared, args) {
-      if (typeof prepared.bridge.getContingencyContext !== 'function') {
-        return { ok: false, error: 'this bridge has no getContingencyContext entry point; rebuild the uber JAR', source: prepared.source }
+      const entry = args.includeHighCgsfGenerators === true ? 'getContingencyContextWithCgsf' : 'getContingencyContext'
+      if (typeof prepared.bridge[entry] !== 'function') {
+        return { ok: false, error: 'this bridge has no ' + entry + ' entry point; rebuild the uber JAR', source: prepared.source }
       }
       const { parent, stem } = casePartsOf(prepared.target.input)
       const monitored = typeof args.monitoredBranchId === 'string' ? args.monitoredBranchId : ''
@@ -5349,7 +5356,7 @@ function getContingencyContextTool(ctx) {
       const minLoading = typeof args.minLoadingPct === 'number' && Number.isFinite(args.minLoadingPct)
         ? args.minLoadingPct
         : 100
-      const parsed = JSON.parse(await prepared.bridge.getContingencyContext(
+      const parsed = JSON.parse(await prepared.bridge[entry](
         prepared.target.format,
         prepared.root + '/wspace/' + prepared.target.input,
         prepared.root + '/wspace/' + parent + '/result',
@@ -5808,6 +5815,14 @@ export function createJavaBridgeProvider() {
         return JSON.stringify({ ok: false, error: 'this bridge JAR has no getContingencyContext entry point; rebuild the uber JAR' })
       }
       return bridge.getContingencyContext(format, absCase, absResults, stem,
+        monitoredBranchId || '', outageBranchId || '', minLoadingPct)
+    },
+    async getContingencyContextWithCgsf(format, absCase, absResults, stem, monitoredBranchId, outageBranchId, minLoadingPct) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getContingencyContextWithCgsf !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getContingencyContextWithCgsf entry point; rebuild the uber JAR' })
+      }
+      return bridge.getContingencyContextWithCgsf(format, absCase, absResults, stem,
         monitoredBranchId || '', outageBranchId || '', minLoadingPct)
     },
     async getVoltageContext(format, absCase, busId, band, vMinPu, vMaxPu) {

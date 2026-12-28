@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -24,6 +26,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.interpss.core.DclfAlgoObjectFactory;
+import com.interpss.core.aclf.AclfGen;
 import com.interpss.core.aclf.AclfNetwork;
 import com.interpss.core.algo.dclf.ContingencyAnalysisAlgorithm;
 import com.interpss.core.algo.dclf.DclfMethod;
@@ -122,6 +125,49 @@ class StudyQueryTest {
         assertThat(bus39.get("upHeadroomPu").getAsDouble()).isCloseTo(0.0, within(1e-3));
         assertThat(bus31.get("swing").getAsBoolean()).isTrue();
         assertThat(context.get("mayBeStale").getAsBoolean()).isFalse();
+
+        JsonObject withCgsf = StudyQuery.contingencyContextWithCgsf(net, ctx, resultsDir, "ieee39",
+                null, null, 100.0);
+        assertThat(withCgsf.get("cgsfThreshold").getAsDouble()).isEqualTo(0.05);
+        JsonArray caRows = withCgsf.getAsJsonArray("rows");
+        assertThat(caRows.size()).isPositive();
+        boolean sawNegativeFlow = false;
+        for (int i = 0; i < caRows.size(); i++) {
+            JsonObject caRow = caRows.get(i).getAsJsonObject();
+            String monitor = caRow.get("monitoredBranchId").getAsString();
+            String outage = caRow.get("outageBranchId").getAsString();
+            double postFlow = caRow.get("postFlowMw").getAsDouble();
+            sawNegativeFlow |= postFlow < 0.0;
+            Map<String, Double> qualifying = new HashMap<>();
+            for (AclfGen gen : net.createAclfGenUIDLookupTable(true).values()) {
+                double value = StudyQuery.sensitivity(net, ctx, "CGSF", gen.getParentBus().getId(), monitor,
+                        null, null, null, outage).get("value").getAsDouble();
+                if (Math.abs(value) > 0.05) {
+                    qualifying.put(gen.getName(), value);
+                }
+            }
+            JsonObject list = caRow.getAsJsonObject("highCgsfGenerators");
+            JsonArray listed = list.getAsJsonArray("rows");
+            assertThat(list.get("count").getAsInt()).isEqualTo(qualifying.size());
+            assertThat(listed.size()).isEqualTo(qualifying.size()).isPositive();
+            double previous = Double.POSITIVE_INFINITY;
+            for (int g = 0; g < listed.size(); g++) {
+                JsonObject gen = listed.get(g).getAsJsonObject();
+                double value = gen.get("cgsf").getAsDouble();
+                assertThat(Math.abs(value)).isGreaterThan(0.05).isLessThanOrEqualTo(previous);
+                previous = Math.abs(value);
+                assertThat(value).isCloseTo(qualifying.get(gen.get("id").getAsString()), within(1e-9));
+                assertThat(gen.get("loadingFactor").getAsDouble())
+                        .isCloseTo(Math.signum(postFlow) * value, within(1e-12));
+            }
+        }
+        assertThat(sawNegativeFlow).isTrue();
+
+        String staleOutage = expected.get("outageBranchId").getAsString();
+        net.getBranch(staleOutage).setStatus(false);
+        JsonObject stale = StudyQuery.contingencyContextWithCgsf(net, ctx, resultsDir, "ieee39",
+                null, staleOutage, 100.0).getAsJsonArray("rows").get(0).getAsJsonObject();
+        assertThat(stale.get("cgsfError").getAsString()).contains("out of service");
     }
 
     @Test

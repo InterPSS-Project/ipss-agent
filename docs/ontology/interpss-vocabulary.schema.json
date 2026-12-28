@@ -107,7 +107,8 @@
         "loadingPct": { "type": "number" },
         "ratingProvider": { "$ref": "#/$defs/ratingProvider" },
         "analysis": { "const": "DCLF" },
-        "overloaded": { "type": "boolean", "description": "True when loadingPct is at least 100 on the stated rating." }
+        "overloaded": { "type": "boolean", "description": "True when loadingPct is at least 100 on the stated rating." },
+        "highCgsfGenerators": { "type": "object", "description": "Optional capped list of in-service generators with abs(CGSF) above 0.05 for this outage, strongest first." }
       }
     },
     "Sensitivity": {

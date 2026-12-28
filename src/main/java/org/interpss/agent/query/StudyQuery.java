@@ -2,6 +2,10 @@ package org.interpss.agent.query;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -17,11 +21,14 @@ import com.interpss.core.aclf.AclfBus;
 import com.interpss.core.aclf.AclfGen;
 import com.interpss.core.aclf.AclfLoad;
 import com.interpss.core.aclf.AclfNetwork;
+import com.interpss.core.aclf.BaseAclfBus;
 import com.interpss.core.algo.dclf.ContingencyAnalysisAlgorithm;
 import com.interpss.core.algo.dclf.DclfMethod;
 import com.interpss.core.algo.dclf.SenAnalysisAlgorithm;
 import com.interpss.core.algo.dclf.SenAnalysisType;
 import com.interpss.core.algo.dclf.adapter.DclfAlgoBranch;
+import com.interpss.core.algo.dclf.solver.DclfSensitivityAnalyzer;
+import com.interpss.core.algo.dclf.solver.DclfSensitivityAnalyzer.EndpointSensitivityPanel;
 import com.interpss.core.contingency.ContingencyBranchOutageType;
 import com.interpss.core.net.Substation;
 import com.interpss.core.net.nb.NBEquipConnection;
@@ -38,6 +45,8 @@ public final class StudyQuery {
     public static final double NERC_P0_VMAX = 1.05;
     public static final double NERC_P1_VMIN = 0.90;
     public static final double NERC_P1_VMAX = 1.05;
+    /** A generator is listed when its absolute CGSF exceeds this value. */
+    public static final double HIGH_CGSF_THRESHOLD = 0.05;
 
     private StudyQuery() {
     }
@@ -256,6 +265,124 @@ public final class StudyQuery {
             throw QueryException.invalid(name + " is on an out-of-service bus: " + bus.getId());
         }
         return bus;
+    }
+
+    /**
+     * Contingency context whose rows also list every in-service generator with an
+     * absolute CGSF above {@link #HIGH_CGSF_THRESHOLD} for that row's outage.
+     */
+    public static JsonObject contingencyContextWithCgsf(AclfNetwork net, NetworkQuery.QueryContext ctx,
+            Path resultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct) throws IOException {
+        JsonObject context = NetworkQuery.contingencyContext(net, ctx, resultsDir, stem,
+                monitoredBranchId, outageBranchId, minLoadingPct);
+        context.addProperty("cgsfThreshold", HIGH_CGSF_THRESHOLD);
+        JsonArray rows = context.getAsJsonArray("rows");
+        if (rows.isEmpty()) {
+            return context;
+        }
+        ContingencyAnalysisAlgorithm algo = DclfAlgoObjectFactory.createContingencyAnalysisAlgorithm(net);
+        if (!algo.calculateDclf(DclfMethod.INC_LOSS)) {
+            throw QueryException.notConverged("DC load flow did not converge for CGSF");
+        }
+
+        Map<String, AclfBranch> branches = new LinkedHashMap<>();
+        List<JsonObject> evaluable = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            JsonObject row = rows.get(i).getAsJsonObject();
+            try {
+                AclfBranch monitor = cgsfBranch(net, algo, row.get("monitoredBranchId").getAsString(),
+                        "monitoredBranchId");
+                AclfBranch outage = cgsfBranch(net, algo, row.get("outageBranchId").getAsString(),
+                        "outageBranchId");
+                if (monitor.getId().equals(outage.getId())) {
+                    throw QueryException.invalid("CGSF is undefined when the monitored branch is the outage branch: "
+                            + monitor.getId());
+                }
+                branches.put(monitor.getId(), monitor);
+                branches.put(outage.getId(), outage);
+                evaluable.add(row);
+            } catch (QueryException e) {
+                row.addProperty("cgsfError", e.getMessage());
+            }
+        }
+        if (evaluable.isEmpty()) {
+            return context;
+        }
+
+        EndpointSensitivityPanel panel = new DclfSensitivityAnalyzer().solveEndpointSensitivityPanel(algo,
+                new ArrayList<>(branches.values()), DclfSensitivityAnalyzer.DEFAULT_ENDPOINT_RHS_BATCH_SIZE);
+        Map<String, List<Map.Entry<String, AclfGen>>> gensByBus = new LinkedHashMap<>();
+        for (Map.Entry<String, AclfGen> entry : net.createAclfGenUIDLookupTable(true).entrySet()) {
+            AclfBus bus = (AclfBus) entry.getValue().getParentBus();
+            if (bus.isActive()) {
+                gensByBus.computeIfAbsent(bus.getId(), id -> new ArrayList<>()).add(entry);
+            }
+        }
+
+        for (JsonObject row : evaluable) {
+            AclfBranch monitor = net.getBranch(row.get("monitoredBranchId").getAsString());
+            AclfBranch outage = net.getBranch(row.get("outageBranchId").getAsString());
+            double lodf;
+            try {
+                lodf = algo.lineOutageDFactor(DclfAlgoObjectFactory.createCaOutageBranch(
+                        algo.getDclfAlgoBranch(outage.getId()), ContingencyBranchOutageType.OPEN), monitor);
+            } catch (InterpssException e) {
+                row.addProperty("cgsfError", e.getMessage() == null ? e.toString() : e.getMessage());
+                continue;
+            }
+            double flowSign = Math.signum(row.get("postFlowMw").getAsDouble());
+            List<JsonObject> high = new ArrayList<>();
+            for (Map.Entry<String, List<Map.Entry<String, AclfGen>>> onBus : gensByBus.entrySet()) {
+                AclfBus bus = net.getBus(onBus.getKey());
+                double cgsf = panelGsf(panel, bus, monitor) + panelGsf(panel, bus, outage) * lodf;
+                if (!(Math.abs(cgsf) > HIGH_CGSF_THRESHOLD) || !Double.isFinite(cgsf)) {
+                    continue;
+                }
+                for (Map.Entry<String, AclfGen> entry : onBus.getValue()) {
+                    AclfGen gen = entry.getValue();
+                    String genId = gen.getName() != null && !gen.getName().isBlank() ? gen.getName() : entry.getKey();
+                    JsonObject item = NetworkQuery.genFields(gen, genId);
+                    item.addProperty("cgsf", cgsf);
+                    item.addProperty("cgsfUnit", "pu/pu");
+                    item.addProperty("loadingFactor", flowSign * cgsf);
+                    high.add(item);
+                }
+            }
+            high.sort(Comparator.comparingDouble((JsonObject g) -> -Math.abs(g.get("cgsf").getAsDouble()))
+                    .thenComparing(g -> g.get("id").getAsString()));
+            JsonArray returned = new JsonArray();
+            high.stream().limit(QueryContract.MAX_ROWS).forEach(returned::add);
+            JsonObject list = new JsonObject();
+            list.add("rows", returned);
+            list.addProperty("count", high.size());
+            list.addProperty("truncated", high.size() > QueryContract.MAX_ROWS);
+            row.add("highCgsfGenerators", list);
+        }
+        return context;
+    }
+
+    private static AclfBranch cgsfBranch(AclfNetwork net, ContingencyAnalysisAlgorithm algo, String id,
+            String name) {
+        AclfBranch branch = activeBranch(net, id, name);
+        if (branch.isGroundBranch() || algo.getDclfAlgoBranch(branch.getId()) == null) {
+            throw QueryException.invalid(name + " is not part of the DC network: " + branch.getId());
+        }
+        return branch;
+    }
+
+    /** Generator shift factor read from endpoint solves; equals {@code calGenShiftFactor}. */
+    private static double panelGsf(EndpointSensitivityPanel panel, AclfBus bus, AclfBranch branch) {
+        if (bus.isRefBus()) {
+            return 0.0;
+        }
+        int source = bus.getSortNumber();
+        return -branch.b1ft() * (panelValue(panel, branch.getFromAclfBus(), source)
+                - panelValue(panel, branch.getToAclfBus(), source));
+    }
+
+    private static double panelValue(EndpointSensitivityPanel panel, BaseAclfBus<?, ?> endpoint, int source) {
+        return endpoint.isRefBus() ? 0.0 : panel.value(endpoint.getSortNumber(), source);
     }
 
     public static JsonObject redispatchContext(AclfNetwork net, NetworkQuery.QueryContext ctx,

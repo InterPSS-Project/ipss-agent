@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.interpss.agent.input.PsseFileAdapter;
 import org.interpss.agent.runner.AclfRunner;
@@ -106,7 +108,38 @@ class Texas2kQueryPerfTest {
         assertThat(sen.get("unit").getAsString()).isEqualTo("pu/pu");
         assertThat(senMs).isLessThan(20_000L);
 
+        StringBuilder csv = new StringBuilder("BranchID,OutageBranchId,PostFlowMW,LineRatingMW,LoadingPercent\n");
+        List<AclfBranch> lines = new ArrayList<>();
+        for (AclfBranch candidate : net.getBranchList()) {
+            if (candidate.isActive() && !candidate.isGroundBranch() && !candidate.isConnect2RefBus()) {
+                lines.add(candidate);
+            }
+            if (lines.size() == 20) {
+                break;
+            }
+        }
+        for (int i = 0; i + 1 < lines.size(); i += 2) {
+            csv.append(lines.get(i).getId()).append(',').append(lines.get(i + 1).getId())
+                    .append(",100,90,111\n");
+        }
+        Files.writeString(resultsDir.resolve("texas2k_DF_contingency.csv"), csv);
+        long cgsfStart = System.nanoTime();
+        JsonObject cgsf = StudyQuery.contingencyContextWithCgsf(net, ctx, resultsDir, "texas2k",
+                null, null, 100.0);
+        long cgsfMs = (System.nanoTime() - cgsfStart) / 1_000_000L;
+        assertThat(cgsf.get("rowCount").getAsInt()).isEqualTo(10);
+        int listed = 0;
+        for (int i = 0; i < 10; i++) {
+            JsonObject list = cgsf.getAsJsonArray("rows").get(i).getAsJsonObject()
+                    .getAsJsonObject("highCgsfGenerators");
+            assertThat(list.getAsJsonArray("rows").size()).isLessThanOrEqualTo(QueryContract.MAX_ROWS);
+            listed += list.get("count").getAsInt();
+        }
+        assertThat(listed).isPositive();
+        assertThat(cgsfMs).isLessThan(20_000L);
+
         System.out.println("Texas2K query ms: entity=" + entityMs
+                + " cgsf=" + cgsfMs
                 + " neighborhood=" + neighborhoodMs
                 + " voltage=" + voltageMs
                 + " ptdf=" + senMs
