@@ -1,8 +1,8 @@
 # InterPSS vocabulary
 
-This is the rendered form of [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json). InterPSS remains the source of instances. Object IDs are InterPSS IDs.
+This is the rendered form of [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json). InterPSS remains the source of instances. Object IDs are InterPSS IDs and are unique only within an entity type.
 
-Pinned versions: `vocabularyVersion` 2, `contractVersion` 1. Query replies carry both. Error codes and payload bounds are in [QUERY_CONTRACT.md](QUERY_CONTRACT.md).
+Pinned versions: `vocabularyVersion` 2, `contractVersion` 2. Query replies carry both. Error codes and payload bounds are in [QUERY_CONTRACT.md](QUERY_CONTRACT.md).
 
 ## Objects
 
@@ -65,7 +65,7 @@ Pinned versions: `vocabularyVersion` 2, `contractVersion` 1. Query replies carry
 
 | Tool | Returns |
 | --- | --- |
-| `ipss_onto_get_network_entity` | One object by ID, with units and `storedId` |
+| `ipss_onto_get_network_entity` | One object by required `entityType` and ID, with units and `storedId`. `entityType` is `StudyCase`, `Bus`, `Branch`, `Generator`, `Load`, `Substation`, `NBNode`, or `NBSwitch` |
 | `ipss_onto_get_neighborhood` | Buses, branches, generators, and loads within 0–2 hops, with an optional outage |
 | `ipss_onto_get_contingency_context` | CA rows at or above `minLoadingPct` (default 100), rating basis, nearby generators, staleness, and the run's scan threshold and screened and monitored counts |
 | `ipss_onto_get_voltage_context` | One bus against a voltage band, or every active bus outside it |

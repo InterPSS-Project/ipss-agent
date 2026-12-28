@@ -444,13 +444,14 @@ public final class IpssAgentBridge {
     }
 
     /**
-     * Read-only lookup of one live-network object by InterPSS ID. Branch IDs
-     * accept either endpoint order and return the canonical directional ID.
+     * Read-only lookup of one live-network object by entity type and InterPSS ID.
+     * Branch IDs accept either endpoint order and return the canonical directional ID.
      */
-    public synchronized String getNetworkEntity(String format, String absoluteCasePath, String id) {
+    public synchronized String getNetworkEntity(String format, String absoluteCasePath,
+            String entityType, String id) {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
-            return GSON.toJson(NetworkQuery.entity(net, queryContext(), id));
+            return GSON.toJson(NetworkQuery.entity(net, queryContext(), entityType, id));
         } catch (Exception e) {
             return queryError(e);
         }

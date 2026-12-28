@@ -220,6 +220,14 @@ async function drive() {
     const reply = await callTool(name, args);
     return (reply && reply.structuredContent) || {};
   };
+  const entity = await query('ipss_onto_get_network_entity', { entityType: 'Bus', id: 'Bus1' });
+  check('get_network_entity reads an object of the requested entityType',
+    entity.ok === true && entity.type === 'Bus' && entity.id === 'Bus1' && entity.contractVersion === 2,
+    JSON.stringify(entity).slice(0, 300));
+  const untyped = await callTool('ipss_onto_get_network_entity', { id: 'Bus1' });
+  check('get_network_entity requires entityType',
+    Boolean(untyped) && untyped.isError === true && /missing required argument: entityType/.test(String(untyped.content[0].text)),
+    untyped && untyped.content ? String(untyped.content[0].text).slice(0, 120) : 'no result');
   const study = await query('ipss_onto_get_study_context', {});
   check('get_study_context reports the copy and the resolved run settings',
     study.ok === true && study.workingCopyExists === true && study.vocabularyVersion === 2
@@ -240,7 +248,7 @@ async function drive() {
     JSON.stringify(sized).slice(0, 300));
   const optadjResult = await query('ipss_onto_get_optadj_result', {});
   check('get_optadj_result answers with the query contract',
-    optadjResult.contractVersion === 1 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
+    optadjResult.contractVersion === 2 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
     JSON.stringify(optadjResult).slice(0, 300));
 
   const unknown = await callTool('interpss_no_such_tool', {});

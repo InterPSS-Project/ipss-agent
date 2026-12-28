@@ -85,26 +85,26 @@ class ProcessQueryTest {
     @Test
     void ieee14EntityFieldsCarryTheExtendedVocabulary() throws Exception {
         AclfNetwork net = solvedIeee14();
-        JsonObject bus = NetworkQuery.entity(net, CTX, "Bus1").getAsJsonObject("fields");
+        JsonObject bus = NetworkQuery.entity(net, CTX, "Bus", "Bus1").getAsJsonObject("fields");
         assertThat(bus.get("busType").getAsString()).isEqualTo("Swing");
         assertThat(bus.has("areaNum")).isTrue();
         assertThat(bus.has("zoneNum")).isTrue();
-        JsonObject bus2 = NetworkQuery.entity(net, CTX, "Bus2").getAsJsonObject("fields");
+        JsonObject bus2 = NetworkQuery.entity(net, CTX, "Bus", "Bus2").getAsJsonObject("fields");
         assertThat(bus2.get("voltageAngDeg").getAsDouble()).isCloseTo(-4.98, within(0.1));
 
         String branchId = net.getBranchList().get(0).getId();
         net.getBranch(branchId).setRatingMva1(200.0);
-        JsonObject branch = NetworkQuery.entity(net, CTX, branchId).getAsJsonObject("fields");
+        JsonObject branch = NetworkQuery.entity(net, CTX, "Branch", branchId).getAsJsonObject("fields");
         assertThat(branch.get("xPu").getAsDouble()).isPositive();
         assertThat(branch.get("pFromPu").getAsDouble()).isGreaterThan(1.0);
         assertThat(branch.get("loadingPct").getAsDouble()).isBetween(70.0, 90.0);
 
-        JsonObject gen = NetworkQuery.entity(net, CTX, "Bus2-G1").getAsJsonObject("fields");
+        JsonObject gen = NetworkQuery.entity(net, CTX, "Generator", "Bus2-G1").getAsJsonObject("fields");
         assertThat(gen.get("vSchedPu").getAsDouble()).isCloseTo(1.045, within(1e-6));
         assertThat(gen.get("qMaxPu").getAsDouble()).isCloseTo(0.5, within(1e-6));
         assertThat(gen.has("qGenPu")).isTrue();
 
-        JsonObject load = NetworkQuery.entity(net, CTX, "Bus14-L1").getAsJsonObject("fields");
+        JsonObject load = NetworkQuery.entity(net, CTX, "Load", "Bus14-L1").getAsJsonObject("fields");
         assertThat(load.get("loadCode").getAsString()).isEqualToIgnoringCase("ConstP");
         assertThat(load.get("qServedPu").getAsDouble()).isCloseTo(load.get("qPu").getAsDouble(), within(1e-9));
     }

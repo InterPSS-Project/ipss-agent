@@ -151,9 +151,14 @@ class StudyQueryTest {
         }
         assertThat(sawBusBar).isTrue();
 
-        JsonObject entity = NetworkQuery.entity(net, ctx, "1");
+        JsonObject entity = NetworkQuery.entity(net, ctx, "Substation", "1");
         assertThat(entity.get("type").getAsString()).isEqualTo("Substation");
         assertThat(entity.get("id").getAsString()).isEqualTo("1");
+
+        String nodeId = station.getAsJsonArray("nodes").get(0).getAsJsonObject().get("id").getAsString();
+        assertThat(NetworkQuery.entity(net, ctx, "NBNode", nodeId).get("type").getAsString()).isEqualTo("NBNode");
+        String switchId = switches.get(0).getAsJsonObject().get("id").getAsString();
+        assertThat(NetworkQuery.entity(net, ctx, "NBSwitch", switchId).get("type").getAsString()).isEqualTo("NBSwitch");
     }
 
     @Test

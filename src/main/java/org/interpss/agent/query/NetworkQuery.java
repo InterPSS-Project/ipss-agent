@@ -40,14 +40,17 @@ import com.interpss.core.net.nb.NBSwitch;
 public final class NetworkQuery {
 
     public static final int MAX_HOPS = 2;
+    /** Live-network types accepted by {@link #entity}, in the order the untyped lookup tries them. */
+    static final List<String> ENTITY_TYPES = List.of(
+            "StudyCase", "Bus", "Branch", "Substation", "Generator", "Load", "NBNode", "NBSwitch");
     private static final Pattern BRANCH_ID =
             Pattern.compile("^(.+)->(.+)\\((.+)\\)$");
 
     private NetworkQuery() {
     }
 
-    public static JsonObject entity(AclfNetwork net, QueryContext ctx, String rawId) {
-        Resolved resolved = resolve(net, ctx, rawId);
+    public static JsonObject entity(AclfNetwork net, QueryContext ctx, String entityType, String rawId) {
+        Resolved resolved = resolveTyped(net, ctx, entityType, rawId);
         JsonObject out = base(ctx);
         out.addProperty("ok", true);
         out.addProperty("type", resolved.type);
@@ -235,57 +238,100 @@ public final class NetworkQuery {
         };
     }
 
+    private static Resolved resolveTyped(AclfNetwork net, QueryContext ctx, String entityType, String rawId) {
+        if (entityType == null || entityType.isBlank()) {
+            throw QueryException.invalid("entityType is required; use one of " + String.join(", ", ENTITY_TYPES));
+        }
+        String type = entityType.trim();
+        if (!ENTITY_TYPES.contains(type)) {
+            throw QueryException.invalid("unsupported entityType: " + entityType
+                    + "; use one of " + String.join(", ", ENTITY_TYPES));
+        }
+        Resolved resolved = resolveAs(net, ctx, type, requireId(rawId));
+        if (resolved == null) {
+            throw new QueryException(QueryContract.UNKNOWN_ID, "unknown ID: " + rawId + " for " + type);
+        }
+        return resolved;
+    }
+
     private static Resolved resolve(AclfNetwork net, QueryContext ctx, String rawId) {
+        String id = requireId(rawId);
+        for (String type : ENTITY_TYPES) {
+            Resolved resolved = resolveAs(net, ctx, type, id);
+            if (resolved != null) {
+                return resolved;
+            }
+        }
+        throw QueryException.unknownId(rawId);
+    }
+
+    private static String requireId(String rawId) {
         if (rawId == null || rawId.isBlank()) {
             throw QueryException.invalid("id is required");
         }
-        String id = rawId.trim();
-        if (isStudyCaseId(ctx.casePath(), id)) {
-            JsonObject fields = new JsonObject();
-            fields.addProperty("path", ctx.casePath());
-            fields.addProperty("onCopy", ctx.onCopy());
-            fields.addProperty("solved", net.isLfConverged());
-            fields.addProperty("activeBusCount", net.getNoActiveBus());
-            fields.addProperty("activeBranchCount", net.getNoActiveBranch());
-            return new Resolved("StudyCase", ctx.casePath(), fields);
+        return rawId.trim();
+    }
+
+    /** Looks up {@code id} among objects of one type only; null when that type has no match. */
+    private static Resolved resolveAs(AclfNetwork net, QueryContext ctx, String type, String id) {
+        switch (type) {
+            case "StudyCase" -> {
+                if (!isStudyCaseId(ctx.casePath(), id)) {
+                    return null;
+                }
+                JsonObject fields = new JsonObject();
+                fields.addProperty("path", ctx.casePath());
+                fields.addProperty("onCopy", ctx.onCopy());
+                fields.addProperty("solved", net.isLfConverged());
+                fields.addProperty("activeBusCount", net.getNoActiveBus());
+                fields.addProperty("activeBranchCount", net.getNoActiveBranch());
+                return new Resolved("StudyCase", ctx.casePath(), fields);
+            }
+            case "Bus" -> {
+                AclfBus bus = net.getBus(id);
+                return bus == null ? null : new Resolved("Bus", bus.getId(), busFields(bus));
+            }
+            case "Branch" -> {
+                AclfBranch branch = findBranch(net, id);
+                return branch == null ? null : new Resolved("Branch", branch.getId(), branchFields(branch));
+            }
+            case "Substation" -> {
+                Substation substation = findSubstation(net, id);
+                return substation == null ? null
+                        : new Resolved("Substation", substation.getId(), substationFields(substation));
+            }
+            case "Generator" -> {
+                AclfGen gen = net.createAclfGenUIDLookupTable(false).get(id);
+                if (gen == null) {
+                    gen = findGenByName(net, id);
+                }
+                if (gen == null) {
+                    return null;
+                }
+                String genId = gen.getName() != null && !gen.getName().isBlank() ? gen.getName() : gen.getId();
+                return new Resolved("Generator", genId, genFields(gen, genId));
+            }
+            case "Load" -> {
+                AclfLoad load = net.createAclfLoadUIDLookupTable(false).get(id);
+                if (load == null) {
+                    load = findLoadByName(net, id);
+                }
+                if (load == null) {
+                    return null;
+                }
+                String loadId = load.getName() != null && !load.getName().isBlank() ? load.getName() : load.getId();
+                return new Resolved("Load", loadId, loadFields(load, loadId));
+            }
+            case "NBNode" -> {
+                NBNode node = findNode(net, id);
+                return node == null ? null : new Resolved("NBNode", node.getId(), nodeFields(node));
+            }
+            case "NBSwitch" -> {
+                NBSwitch sw = findSwitch(net, id);
+                return sw == null ? null : new Resolved("NBSwitch", sw.getId(), switchFields(sw));
+            }
+            default -> throw QueryException.invalid("unsupported entityType: " + type);
         }
-        AclfBus bus = net.getBus(id);
-        if (bus != null) {
-            return new Resolved("Bus", bus.getId(), busFields(bus));
-        }
-        AclfBranch branch = findBranch(net, id);
-        if (branch != null) {
-            return new Resolved("Branch", branch.getId(), branchFields(branch));
-        }
-        Substation substation = findSubstation(net, id);
-        if (substation != null) {
-            return new Resolved("Substation", substation.getId(), substationFields(substation));
-        }
-        AclfGen gen = net.createAclfGenUIDLookupTable(false).get(id);
-        if (gen == null) {
-            gen = findGenByName(net, id);
-        }
-        if (gen != null) {
-            String genId = gen.getName() != null && !gen.getName().isBlank() ? gen.getName() : gen.getId();
-            return new Resolved("Generator", genId, genFields(gen, genId));
-        }
-        AclfLoad load = net.createAclfLoadUIDLookupTable(false).get(id);
-        if (load == null) {
-            load = findLoadByName(net, id);
-        }
-        if (load != null) {
-            String loadId = load.getName() != null && !load.getName().isBlank() ? load.getName() : load.getId();
-            return new Resolved("Load", loadId, loadFields(load, loadId));
-        }
-        NBNode node = findNode(net, id);
-        if (node != null) {
-            return new Resolved("NBNode", node.getId(), nodeFields(node));
-        }
-        NBSwitch sw = findSwitch(net, id);
-        if (sw != null) {
-            return new Resolved("NBSwitch", sw.getId(), switchFields(sw));
-        }
-        throw QueryException.unknownId(rawId);
     }
 
     private static boolean isStudyCaseId(String casePath, String id) {

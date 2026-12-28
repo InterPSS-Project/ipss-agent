@@ -35,7 +35,7 @@ class Texas2kQueryPerfTest {
 
         String busId = firstActiveBusId(net);
         long entityStart = System.nanoTime();
-        JsonObject entity = NetworkQuery.entity(net, ctx, busId);
+        JsonObject entity = NetworkQuery.entity(net, ctx, "Bus", busId);
         long entityMs = (System.nanoTime() - entityStart) / 1_000_000L;
         assertThat(entity.get("ok").getAsBoolean()).isTrue();
         assertThat(entity.get("id").getAsString()).isEqualTo(busId);

@@ -1,6 +1,6 @@
 # Query contract
 
-Pinned versions: `contractVersion` 1, `vocabularyVersion` 2.
+Pinned versions: `contractVersion` 2, `vocabularyVersion` 2.
 
 This contract covers the ten read-only `ipss_onto_get_*` tools listed in [VOCABULARY.md](VOCABULARY.md). The versions are defined in `QueryContract.java` and repeated in [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json).
 
@@ -24,18 +24,22 @@ Failures from the Java query layer return `ok: false`, `error`, `errorCode`, and
 | --- | --- |
 | `NO_CASE` | No live network is loaded and no case path was given. |
 | `LOAD_FAILED` | The case path could not be loaded. |
-| `UNKNOWN_ID` | The requested InterPSS ID does not resolve. |
+| `UNKNOWN_ID` | The requested InterPSS ID does not resolve. For `ipss_onto_get_network_entity`, no object of the requested `entityType` has that ID. |
 | `AMBIGUOUS_ID` | A name matches more than one substation, node, or switch. |
 | `MISSING_RESULTS` | The contingency CSV or an OptAdj CSV for this case/copy is absent. |
 | `NOT_SOLVED` | AC load flow has not converged. Required for voltage and `QVOLTAGE`. |
 | `NOT_CONVERGED` | DC load flow did not converge for a sensitivity or redispatch query. |
 | `NOT_NODE_BREAKER` | The case has no node-breaker substations. |
 | `NO_CASE_VLIMIT` | Band `case` was requested and the bus has no usable `vLimit`. |
-| `INVALID_ARGUMENT` | Hops, band, type, or another argument is out of contract. Unexpected Java exceptions also use this code. |
+| `INVALID_ARGUMENT` | Hops, band, type, `entityType`, or another argument is out of contract. Unexpected Java exceptions also use this code. |
 
 Errors raised by the Node tool before it calls Java return `ok: false`, `error`, and `source` without an `errorCode`. These include no selected case, a missing required argument, an unavailable bridge, and a failed case load.
 
 Stale contingency results are not an error. The reply sets `mayBeStale` true and gives a `staleReason` when the live network fingerprint differs from the CA sidecar or the sidecar has no fingerprint. The fingerprint covers branch status and ratings and generator status and P limits.
+
+## Entity IDs
+
+An InterPSS ID is unique only within its entity type. `ipss_onto_get_network_entity` requires `entityType` and `id` and searches only objects of that type. `entityType` is one of `StudyCase`, `Bus`, `Branch`, `Generator`, `Load`, `Substation`, `NBNode`, or `NBSwitch`.
 
 ## Branch IDs
 

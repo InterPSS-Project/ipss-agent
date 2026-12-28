@@ -5334,12 +5334,15 @@ function readQueryTool(ctx, spec) {
   }
 }
 
+const NETWORK_ENTITY_TYPES = ['StudyCase', 'Bus', 'Branch', 'Generator', 'Load', 'Substation', 'NBNode', 'NBSwitch']
+
 function getNetworkEntityTool(ctx) {
   return readQueryTool(ctx, {
     name: 'ipss_onto_get_network_entity',
     title: 'InterPSS network entity',
     description:
-      'Read one live-network object by InterPSS ID: a bus, branch, generator, load, or the study case. ' +
+      'Read one live-network object by entity type and InterPSS ID. IDs are unique only within an entity type, ' +
+      'so the lookup searches only objects of entityType. ' +
       'Branch IDs are directional. A reversed ID such as Bus15->Bus16(1) is not a stored branch ID; the reply ' +
       'returns the canonical ID Bus16->Bus15(1) with storedId false. Returns units with every numerical field, ' +
       'whether the base or working copy was read, and the live-network source. Failures include errorCode. Read-only. ' +
@@ -5347,8 +5350,13 @@ function getNetworkEntityTool(ctx) {
     parameters: {
       type: 'object',
       additionalProperties: false,
-      required: ['id'],
+      required: ['entityType', 'id'],
       properties: {
+        entityType: {
+          type: 'string',
+          enum: NETWORK_ENTITY_TYPES,
+          description: 'Type of the object to read, for example Bus or Branch.',
+        },
         id: { type: 'string', description: 'InterPSS object ID, for example Bus16, Bus16->Bus15(1), Bus31-G1, or Bus3-L1.' },
         case: CASE_ARG,
       },
@@ -5357,10 +5365,12 @@ function getNetworkEntityTool(ctx) {
       if (typeof prepared.bridge.getNetworkEntity !== 'function') {
         return { ok: false, error: 'this bridge has no getNetworkEntity entry point; rebuild the uber JAR', source: prepared.source }
       }
+      const entityType = typeof args.entityType === 'string' ? args.entityType.trim() : ''
+      if (entityType === '') return { ok: false, error: 'entityType is required', source: 'argument' }
       const id = typeof args.id === 'string' ? args.id.trim() : ''
       if (id === '') return { ok: false, error: 'id is required', source: 'argument' }
       const parsed = JSON.parse(await prepared.bridge.getNetworkEntity(
-        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, id))
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, entityType, id))
       return jsonToolResult(parsed, prepared.source, prepared.target)
     },
   })
@@ -5851,12 +5861,12 @@ export function createJavaBridgeProvider() {
       const bridge = await ensureBridge(root || rootFor(''))
       return bridge.summarize(scope, sortRule, numRec)
     },
-    async getNetworkEntity(format, absCase, id) {
+    async getNetworkEntity(format, absCase, entityType, id) {
       const bridge = await ensureBridge(rootFor(absCase))
       if (typeof bridge.getNetworkEntity !== 'function') {
         return JSON.stringify({ ok: false, error: 'this bridge JAR has no getNetworkEntity entry point; rebuild the uber JAR' })
       }
-      return bridge.getNetworkEntity(format, absCase, id)
+      return bridge.getNetworkEntity(format, absCase, entityType, id)
     },
     async getNeighborhood(format, absCase, id, hops, outageBranchId) {
       const bridge = await ensureBridge(rootFor(absCase))

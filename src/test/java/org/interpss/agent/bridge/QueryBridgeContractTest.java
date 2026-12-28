@@ -16,7 +16,7 @@ class QueryBridgeContractTest {
         IpssAgentBridge bridge = new IpssAgentBridge();
 
         JsonObject noCase = JsonParser.parseString(
-                bridge.getNetworkEntity("ieee", "", "Bus1")).getAsJsonObject();
+                bridge.getNetworkEntity("ieee", "", "Bus", "Bus1")).getAsJsonObject();
         assertThat(noCase.get("ok").getAsBoolean()).isFalse();
         assertThat(noCase.get("errorCode").getAsString()).isEqualTo(QueryContract.NO_CASE);
         assertThat(noCase.get("contractVersion").getAsInt()).isEqualTo(QueryContract.CONTRACT_VERSION);
@@ -26,9 +26,13 @@ class QueryBridgeContractTest {
         assertThat(loaded.get("ok").getAsBoolean()).isTrue();
 
         JsonObject unknown = JsonParser.parseString(
-                bridge.getNetworkEntity("ieee", casePath, "Bus999")).getAsJsonObject();
+                bridge.getNetworkEntity("ieee", casePath, "Bus", "Bus999")).getAsJsonObject();
         assertThat(unknown.get("ok").getAsBoolean()).isFalse();
         assertThat(unknown.get("errorCode").getAsString()).isEqualTo(QueryContract.UNKNOWN_ID);
+
+        JsonObject untyped = JsonParser.parseString(
+                bridge.getNetworkEntity("ieee", casePath, "", "Bus1")).getAsJsonObject();
+        assertThat(untyped.get("errorCode").getAsString()).isEqualTo(QueryContract.INVALID_ARGUMENT);
 
         JsonObject missing = JsonParser.parseString(
                 bridge.getContingencyContext("ieee", casePath,
@@ -37,7 +41,7 @@ class QueryBridgeContractTest {
         assertThat(missing.get("errorCode").getAsString()).isEqualTo(QueryContract.MISSING_RESULTS);
 
         JsonObject entity = JsonParser.parseString(
-                bridge.getNetworkEntity("ieee", casePath, "Bus1")).getAsJsonObject();
+                bridge.getNetworkEntity("ieee", casePath, "Bus", "Bus1")).getAsJsonObject();
         assertThat(entity.get("ok").getAsBoolean()).isTrue();
         assertThat(entity.get("contractVersion").getAsInt()).isEqualTo(QueryContract.CONTRACT_VERSION);
         assertThat(entity.get("vocabularyVersion").getAsInt()).isEqualTo(QueryContract.VOCABULARY_VERSION);

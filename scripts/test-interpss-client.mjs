@@ -146,7 +146,7 @@ function build(overrides) {
       + ' OPT_DEFAULTS: OPT_DEFAULTS, buildOptForm: buildOptForm, configFromForm: configFromForm,'
       + ' aclfOptionsError: aclfOptionsError,'
       + ' OntologyView: OntologyView, ontologyConcepts: ontologyConcepts, ontologyProcesses: ontologyProcesses,'
-      + ' ontologyFieldType: ontologyFieldType, ontologyQueryArgs: ontologyQueryArgs };');
+      + ' ontologyFieldType: ontologyFieldType, ontologyFormType: ontologyFormType, ontologyQueryArgs: ontologyQueryArgs };');
 
 
   return factory(makeReact(overrides || {}), { call: () => Promise.resolve({}) }, { get: () => undefined },
@@ -3216,7 +3216,7 @@ check('the vocabulary module ships inside the plugin and matches the docs schema
     const moduleText = rd(ONTOLOGY_MODULE);
     const vocab = ontologyVocabulary();
     const docs = JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-vocabulary.schema.json')));
-    return vocab.$defs !== undefined && vocab.vocabularyVersion === 2 && vocab.contractVersion === 1
+    return vocab.$defs !== undefined && vocab.vocabularyVersion === 2 && vocab.contractVersion === 2
       && JSON.stringify(vocab) === JSON.stringify(docs)
       && moduleText.indexOf('export const ONTOLOGY_VOCABULARY = ') >= 0
       && rd(LIB_HOST).indexOf("import { ONTOLOGY_VOCABULARY } from './ontology-vocabulary.js'") >= 0
@@ -3238,7 +3238,9 @@ check('the ontology field types name types, refs, enums and consts',
   api.ontologyFieldType({ type: 'number' }) === 'number'
   && api.ontologyFieldType({ enum: ['a', 'b'] }) === 'enum: a | b'
   && api.ontologyFieldType({ $ref: '#/$defs/ratingProvider' }) === 'ref: ratingProvider'
-  && api.ontologyFieldType({ const: 'DCLF' }) === 'const: DCLF');
+  && api.ontologyFieldType({ const: 'DCLF' }) === 'const: DCLF'
+  && api.ontologyFormType({ enum: ['a', 'b'] }) === 'enum'
+  && api.ontologyFormType({ type: 'number' }) === 'number');
 check('the ontology query args type the form values and always target the shown case',
   (function () {
     const parameters = {
@@ -3265,7 +3267,7 @@ check('OntologyView renders the vocabulary and the query console',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
-      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 2,
       tools: [{
         name: 'ipss_onto_get_network_entity',
         title: 'InterPSS network entity',
@@ -3280,17 +3282,40 @@ check('OntologyView renders the vocabulary and the query console',
     const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {}, 10: true })
       .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
     const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
-    return flat.indexOf('Vocabulary v2') >= 0 && flat.indexOf('Contract v1') >= 0
+    return flat.indexOf('Vocabulary v2') >= 0 && flat.indexOf('Contract v2') >= 0
       && flat.indexOf('StudyCase') >= 0 && flat.indexOf('voltageMagPu') >= 0
       && flat.indexOf('Run query') >= 0 && flat.indexOf('ipss_onto_get_network_entity') >= 0
       && flat.indexOf('"case"') < 0;
+  })());
+
+check('the Ontology tab offers a select choice for a required enum',
+  (function () {
+    const manifest = {
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 2,
+      tools: [{
+        name: 'ipss_onto_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by entity type and InterPSS ID',
+        parameters: {
+          type: 'object',
+          properties: { entityType: { type: 'string', enum: ['Bus', 'Branch'] }, id: { type: 'string' } },
+          required: ['entityType', 'id'],
+        },
+      }],
+    };
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {} })
+      .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
+    const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    return flat.indexOf('(select)') >= 0 && flat.indexOf('(default)') < 0
+      && flat.indexOf('entityType * \u00b7 enum') >= 0
+      && flat.indexOf('entityType * \u00b7 enum:') < 0;
   })());
 
 check('the Ontology tab puts the Query panel before the Concepts panel',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
-      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 2,
       processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
         name: 'ipss_onto_get_network_entity',
@@ -3317,7 +3342,7 @@ check('the Ontology tab can hide and show each panel',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
-      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 1,
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 2,
       tools: [{
         name: 'ipss_onto_get_network_entity',
         title: 'InterPSS network entity',
@@ -3339,7 +3364,7 @@ check('the Ontology tab can hide and show each panel',
 check('the Ontology tab opens with Query visible and Concepts and Processes hidden',
   (function () {
     const manifest = {
-      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 1,
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 2,
       processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
         name: 'ipss_onto_get_network_entity',
@@ -3363,7 +3388,7 @@ check('the Ontology tab opens with Query visible and Concepts and Processes hidd
 check('the right column shrinks to its headers when both right panels are hidden',
   (function () {
     const manifest = {
-      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 1,
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 2,
       processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
         name: 'ipss_onto_get_network_entity',
@@ -3415,7 +3440,7 @@ check('OntologyView renders the process catalog',
   (function () {
     const catalog = ontologyCatalog();
     const manifest = {
-      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 1, processes: catalog,
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 2, processes: catalog,
       tools: [{
         name: 'ipss_onto_get_optadj_result',
         title: 'InterPSS OptAdj result',

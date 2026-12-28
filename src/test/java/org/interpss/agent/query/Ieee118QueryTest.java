@@ -41,7 +41,7 @@ class Ieee118QueryTest {
         assertThat(net.getNoActiveBus()).isEqualTo(118);
         assertThat(net.isLfConverged()).isTrue();
 
-        JsonObject bus1 = NetworkQuery.entity(net, ctx, "Bus1");
+        JsonObject bus1 = NetworkQuery.entity(net, ctx, "Bus", "Bus1");
         assertThat(bus1.get("ok").getAsBoolean()).isTrue();
         assertThat(bus1.get("type").getAsString()).isEqualTo("Bus");
         assertThat(bus1.get("id").getAsString()).isEqualTo("Bus1");
@@ -51,7 +51,7 @@ class Ieee118QueryTest {
 
         AclfBranch first = net.getBranch("Bus1", "Bus2", "1");
         assertThat(first).isNotNull();
-        JsonObject reversed = NetworkQuery.entity(net, ctx, "Bus2->Bus1(1)");
+        JsonObject reversed = NetworkQuery.entity(net, ctx, "Branch", "Bus2->Bus1(1)");
         assertThat(reversed.get("id").getAsString()).isEqualTo(first.getId());
         assertThat(reversed.get("storedId").getAsBoolean()).isFalse();
 
@@ -67,7 +67,7 @@ class Ieee118QueryTest {
         assertThat(listed.get("outsideCount").getAsInt()).isGreaterThanOrEqualTo(0);
         assertThat(listed.get("truncated").getAsBoolean()).isFalse();
 
-        assertThatThrownBy(() -> NetworkQuery.entity(net, ctx, "Bus999"))
+        assertThatThrownBy(() -> NetworkQuery.entity(net, ctx, "Bus", "Bus999"))
                 .isInstanceOf(QueryException.class)
                 .hasMessageContaining("unknown ID");
         assertThatThrownBy(() -> StudyQuery.substation(net, ctx, "1"))

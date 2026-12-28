@@ -2,7 +2,7 @@
 // One-shot caller for the Phase 1 read-only tools, used by the three-arm test.
 // Uses the Codex plugin MCP server because that tree already has java-bridge.
 //
-//   node scripts/ontology-p1-tool.mjs --prepare-ieee39 ipss_onto_get_network_entity '{"id":"Bus16"}'
+//   node scripts/ontology-p1-tool.mjs --prepare-ieee39 ipss_onto_get_network_entity '{"entityType":"Bus","id":"Bus16"}'
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

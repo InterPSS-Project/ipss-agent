@@ -2717,6 +2717,14 @@ module.exports = {
       return ''
     }
 
+    // Form labels name the kind only: the enum's values are already in the select's own
+    // options, so listing them in the label just wraps the row (1.1.1).
+    function ontologyFormType(spec) {
+      if (spec === null || typeof spec !== 'object') return ''
+      if (Array.isArray(spec.enum)) return 'enum'
+      return ontologyFieldType(spec)
+    }
+
     // Turn the form's strings into the tool's typed arguments. `case` is never a form
     // field: the tab always queries the case it shows. Empty fields are omitted so the
     // tool's own defaults apply; a non-numeric value for a number/integer field is a
@@ -2937,7 +2945,7 @@ module.exports = {
             value: typeof value === 'string' ? value : '',
             onChange: (e) => updateField(key, e.target.value),
             style: inputStyle,
-          }, [React.createElement('option', { key: '', value: '' }, '(default)')].concat(
+          }, [React.createElement('option', { key: '', value: '' }, required.indexOf(key) >= 0 ? '(select)' : '(default)')].concat(
             spec.enum.map((option) => React.createElement('option', { key: String(option), value: String(option) }, String(option)))))
         }
         if (spec.type === 'boolean') {
@@ -2962,7 +2970,7 @@ module.exports = {
         return React.createElement('label', { key: key, style: { display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', gap: '8px' } },
           React.createElement('span', { style: { fontSize: '12px' } },
             key + (required.indexOf(key) >= 0 ? ' *' : '') +
-            (ontologyFieldType(spec) !== '' ? ' \u00b7 ' + ontologyFieldType(spec) : '')),
+            (ontologyFormType(spec) !== '' ? ' \u00b7 ' + ontologyFormType(spec) : '')),
           inputFor(key, spec))
       })
 

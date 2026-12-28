@@ -24,6 +24,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.interpss.core.aclf.AclfBranch;
+import com.interpss.core.aclf.AclfLoad;
 import com.interpss.core.aclf.AclfNetwork;
 
 class NetworkQueryTest {
@@ -70,7 +71,7 @@ class NetworkQueryTest {
 
     @Test
     void reverseBranchIdResolvesToTheCanonicalDirectionalId() {
-        JsonObject entity = NetworkQuery.entity(net, ctx, "Bus15->Bus16(1)");
+        JsonObject entity = NetworkQuery.entity(net, ctx, "Branch", "Bus15->Bus16(1)");
         assertThat(entity.get("ok").getAsBoolean()).isTrue();
         assertThat(entity.get("type").getAsString()).isEqualTo("Branch");
         assertThat(entity.get("id").getAsString()).isEqualTo("Bus16->Bus15(1)");
@@ -80,23 +81,55 @@ class NetworkQueryTest {
         assertThat(entity.getAsJsonObject("fields").get("rateAMva").getAsDouble()).isEqualTo(600.0);
         assertThat(entity.getAsJsonObject("fields").get("rateBMva").getAsDouble()).isCloseTo(690.0, within(1e-6));
 
-        JsonObject stored = NetworkQuery.entity(net, ctx, "Bus16->Bus15(1)");
+        JsonObject stored = NetworkQuery.entity(net, ctx, "Branch", "Bus16->Bus15(1)");
         assertThat(stored.get("storedId").getAsBoolean()).isTrue();
     }
 
     @Test
     void busVoltageIsReturnedInVolts() {
-        JsonObject entity = NetworkQuery.entity(net, ctx, "Bus16");
+        JsonObject entity = NetworkQuery.entity(net, ctx, "Bus", "Bus16");
         assertThat(entity.getAsJsonObject("fields").get("nomVoltV").getAsDouble()).isEqualTo(100000.0);
         assertThat(entity.getAsJsonObject("fields").get("nomVoltUnit").getAsString()).isEqualTo("V");
     }
 
     @Test
     void generatorPmaxIsReturnedInPu() {
-        JsonObject entity = NetworkQuery.entity(net, ctx, "Bus31-G1");
+        JsonObject entity = NetworkQuery.entity(net, ctx, "Generator", "Bus31-G1");
         assertThat(entity.get("type").getAsString()).isEqualTo("Generator");
         assertThat(entity.getAsJsonObject("fields").get("pMaxPu").getAsDouble()).isEqualTo(7.0);
         assertThat(entity.getAsJsonObject("fields").get("pLimitUnit").getAsString()).isEqualTo("pu");
+    }
+
+    @Test
+    void entityTypeSeparatesObjectsThatShareAnId() {
+        AclfLoad load = net.createAclfLoadUIDLookupTable(false).values().stream()
+                .filter(candidate -> "Bus3-L1".equals(candidate.getName()))
+                .findFirst().orElseThrow();
+        load.setName("Bus16");
+
+        JsonObject bus = NetworkQuery.entity(net, ctx, "Bus", "Bus16");
+        assertThat(bus.get("type").getAsString()).isEqualTo("Bus");
+        assertThat(bus.getAsJsonObject("fields").has("nomVoltV")).isTrue();
+
+        JsonObject shared = NetworkQuery.entity(net, ctx, "Load", "Bus16");
+        assertThat(shared.get("type").getAsString()).isEqualTo("Load");
+        assertThat(shared.get("id").getAsString()).isEqualTo("Bus16");
+        assertThat(shared.getAsJsonObject("fields").get("bus").getAsString()).isEqualTo("Bus3");
+
+        JsonObject study = NetworkQuery.entity(net, ctx, "StudyCase", "StudyCase");
+        assertThat(study.get("type").getAsString()).isEqualTo("StudyCase");
+    }
+
+    @Test
+    void entityLookupSearchesOnlyTheRequestedType() {
+        assertThatThrownBy(() -> NetworkQuery.entity(net, ctx, "Generator", "Bus16"))
+                .isInstanceOfSatisfying(QueryException.class,
+                        e -> assertThat(e.code()).isEqualTo(QueryContract.UNKNOWN_ID));
+        for (String type : new String[] {null, " ", "ContingencyResult"}) {
+            assertThatThrownBy(() -> NetworkQuery.entity(net, ctx, type, "Bus16"))
+                    .isInstanceOfSatisfying(QueryException.class,
+                            e -> assertThat(e.code()).isEqualTo(QueryContract.INVALID_ARGUMENT));
+        }
     }
 
     @Test
@@ -159,7 +192,7 @@ class NetworkQueryTest {
 
     @Test
     void unknownIdAndMissingResultsAreExplicitErrors() {
-        assertThatThrownBy(() -> NetworkQuery.entity(net, ctx, "Bus999"))
+        assertThatThrownBy(() -> NetworkQuery.entity(net, ctx, "Bus", "Bus999"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("unknown ID");
         assertThatThrownBy(() -> NetworkQuery.contingencyContext(net, ctx, tempDir.resolve("missing"),

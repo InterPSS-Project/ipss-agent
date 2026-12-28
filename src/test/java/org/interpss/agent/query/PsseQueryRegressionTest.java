@@ -34,7 +34,7 @@ class PsseQueryRegressionTest {
         assertThat(net.getNoActiveBus()).isEqualTo(9);
         assertThat(net.isLfConverged()).isTrue();
 
-        JsonObject bus1 = NetworkQuery.entity(net, ctx, "Bus1");
+        JsonObject bus1 = NetworkQuery.entity(net, ctx, "Bus", "Bus1");
         assertThat(bus1.get("ok").getAsBoolean()).isTrue();
         assertThat(bus1.get("type").getAsString()).isEqualTo("Bus");
         assertThat(bus1.get("id").getAsString()).isEqualTo("Bus1");
@@ -42,7 +42,7 @@ class PsseQueryRegressionTest {
         AclfBranch branch = firstActiveBranch(net);
         String reversed = branch.getToBusId() + "->" + branch.getFromBusId()
                 + "(" + branch.getCircuitNumber() + ")";
-        JsonObject entity = NetworkQuery.entity(net, ctx, reversed);
+        JsonObject entity = NetworkQuery.entity(net, ctx, "Branch", reversed);
         assertThat(entity.get("type").getAsString()).isEqualTo("Branch");
         assertThat(entity.get("id").getAsString()).isEqualTo(branch.getId());
         if (!reversed.equals(branch.getId())) {

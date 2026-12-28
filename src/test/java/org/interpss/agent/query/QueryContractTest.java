@@ -20,7 +20,7 @@ class QueryContractTest {
         AclfNetwork net = IeeeFileAdapter.createAclfNet(caseFile.toString());
         NetworkQuery.QueryContext ctx = new NetworkQuery.QueryContext(caseFile.toString(), false);
 
-        assertThatThrownBy(() -> NetworkQuery.entity(net, ctx, "Bus999"))
+        assertThatThrownBy(() -> NetworkQuery.entity(net, ctx, "Bus", "Bus999"))
                 .isInstanceOf(QueryException.class)
                 .extracting(e -> ((QueryException) e).code())
                 .isEqualTo(QueryContract.UNKNOWN_ID);
