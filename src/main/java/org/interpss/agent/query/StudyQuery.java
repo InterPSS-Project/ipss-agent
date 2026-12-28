@@ -9,6 +9,7 @@ import org.interpss.numeric.datatype.LimitType;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.interpss.algo.parallel.BranchCAResultRec;
 import com.interpss.common.exp.InterpssException;
 import com.interpss.core.DclfAlgoObjectFactory;
 import com.interpss.core.aclf.AclfBranch;
@@ -16,8 +17,12 @@ import com.interpss.core.aclf.AclfBus;
 import com.interpss.core.aclf.AclfGen;
 import com.interpss.core.aclf.AclfLoad;
 import com.interpss.core.aclf.AclfNetwork;
+import com.interpss.core.algo.dclf.ContingencyAnalysisAlgorithm;
+import com.interpss.core.algo.dclf.DclfMethod;
 import com.interpss.core.algo.dclf.SenAnalysisAlgorithm;
 import com.interpss.core.algo.dclf.SenAnalysisType;
+import com.interpss.core.algo.dclf.adapter.DclfAlgoBranch;
+import com.interpss.core.contingency.ContingencyBranchOutageType;
 import com.interpss.core.net.Substation;
 import com.interpss.core.net.nb.NBEquipConnection;
 import com.interpss.core.net.nb.NBNode;
@@ -89,10 +94,27 @@ public final class StudyQuery {
     public static JsonObject sensitivity(AclfNetwork net, NetworkQuery.QueryContext ctx,
             String type, String injectId, String monitorId, String withdrawId,
             Double targetMinPu, Double targetMaxPu) {
+        return sensitivity(net, ctx, type, injectId, monitorId, withdrawId, targetMinPu, targetMaxPu, null);
+    }
+
+    /**
+     * As above. {@code CGSF} needs {@code outageBranchId} and returns the combined
+     * generator shift factor of the monitored branch with that branch outaged.
+     */
+    public static JsonObject sensitivity(AclfNetwork net, NetworkQuery.QueryContext ctx,
+            String type, String injectId, String monitorId, String withdrawId,
+            Double targetMinPu, Double targetMaxPu, String outageBranchId) {
         if (type == null || type.isBlank()) {
-            throw QueryException.invalid("type is required: QVOLTAGE or BRANCH_FLOW");
+            throw QueryException.invalid("type is required: QVOLTAGE, BRANCH_FLOW, or CGSF");
         }
         String kind = type.trim().toUpperCase(Locale.ROOT);
+        boolean hasOutage = outageBranchId != null && !outageBranchId.isBlank();
+        if ("CGSF".equals(kind) && !hasOutage) {
+            throw QueryException.invalid("outageBranchId is required for CGSF");
+        }
+        if (hasOutage && !"CGSF".equals(kind)) {
+            throw QueryException.invalid("outageBranchId applies only to CGSF");
+        }
         boolean sized = targetMinPu != null || targetMaxPu != null;
         if (sized) {
             if (!"QVOLTAGE".equals(kind)) {
@@ -111,6 +133,9 @@ public final class StudyQuery {
         out.addProperty("injectBusId", injectBusId);
         out.addProperty("monitorId", monitorId);
         out.addProperty("source", "live-network");
+        if ("CGSF".equals(kind)) {
+            return cgsf(net, out, injectBusId, monitorId, withdrawId, outageBranchId);
+        }
         SenAnalysisAlgorithm sen = DclfAlgoObjectFactory.createSenAnalysisAlgorithm(net);
         if ("QVOLTAGE".equals(kind)) {
             requireSolved(net);
@@ -155,7 +180,82 @@ public final class StudyQuery {
             out.addProperty("meaning", "DC PTDF: change in monitored branch flow for a 1 pu P injection");
             return out;
         }
-        throw QueryException.invalid("type must be QVOLTAGE or BRANCH_FLOW");
+        throw QueryException.invalid("type must be QVOLTAGE, BRANCH_FLOW, or CGSF");
+    }
+
+    private static JsonObject cgsf(AclfNetwork net, JsonObject out, String injectBusId, String monitorId,
+            String withdrawId, String outageBranchId) {
+        AclfBranch monitor = activeBranch(net, monitorId, "monitorId");
+        AclfBranch outage = activeBranch(net, outageBranchId, "outageBranchId");
+        if (monitor.getId().equals(outage.getId())) {
+            throw QueryException.invalid("CGSF is undefined when the monitored branch is the outage branch: "
+                    + monitor.getId());
+        }
+        AclfBus injectBus = activeBus(net, injectBusId, "injectId");
+        AclfBus withdrawBus = withdrawId != null && !withdrawId.isBlank()
+                ? activeBus(net, injectBusId(net, withdrawId), "withdrawId")
+                : null;
+
+        ContingencyAnalysisAlgorithm algo = DclfAlgoObjectFactory.createContingencyAnalysisAlgorithm(net);
+        if (!algo.calculateDclf(DclfMethod.INC_LOSS)) {
+            throw QueryException.notConverged("DC load flow did not converge for CGSF");
+        }
+        DclfAlgoBranch dclfOutage = algo.getDclfAlgoBranch(outage.getId());
+        if (dclfOutage == null || algo.getDclfAlgoBranch(monitor.getId()) == null) {
+            throw QueryException.invalid("CGSF branches are not part of the DC network: "
+                    + monitor.getId() + ", " + outage.getId());
+        }
+        double value;
+        double lodf;
+        double gsfMonitor = algo.calGenShiftFactor(injectBusId, monitor);
+        double gsfOutage = algo.calGenShiftFactor(injectBusId, outage);
+        try {
+            value = BranchCAResultRec.calCombinedShiftingFactor(injectBusId, algo, outage.getId(), monitor.getId());
+            lodf = algo.lineOutageDFactor(
+                    DclfAlgoObjectFactory.createCaOutageBranch(dclfOutage, ContingencyBranchOutageType.OPEN),
+                    monitor);
+            if (withdrawBus != null) {
+                String withdrawBusId = withdrawBus.getId();
+                value -= BranchCAResultRec.calCombinedShiftingFactor(withdrawBusId, algo, outage.getId(),
+                        monitor.getId());
+                gsfMonitor -= algo.calGenShiftFactor(withdrawBusId, monitor);
+                gsfOutage -= algo.calGenShiftFactor(withdrawBusId, outage);
+                out.addProperty("withdrawId", withdrawId);
+                out.addProperty("withdrawBusId", withdrawBusId);
+            }
+        } catch (InterpssException e) {
+            throw QueryException.invalid(e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+        out.addProperty("monitorBranchId", monitor.getId());
+        out.addProperty("outageBranchId", outage.getId());
+        out.addProperty("value", value);
+        out.addProperty("unit", "pu/pu");
+        out.addProperty("analysis", "DCLF");
+        out.addProperty("swingInjection", injectBus.isSwing());
+        out.addProperty("gsfMonitor", gsfMonitor);
+        out.addProperty("gsfOutage", gsfOutage);
+        out.addProperty("lodf", lodf);
+        out.addProperty("meaning", "DC CGSF: change in post-outage monitored branch flow for a 1 pu P injection");
+        return out;
+    }
+
+    private static AclfBranch activeBranch(AclfNetwork net, String rawId, String name) {
+        if (rawId == null || rawId.isBlank()) {
+            throw QueryException.invalid(name + " is required");
+        }
+        AclfBranch branch = net.getBranch(NetworkQuery.canonicalBranchId(net, rawId.trim()));
+        if (!branch.isActive()) {
+            throw QueryException.invalid(name + " is out of service: " + branch.getId());
+        }
+        return branch;
+    }
+
+    private static AclfBus activeBus(AclfNetwork net, String busId, String name) {
+        AclfBus bus = requireBus(net, busId);
+        if (!bus.isActive()) {
+            throw QueryException.invalid(name + " is on an out-of-service bus: " + bus.getId());
+        }
+        return bus;
     }
 
     public static JsonObject redispatchContext(AclfNetwork net, NetworkQuery.QueryContext ctx,

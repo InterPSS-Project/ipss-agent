@@ -255,6 +255,17 @@ async function drive() {
   check('get_sensitivity adds a load-Q sizing estimate for a target band',
     sized.ok === true && sized.loadQSizing && sized.loadQSizing.needsAcConfirmation === true,
     JSON.stringify(sized).slice(0, 300));
+  const cgsf = await query('ipss_onto_get_sensitivity',
+    { type: 'CGSF', injectId: 'Bus3', monitorId: 'Bus2->Bus3(1)', outageBranchId: 'Bus2->Bus4(1)' });
+  check('get_sensitivity returns CGSF for an outage branch',
+    cgsf.ok === true && cgsf.type === 'CGSF' && cgsf.outageBranchId === 'Bus2->Bus4(1)'
+    && Math.abs(cgsf.value - (cgsf.gsfMonitor + cgsf.gsfOutage * cgsf.lodf)) < 1e-9,
+    JSON.stringify(cgsf).slice(0, 300));
+  const misplaced = await query('ipss_onto_get_sensitivity',
+    { type: 'BRANCH_FLOW', injectId: 'Bus3', monitorId: 'Bus2->Bus3(1)', outageBranchId: 'Bus2->Bus4(1)' });
+  check('get_sensitivity rejects outageBranchId outside CGSF',
+    misplaced.ok === false && /outageBranchId applies only to CGSF/.test(String(misplaced.error)),
+    JSON.stringify(misplaced).slice(0, 300));
   const optadjResult = await query('ipss_onto_get_optadj_result', {});
   check('get_optadj_result answers with the query contract',
     optadjResult.contractVersion === 3 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),

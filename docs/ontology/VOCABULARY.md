@@ -14,7 +14,7 @@ Pinned versions: `vocabularyVersion` 2, `contractVersion` 3. Query replies carry
 | `Generator` | `Bus31-G1` | Attached to a bus. `pMinPu`, `pMaxPu`, and `pGenPu` are pu on the 100 MVA system base. `qGenPu`, `qMinPu`, `qMaxPu`, and `vSchedPu` are pu. Redispatch context adds `upHeadroomPu`, `downHeadroomPu`, `swing`, and DC `ptdf`. |
 | `Load` | `Bus3-L1` | Attached to a bus. `pPu` and `qPu` are the constant-power load in pu. `loadCode` names the load model. `pServedPu` and `qServedPu` are the load served at the present voltage. |
 | `ContingencyResult` | outage ID + monitored branch ID | One CA row. Cite those two IDs; CSV row order can change. `postFlowMw` is MW. `ratingMw` is the MVA rating used for `loadingPct`. `ratingProvider` names the rating basis. `analysis` is `DCLF`. |
-| `Sensitivity` | inject ID + monitor ID | `QVOLTAGE` is B″ `dV/dQ` in pu/pu (`analysis` `Bprime`). `BRANCH_FLOW` is DC PTDF in pu/pu (`analysis` `DCLF`). |
+| `Sensitivity` | inject ID + monitor ID | `QVOLTAGE` is B″ `dV/dQ` in pu/pu (`analysis` `Bprime`). `BRANCH_FLOW` is DC PTDF in pu/pu (`analysis` `DCLF`). `CGSF` is the combined generator shift factor in pu/pu for one `outageBranchId` (`analysis` `DCLF`). |
 | `Substation` | `1` / `STATION 1` | Node-breaker station. Contains nodes, switches, and equipment terminals. |
 | `NBNode` | `NBNode_1-1@STATION 1` | Node-breaker node attached to a planning bus. |
 | `NBSwitch` | `NBSwitch_1-1-2-1@STATION 1` | Breaker or switch. `closed` is true when current status is 1. `fromNodeId` and `toNodeId` name its nodes. |
@@ -50,6 +50,7 @@ Pinned versions: `vocabularyVersion` 2, `contractVersion` 3. Query replies carry
 - **Near a generator:** fewest in-service branches between either terminal of the monitored branch and the generator bus, with the outaged branch removed. Two hops or fewer. Hop count is topology only.
 - **Voltage bands:** default study band is NERC P0 `0.95–1.05` pu. NERC P1–P7 uses `0.90–1.05` pu. `case` uses the bus `vLimit` and fails when that band is unusable. Supplying both `vMinPu` and `vMaxPu` makes a `custom` band. IEEE CDF files have no stored voltage limits, and the bundled PSS/E parser does not store RAW `NVHI`/`NVLO` on `AclfBus.vLimit`.
 - **Sensitivities:** `QVOLTAGE` needs a converged AC load flow. `BRANCH_FLOW` uses DC PTDF after a DC load flow; an optional `withdrawId` makes a transfer PTDF. Swing-bus injection has PTDF 0. A nearby generator with high PTDF still cannot raise P if `upHeadroomPu` is 0.
+- **CGSF:** `CGSF = GSF(g, m) + GSF(g, k) * LODF(m, k)` for injection bus `g`, monitored branch `m`, and outaged branch `k`. It is relative to the reference bus; an optional `withdrawId` returns `CGSF(inject) - CGSF(withdraw)`. Multiply CGSF by the sign of the post-contingency flow before ranking generators. Treat values for outages that island part of the network with caution.
 - **Ratings:** base-case AC `Loading%` uses rating A. Contingency `LoadingPercent` uses the CA rating provider. The default provider is rating B. When rating MVA 2 is zero, a line's rating B is rating A × 1.15 and a transformer's rating B is rating A × 1.35.
 - **AC and DC:** base-case loading comes from AC load flow. Contingency loading comes from DC analysis. They are not directly comparable.
 - **Units:** generator `PMax` in the gen CSV is pu. Contingency `PostFlowMW` is MW. OptAdj generator values are MW.
@@ -69,7 +70,7 @@ Pinned versions: `vocabularyVersion` 2, `contractVersion` 3. Query replies carry
 | `ipss_onto_get_neighborhood` | Buses, branches, generators, and loads within 0–2 hops of the object named by required `entityType` and ID, with an optional outage. `entityType` is `Bus`, `Branch`, `Generator`, `Load`, `Substation`, or `NBNode` |
 | `ipss_onto_get_contingency_context` | CA rows at or above `minLoadingPct` (default 100), rating basis, nearby generators, staleness, and the run's scan threshold and screened and monitored counts |
 | `ipss_onto_get_voltage_context` | One bus against a voltage band, or every active bus outside it |
-| `ipss_onto_get_sensitivity` | `QVOLTAGE` `dV/dQ` or `BRANCH_FLOW` DC PTDF. A target band adds a load-Q sizing estimate |
+| `ipss_onto_get_sensitivity` | `QVOLTAGE` `dV/dQ`, `BRANCH_FLOW` DC PTDF, or `CGSF` for one `outageBranchId`. A target band adds a load-Q sizing estimate |
 | `ipss_onto_get_redispatch_context` | CA rows with nearby-generator headroom and PTDF. Does not run OptAdj |
 | `ipss_onto_get_substation` | Node-breaker substation list, or one station's connectivity |
 | `ipss_onto_get_study_context` | Active network, working copy, effective run settings, present outputs, criteria, and CA and OptAdj readiness |

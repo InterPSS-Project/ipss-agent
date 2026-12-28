@@ -5405,6 +5405,9 @@ function getSensitivityTool(ctx) {
       'Read a linear sensitivity on the live network. type QVOLTAGE returns dV/dQ in pu/pu and needs a converged AC load flow. ' +
       'type BRANCH_FLOW returns the DC PTDF of a monitored branch for P injection at a bus or generator. ' +
       'Optional withdrawId makes a transfer PTDF. Swing-bus injection returns PTDF 0. ' +
+      'type CGSF returns the combined generator shift factor: the change in post-outage flow on monitorId for P injection, ' +
+      'with the required outageBranchId outaged. It is relative to the reference bus unless withdrawId is given. ' +
+      'Align its sign with the post-contingency flow before ranking generators. ' +
       'With targetMinPu and targetMaxPu, QVOLTAGE adds a loadQSizing estimate toward the band midpoint. ' +
       'That estimate is a B″ first cut that needs AC confirmation. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
@@ -5412,10 +5415,11 @@ function getSensitivityTool(ctx) {
       additionalProperties: false,
       required: ['type', 'injectId', 'monitorId'],
       properties: {
-        type: { type: 'string', description: 'QVOLTAGE or BRANCH_FLOW.' },
+        type: { type: 'string', enum: ['QVOLTAGE', 'BRANCH_FLOW', 'CGSF'], description: 'QVOLTAGE, BRANCH_FLOW, or CGSF.' },
         injectId: { type: 'string', description: 'Bus, generator, or load ID of the injection.' },
-        monitorId: { type: 'string', description: 'Monitor bus ID for QVOLTAGE, or branch ID for BRANCH_FLOW.' },
-        withdrawId: { type: 'string', description: 'Optional withdrawal bus or generator for a transfer PTDF.' },
+        monitorId: { type: 'string', description: 'Monitor bus ID for QVOLTAGE, or branch ID for BRANCH_FLOW and CGSF.' },
+        outageBranchId: { type: 'string', description: 'Outaged branch ID. Required for CGSF and not used by other types.' },
+        withdrawId: { type: 'string', description: 'Optional withdrawal bus or generator for a transfer PTDF or CGSF.' },
         targetMinPu: { type: 'number', description: 'Optional lower edge of a target voltage band in pu for load-Q sizing.' },
         targetMaxPu: { type: 'number', description: 'Optional upper edge of a target voltage band in pu for load-Q sizing.' },
         case: CASE_ARG,
@@ -5435,6 +5439,20 @@ function getSensitivityTool(ctx) {
       const absCase = prepared.root + '/wspace/' + prepared.target.input
       const targetMin = typeof args.targetMinPu === 'number' && Number.isFinite(args.targetMinPu) ? args.targetMinPu : null
       const targetMax = typeof args.targetMaxPu === 'number' && Number.isFinite(args.targetMaxPu) ? args.targetMaxPu : null
+      const outageBranchId = typeof args.outageBranchId === 'string' ? args.outageBranchId.trim() : ''
+      if (type.toUpperCase() === 'CGSF') {
+        if (outageBranchId === '') return { ok: false, error: 'outageBranchId is required for CGSF', source: 'argument' }
+        if (targetMin !== null || targetMax !== null) {
+          return { ok: false, error: 'a target voltage band applies only to QVOLTAGE', source: 'argument' }
+        }
+        if (typeof prepared.bridge.getCgsfSensitivity !== 'function') {
+          return { ok: false, error: 'this bridge has no getCgsfSensitivity entry point; rebuild the uber JAR', source: prepared.source }
+        }
+        const cgsf = JSON.parse(await prepared.bridge.getCgsfSensitivity(
+          prepared.target.format, absCase, injectId, monitorId, withdrawId, outageBranchId))
+        return jsonToolResult(cgsf, prepared.source, prepared.target)
+      }
+      if (outageBranchId !== '') return { ok: false, error: 'outageBranchId applies only to CGSF', source: 'argument' }
       if (targetMin !== null || targetMax !== null) {
         if (typeof prepared.bridge.getSensitivityWithBand !== 'function') {
           return { ok: false, error: 'this bridge has no getSensitivityWithBand entry point; rebuild the uber JAR', source: prepared.source }
@@ -5827,6 +5845,13 @@ export function createJavaBridgeProvider() {
         return JSON.stringify({ ok: false, error: 'this bridge JAR has no getSensitivityWithBand entry point; rebuild the uber JAR' })
       }
       return bridge.getSensitivityWithBand(format, absCase, type, injectId, monitorId, withdrawId || '', targetMinPu, targetMaxPu)
+    },
+    async getCgsfSensitivity(format, absCase, injectId, monitorId, withdrawId, outageBranchId) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getCgsfSensitivity !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getCgsfSensitivity entry point; rebuild the uber JAR' })
+      }
+      return bridge.getCgsfSensitivity(format, absCase, injectId, monitorId, withdrawId || '', outageBranchId)
     },
     async getStudyContext(format, absCase, absRoot, absResults, stem, runConfigsJson) {
       const bridge = await ensureBridge(rootFor(absCase))

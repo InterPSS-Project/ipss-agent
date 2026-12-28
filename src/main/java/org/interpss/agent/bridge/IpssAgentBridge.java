@@ -572,6 +572,18 @@ public final class IpssAgentBridge {
         }
     }
 
+    /** Combined generator shift factor of {@code monitorId} with {@code outageBranchId} outaged. */
+    public synchronized String getCgsfSensitivity(String format, String absoluteCasePath, String injectId,
+            String monitorId, String withdrawId, String outageBranchId) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(StudyQuery.sensitivity(net, queryContext(), "CGSF", injectId, monitorId,
+                    withdrawId, null, null, outageBranchId));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
     /** {@code runConfigsJson} is the Host's resolved ACLF, CA, and OptAdj settings, or empty. */
     public synchronized String getStudyContext(String format, String absoluteCasePath,
             String absoluteProjectRoot, String absoluteResultsDir, String stem, String runConfigsJson) {

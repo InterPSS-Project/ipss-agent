@@ -71,6 +71,12 @@ class QueryBridgeContractTest {
                 "ieee", casePath, "QVOLTAGE", "Bus14", "Bus14", "", 0.9, 0.91)).getAsJsonObject();
         assertThat(band.get("errorCode").getAsString()).isEqualTo(QueryContract.NOT_SOLVED);
 
+        JsonObject cgsf = JsonParser.parseString(bridge.getCgsfSensitivity(
+                "ieee", casePath, "Bus3", "Bus2->Bus3(1)", "", "Bus2->Bus4(1)")).getAsJsonObject();
+        assertThat(cgsf.get("ok").getAsBoolean()).isTrue();
+        assertThat(cgsf.get("type").getAsString()).isEqualTo("CGSF");
+        assertThat(cgsf.get("outageBranchId").getAsString()).isEqualTo("Bus2->Bus4(1)");
+
         bridge.copyCase();
         JsonObject copied = JsonParser.parseString(
                 bridge.getStudyContext("ieee", casePath, root, results, "ieee14", "")).getAsJsonObject();

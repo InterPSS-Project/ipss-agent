@@ -117,10 +117,11 @@ export const ONTOLOGY_VOCABULARY = {
       "type": "object",
       "required": ["type", "injectBusId", "value", "unit", "analysis"],
       "properties": {
-        "type": { "type": "string", "enum": ["QVOLTAGE", "BRANCH_FLOW"] },
+        "type": { "type": "string", "enum": ["QVOLTAGE", "BRANCH_FLOW", "CGSF"] },
         "injectBusId": { "type": "string" },
         "monitorBusId": { "type": "string" },
         "monitorBranchId": { "type": "string" },
+        "outageBranchId": { "type": "string", "description": "Outaged branch for CGSF." },
         "value": { "type": "number" },
         "unit": { "const": "pu/pu" },
         "analysis": { "type": "string", "enum": ["Bprime", "DCLF"] },

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
 
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.interpss.agent.input.IeeeFileAdapter;
 import org.interpss.agent.input.PsseFileAdapter;
 import org.interpss.agent.runner.AclfRunner;
@@ -22,7 +23,10 @@ import org.junit.jupiter.api.io.TempDir;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.interpss.core.DclfAlgoObjectFactory;
 import com.interpss.core.aclf.AclfNetwork;
+import com.interpss.core.algo.dclf.ContingencyAnalysisAlgorithm;
+import com.interpss.core.algo.dclf.DclfMethod;
 
 class StudyQueryTest {
 
@@ -118,6 +122,87 @@ class StudyQueryTest {
         assertThat(bus39.get("upHeadroomPu").getAsDouble()).isCloseTo(0.0, within(1e-3));
         assertThat(bus31.get("swing").getAsBoolean()).isTrue();
         assertThat(context.get("mayBeStale").getAsBoolean()).isFalse();
+    }
+
+    @Test
+    void cgsfMatchesTheShiftFactorAfterTheOutageIsApplied() throws Exception {
+        Path caseFile = AgentTestSupport.copyResourceToTemp("cases/ieee39/ieee39.ieee");
+        AclfNetwork net = IeeeFileAdapter.createAclfNet(caseFile.toString());
+        NetworkQuery.QueryContext ctx = new NetworkQuery.QueryContext(caseFile.toString(), false);
+        String monitor = "Bus8->Bus5(1)";
+        String outage = "Bus7->Bus6(1)";
+        String before = NetworkFingerprint.of(net);
+        double voltageBefore = net.getBus("Bus39").getVoltageMag();
+
+        JsonObject cgsf = StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", monitor, null, null, null, outage);
+        double value = cgsf.get("value").getAsDouble();
+        assertThat(cgsf.get("type").getAsString()).isEqualTo("CGSF");
+        assertThat(cgsf.get("analysis").getAsString()).isEqualTo("DCLF");
+        assertThat(cgsf.get("outageBranchId").getAsString()).isEqualTo(outage);
+        assertThat(value).isCloseTo(combined(cgsf), within(1e-9));
+        assertThat(NetworkFingerprint.of(net)).isEqualTo(before);
+        assertThat(net.getBranch(outage).isActive()).isTrue();
+        assertThat(net.getBus("Bus39").getVoltageMag()).isEqualTo(voltageBefore);
+
+        AclfNetwork opened = IeeeFileAdapter.createAclfNet(caseFile.toString());
+        opened.getBranch(outage).setStatus(false);
+        ContingencyAnalysisAlgorithm algo = DclfAlgoObjectFactory.createContingencyAnalysisAlgorithm(opened);
+        assertThat(algo.calculateDclf(DclfMethod.INC_LOSS)).isTrue();
+        assertThat(value).isCloseTo(algo.calGenShiftFactor("Bus39", opened.getBranch(monitor)), within(1e-6));
+
+        JsonObject reversed = StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", "Bus5->Bus8(1)", null,
+                null, null, "Bus6->Bus7(1)");
+        assertThat(reversed.get("monitorBranchId").getAsString()).isEqualTo(monitor);
+        assertThat(reversed.get("outageBranchId").getAsString()).isEqualTo(outage);
+        assertThat(reversed.get("value").getAsDouble()).isCloseTo(value, within(1e-9));
+
+        double withdrawn = StudyQuery.sensitivity(net, ctx, "CGSF", "Bus30", monitor, null, null, null, outage)
+                .get("value").getAsDouble();
+        JsonObject transfer = StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", monitor, "Bus30",
+                null, null, outage);
+        assertThat(transfer.get("withdrawBusId").getAsString()).isEqualTo("Bus30");
+        assertThat(transfer.get("value").getAsDouble()).isCloseTo(value - withdrawn, within(1e-9));
+        assertThat(transfer.get("value").getAsDouble()).isCloseTo(combined(transfer), within(1e-9));
+    }
+
+    @Test
+    void cgsfRejectsInvalidArguments() throws Exception {
+        Path caseFile = AgentTestSupport.copyResourceToTemp("cases/ieee39/ieee39.ieee");
+        AclfNetwork net = IeeeFileAdapter.createAclfNet(caseFile.toString());
+        NetworkQuery.QueryContext ctx = new NetworkQuery.QueryContext(caseFile.toString(), false);
+        String monitor = "Bus8->Bus5(1)";
+        String outage = "Bus7->Bus6(1)";
+
+        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", monitor, null));
+        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "BRANCH_FLOW", "Bus39", monitor, null,
+                null, null, outage));
+        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", monitor, null,
+                null, null, "Bus5->Bus8(1)"));
+        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", monitor, null,
+                0.95, 1.05, outage));
+
+        net.getBranch(outage).setStatus(false);
+        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", monitor, null,
+                null, null, outage));
+        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", outage, null,
+                null, null, monitor));
+        net.getBranch(outage).setStatus(true);
+
+        net.getBus("Bus30").setStatus(false);
+        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "CGSF", "Bus30", monitor, null,
+                null, null, outage));
+        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", monitor, "Bus30",
+                null, null, outage));
+    }
+
+    private static double combined(JsonObject cgsf) {
+        return cgsf.get("gsfMonitor").getAsDouble()
+                + cgsf.get("gsfOutage").getAsDouble() * cgsf.get("lodf").getAsDouble();
+    }
+
+    private static void assertInvalid(ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(QueryException.class,
+                e -> assertThat(e.code()).isEqualTo(QueryContract.INVALID_ARGUMENT));
     }
 
     @Test
