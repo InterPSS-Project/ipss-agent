@@ -621,8 +621,11 @@ const BRIDGE_JAVA = join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent'
 check('the OptAdj tool can redispatch the working copy into result/copied',
   rd(LIB_HOST).indexOf("bridge.runOptAdjOnCopy(target.format, absCase, absCont, absResults,") >= 0
   && rd(LIB_HOST).indexOf('async runOptAdjOnCopy(format, absCase, absCont, absResults, stem, optAdjType,') >= 0
-  && rd(LIB_HOST).indexOf("const resultDir = parent + '/result' + (onCopy ? '/copied' : '')") >= 0
-  && rd(LIB_HOST).indexOf("onCopy cannot be combined with reload: reload replaces the base and clears ") >= 0
+  && rd(LIB_HOST).indexOf("const resultDir = parent + '/result/copied'") >= 0
+  && rd(LIB_HOST).indexOf("const resultDir = parent + '/result' + (onCopy ? '/copied' : '')") < 0
+  && rd(LIB_HOST).indexOf('OptAdj always runs on the working copy; reload replaces the base and clears ') >= 0
+  && rd(LIB_HOST).indexOf('bridge.runOptAdjWithConfig(target.format, absCase, absCont, absResults, stem') < 0
+  && rd(LIB_HOST).indexOf('bridge.runOptAdjAndSolve(target.format, absCase, absCont, absResults, stem') < 0
   && rd(LIB_HOST).indexOf('resultStem + \'_DF_optadj_branch.csv\'') >= 0
   && rd(BRIDGE_JAVA).indexOf('public synchronized String runOptAdjOnCopy') >= 0
   && rd(BRIDGE_JAVA).indexOf('OptAdjRunner.runOnNet(net, resultsDir, stem,') >= 0);
@@ -639,10 +642,9 @@ check('the OptAdj tool offers the combined basecase + N-1 mode (genAdjBoth)',
        .indexOf('String suffix = "_DF_optadj";') >= 0);
 check('the OptAdj tool can apply the redispatch and solve the net in AC',
   rd(LIB_HOST).indexOf('applyAndSolve: {') >= 0
-  && rd(LIB_HOST).indexOf("applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy'") >= 0
-  && rd(LIB_HOST).indexOf("applyAndSolve ? 'runOptAdjAndSolve' : 'runOptAdjWithConfig'") >= 0
+  && rd(LIB_HOST).indexOf("const method = applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy'") >= 0
   && rd(LIB_HOST).indexOf('bridge.runOptAdjOnCopyAndSolve(target.format, absCase, absCont, absResults, resultStem,') >= 0
-  && rd(LIB_HOST).indexOf('bridge.runOptAdjAndSolve(target.format, absCase, absCont, absResults, stem,') >= 0
+  && rd(LIB_HOST).indexOf('async runOptAdjOnCopyAndSolve(format, absCase, absCont, absResults, stem, optAdjType,') >= 0
   && rd(LIB_HOST).indexOf('async runOptAdjAndSolve(format, absCase, absCont, absResults, stem, reload, optAdjType,') >= 0
   && rd(LIB_HOST).indexOf('aclfRan: { type: \'boolean\' }') >= 0
   && rd(LIB_HOST).indexOf("value.aclfConverged = parsed.aclfConverged === true") >= 0
@@ -725,9 +727,13 @@ check('the Start guide carries an InterPSS Workspace card rooted at wspace',
   && rd(LIB_CLIENT).indexOf("description: () => 'Browse files in InterPSS workspace'") >= 0
   && rd(LIB_CLIENT).indexOf('order: 20') >= 0);
 check('the workspace tab lists wspace lazily and opens files through the resource address',
-  rd(LIB_CLIENT).indexOf('remote.workspaceFiles.list(sessionId, path, controller.signal)') >= 0
+  rd(LIB_CLIENT).indexOf('remote.workspaceFiles.list(sessionId, location, controller.signal)') >= 0
+  && rd(LIB_CLIENT).indexOf("const location = { path: rel === '' ? rootPath : rootPath + '/' + rel }") >= 0
+  && rd(LIB_CLIENT).indexOf("props.useProjection('workingDirectoryHost')") >= 0
   && rd(LIB_CLIENT).indexOf("const listing = result && result.value !== undefined ? result.value : result") >= 0
-  && rd(LIB_CLIENT).indexOf('workspaceFileAddressOf(sessionId, rel)') >= 0
+  && rd(LIB_CLIENT).indexOf('workspaceFileAddressOf(sessionId, rel, rootPath, hostId)') >= 0
+  && rd(LIB_CLIENT).indexOf("?host=' + workspaceEncodeSegment(hostId)") >= 0
+  && rd(LIB_CLIENT).indexOf("rootPath + (rel === '' ? '' : '/' + rel)") >= 0
   && rd(LIB_CLIENT).indexOf('tab.actions.openResource(') >= 0
   && rd(LIB_CLIENT).indexOf("slots.register(") >= 0
   && rd(LIB_CLIENT).indexOf("key: INTERPSS_WORKSPACE_ID") >= 0
@@ -745,6 +751,18 @@ check('the workspace tab lists wspace lazily and opens files through the resourc
   && rd(LIB_CLIENT).indexOf('selectedRowRef') >= 0
   && rd(LIB_CLIENT).indexOf('scrollIntoView') >= 0
   && rd(LIB_CLIENT).indexOf('const isSelected = selectedRel !== null') >= 0);
+check('the workspace tab speaks the WorkspaceLocation list API and reports a failed listing',
+  (function () {
+    const client = rd(LIB_CLIENT)
+    return client.indexOf("function workspaceErrorText(error)") >= 0
+      && client.indexOf("result && result.ok === false") >= 0
+      && client.indexOf("error: workspaceErrorText(result.error)") >= 0
+      && client.indexOf("throw (result.error") < 0
+      && client.indexOf("props.useSession((session) =>") >= 0
+      && client.indexOf("props.useSessions((sessions) =>") >= 0
+      && client.indexOf("error: 'could not resolve the workspace root for this session'") >= 0
+      && client.indexOf("remote.workspaceFiles.list(sessionId, location, controller.signal)") >= 0;
+  })());
 // The tab's "Show log info" panel reads the ACLF service result: the javaBridge provider
 // captures the JVM's stdout/stderr around the call, and the service must forward it.
 check('the Host runAclf service forwards the captured JVM stdio',

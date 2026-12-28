@@ -6618,10 +6618,19 @@ module.exports = {
     function workspaceEncodeSegment(segment) {
       return encodeURIComponent(segment).replace(/%3A/gi, ':')
     }
-    function workspaceFileAddressOf(sessionId, rel) {
-      const path = workspacePathOf(rel).replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+    // A Session file address carries an absolute path when the session root is known:
+    // the file provider's read now rejects a relative path ("path must be an absolute
+    // path"), so the address uses <cwd>/wspace/<rel> and appends ?host= for an exec host.
+    function workspaceFileAddressOf(sessionId, rel, rootPath, hostId) {
+      const absolute = typeof rootPath === 'string' && rootPath !== ''
+        ? rootPath + (rel === '' ? '' : '/' + rel)
+        : workspacePathOf(rel)
+      const path = absolute.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+      const query = typeof hostId === 'string' && hostId !== ''
+        ? '?host=' + workspaceEncodeSegment(hostId)
+        : ''
       return 'dsh-resource://file/session/' + workspaceEncodeSegment(sessionId) + '/'
-        + path.split('/').map(workspaceEncodeSegment).join('/')
+        + path.split('/').map(workspaceEncodeSegment).join('/') + query
     }
     const WORKSPACE_UPLOAD_LIMIT = 16 * 1024 * 1024
     function fileToBase64(file) {
@@ -6665,17 +6674,35 @@ module.exports = {
       })
     }
 
+    // A failed workspaceFiles reply carries a message (or a code); never leave the pane on
+    // "loading…" by throwing from inside a fulfillment handler.
+    function workspaceErrorText(error) {
+      if (error === null || error === undefined) return 'workspace listing failed'
+      if (typeof error === 'string') return error
+      if (typeof error.message === 'string' && error.message !== '') return error.message
+      if (typeof error.code === 'string' && error.code !== '') return error.code
+      return String(error)
+    }
+
     function InterPssWorkspaceTab(props) {
       const sessionId = props && props.sessionId
       const remote = props && props.remote
       const tab = props.useTabInfo().tab
-      // List through the absolute session workspace root, like the builtin files body:
-      // the workspaceFiles Remote accepts a relative path, but the absolute root is the
-      // spelling that body has always used.
-      const cwd = props.useSessions((sessions) => sessions.byId[sessionId] && sessions.byId[sessionId].cwd)
-      const rootPath = cwd === undefined || cwd === null || cwd === ''
-        ? WORKSPACE_ROOT
-        : String(cwd).replace(/[/\\]+$/, '') + '/' + WORKSPACE_ROOT
+      // The workspaceFiles Remote takes a WorkspaceLocation ({ path, hostId? }) and
+      // requires an absolute path. Read the session cwd from the current `useSession`
+      // snapshot, falling back to the older `useSessions` store.
+      const cwdFromSession = typeof props.useSession === 'function'
+        ? props.useSession((session) => (session && typeof session.cwd === 'string' ? session.cwd : ''))
+        : ''
+      const cwdFromSessions = props.useSessions((sessions) => {
+        const session = sessions && sessions.byId ? sessions.byId[sessionId] : undefined
+        return session && typeof session.cwd === 'string' ? session.cwd : ''
+      })
+      const cwd = cwdFromSession !== '' ? cwdFromSession : cwdFromSessions
+      const hostId = typeof props.useProjection === 'function' ? props.useProjection('workingDirectoryHost') : undefined
+      const rootPath = typeof cwd === 'string' && cwd !== ''
+        ? cwd.replace(/[/\\]+$/, '') + '/' + WORKSPACE_ROOT
+        : ''
       const [levels, setLevels] = React.useState({})
       const [expanded, setExpanded] = React.useState({ '': true })
       const [refreshToken, setRefreshToken] = React.useState(0)
@@ -6703,7 +6730,13 @@ module.exports = {
       const [uploadError, setUploadError] = React.useState(null)
 
       const load = React.useCallback((rel) => {
-        if (remote === undefined) return
+        if (remote === undefined) return Promise.resolve()
+        if (rootPath === '') {
+          setLevels((cur) => Object.assign({}, cur, {
+            [rel]: { entries: [], loading: false, error: 'could not resolve the workspace root for this session' },
+          }))
+          return Promise.resolve()
+        }
         const previous = controllers.current[rel]
         if (previous !== undefined) previous.abort()
         const controller = new AbortController()
@@ -6711,12 +6744,18 @@ module.exports = {
         setLevels((cur) => Object.assign({}, cur, {
           [rel]: Object.assign({}, cur[rel], { loading: true, error: null }),
         }))
-        const path = rel === '' ? rootPath : rootPath + '/' + rel
-        return remote.workspaceFiles.list(sessionId, path, controller.signal).then(
+        const location = { path: rel === '' ? rootPath : rootPath + '/' + rel }
+        if (typeof hostId === 'string' && hostId !== '') location.hostId = hostId
+        return remote.workspaceFiles.list(sessionId, location, controller.signal).then(
           (result) => {
             if (controller.signal.aborted) return
             // The generated Remote returns a RemoteResult: {ok:true,value} or {ok:false,error}.
-            if (result && result.ok === false) throw (result.error || new Error('workspace listing failed'))
+            if (result && result.ok === false) {
+              setLevels((cur) => Object.assign({}, cur, {
+                [rel]: { entries: [], loading: false, error: workspaceErrorText(result.error) },
+              }))
+              return
+            }
             const listing = result && result.value !== undefined ? result.value : result
             setLevels((cur) => Object.assign({}, cur, {
               [rel]: {
@@ -6730,11 +6769,11 @@ module.exports = {
           (error) => {
             if (controller.signal.aborted) return
             setLevels((cur) => Object.assign({}, cur, {
-              [rel]: { entries: [], loading: false, error: String((error && error.message) || error) },
+              [rel]: { entries: [], loading: false, error: workspaceErrorText(error) },
             }))
           },
         )
-      }, [sessionId, remote, rootPath])
+      }, [sessionId, remote, rootPath, hostId])
 
       // Expand the tree down to the selected case and remember its row. `selectedCaseInput`
       // is the same module-level value the InterPSS tab writes, so a tab reopened after a
@@ -7011,7 +7050,7 @@ module.exports = {
           return
         }
         if (entry.type === 'file' && tab !== undefined) {
-          tab.actions.openResource(workspaceFileAddressOf(sessionId, rel))
+          tab.actions.openResource(workspaceFileAddressOf(sessionId, rel, rootPath, hostId))
         }
       }
 

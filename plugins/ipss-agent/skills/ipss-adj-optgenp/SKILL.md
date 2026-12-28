@@ -48,9 +48,9 @@ interpss_case_optadj({ case?, optAdjType?, scanLoadingThreshold?, optAdjLoadingT
 | `optAdjLoadingThreshold` | `100`            | The percentage the LP enforces (`0 < t <= 1000`)                                                                                                                                                                                                                                          |
 | `contingencyFile`        | all N-1 outages  | `genAdjCA_N-1` only: the contingency JSON, addressed exactly like the CA tool's argument; the basecase mode **rejects** it                                                                                                                                                                |
 | `optAdjConfig`           | —                | The same keys as one partial object; an unknown key is rejected with the list of known ones. The scalar arguments win per key                                                                                                                                                             |
-| `reload`                 | `false`          | Re-parse the case file before running                                                                                                                                                                                                                                                     |
-| `onCopy`                 | `true`           | Redispatch the working copy created by `interpss_case_copy` instead of the base; the pair lands under `result/copied` as `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` .**Every call with `onCopy: true` must be preceded by `interpss_case_copy`** (Step 2 below) — no exception, including a second redispatch; cannot be combined with `reload` |
-| `applyAndSolve`          | `true`           | After the redispatch, set every reported generator to `genP + adjP` on the redispatch target (the base, or the copy with `onCopy`) and run an AC load flow on it into the same result folder. The reply adds `aclfRan` / `aclfConverged`                                                  |
+| `reload`                 | —                | Not supported: OptAdj always runs on the working copy, and reload replaces the base and clears that copy — reload, call `interpss_case_copy`, then run                                                                                                                                     |
+| `onCopy`                 | —                | Accepted for compatibility only: OptAdj always runs on the working copy created by `interpss_case_copy`, and the pair lands under `result/copied` as `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` .**Every call must be preceded by `interpss_case_copy`** (Step 2 below) — no exception, including a second redispatch |
+| `applyAndSolve`          | `true`           | After the redispatch, set every reported generator to `genP + adjP` on the working copy and run an AC load flow on it into `result/copied`. The reply adds `aclfRan` / `aclfConverged`                                                                                                         |
 
 Resolution is most-specific-first: `optAdjConfig` → the scalar file-key arguments → the case folder's
 `config/opt_adj_run.json` → the built-in defaults. `optAdjType` is **not** one of the six keys the Java
@@ -73,21 +73,19 @@ the mode — the argument, `optAdjConfig` or the file — so `optAdjType: 'genAd
 still runs the N-1 scan (and, since 0.9.4, writes the same single result pair); the tool advertises the canonical token, and a bad token
 reports `expected genAdjBaseCase|genAdjCA_N-1`.
 
-The skill's default mode is **`genAdjBoth`**; the tool's own default is `genAdjBaseCase`, so always pass `optAdjType: 'genAdjBoth'` explicitly on a normal run. The tool's built-in defaults for `onCopy` and `applyAndSolve` are both `false`. This skill always **passes them explicitly** — the copy is the what-if surface and the applied solve is what proves the dispatch — so never rely on the default and never omit `onCopy: true` on a copy run. Whenever `onCopy: true` is passed, **call `interpss_case_copy` first, on that same call** — one copy per OptAdj call.
+The skill's default mode is **`genAdjBoth`**; the tool's own default is `genAdjBaseCase`, so always pass `optAdjType: 'genAdjBoth'` explicitly on a normal run. The tool's built-in default for `applyAndSolve` is `false`. OptAdj **always runs on the working copy** (`onCopy` is accepted for compatibility and is always true). This skill always **passes `applyAndSolve: true` explicitly** — the applied solve is what proves the dispatch. **Call `interpss_case_copy` first, on that same call** — one copy per OptAdj call.
 
 The call returns the mode, both resolved thresholds, `contingencies`, `scanned`,
 `overLimitBefore` / `overLimitAfter`, `controlGens`, `gensAdjusted`, the two result file names and
 the runner's raw `OptAdjSummary` — field by field below under [Reading the result](#reading-the-result).
 
-**Base or working copy (0.8.46).** A plain call is the *base* run: it redispatches the cached base case even when a working copy exists and leaves that copy untouched. `onCopy: true` redispatches `aclfNetCopy` and writes beside the copy's ACLF tables under `result/copied` with the `<stem>_copy` stem, so a what-if redispatch never touches the stored case's `result/` files:
+**Always the working copy.** OptAdj always redispatches `aclfNetCopy`: it writes beside the copy's ACLF tables under `result/copied` with the `<stem>_copy` stem, so a what-if redispatch never touches the stored case's `result/` files. The copy must exist — call `interpss_case_copy` first, otherwise the run is refused with `no working copy; run interpss_case_copy first`. `onCopy` is accepted for compatibility and always true; `reload` is refused (a reload replaces the base and clears the copy), and there is no CLI path — `IpssCmd optadj` holds no working copy:
 
 ```
 interpss_case_load({ case: '…' })
-interpss_case_copy({ case: '…' })                                       // onCopy ⇒ copy first
-interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true })       // result/copied
+interpss_case_copy({ case: '…' })                                       // required before every OptAdj call
+interpss_case_optadj({ optAdjType: 'genAdjBoth', applyAndSolve: true }) // result/copied
 ```
-
-`onCopy` with `reload: true` is refused (a reload replaces the base and clears the copy), and the copy variant has no CLI path — `IpssCmd optadj` holds no working copy.
 
 **Applying the redispatch (0.8.47).** By default the LP's `adjP` lives only in the two CSVs — the
 model keeps its schedule. `applyAndSolve: true` writes `genP + adjP` back onto the redispatch target
@@ -123,11 +121,11 @@ interpss_run_gvy({ script: 'ieee39_limit_setup.gvy', reload: true })
 Check the script's return value for the gen and branch counts. Skip this step when the case file
 itself carries the limits and ratings.
 
-### Step 2 — the copy rule (`onCopy` needs a copy, every time)
+### Step 2 — the copy rule (a copy before every OptAdj call)
 
-**Rule: every `interpss_case_optadj` call with `onCopy: true` is immediately preceded by
+**Rule: every `interpss_case_optadj` call is immediately preceded by
 `interpss_case_copy`.** Not once per session, not once per study — per call.
-`onCopy: true` redispatches `aclfNetCopy`, and that copy exists only after `interpss_case_copy`;
+`interpss_case_optadj` always redispatches `aclfNetCopy`, and that copy exists only after `interpss_case_copy`;
 without it the run is refused with `no working copy; run interpss_case_copy first`, and it never
 falls back to the base silently.
 
