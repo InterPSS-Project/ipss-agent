@@ -13,12 +13,12 @@ Phase 4 extends the vocabulary from network objects to the business processes ar
 ## 2. What was built
 
 - `vocabularyVersion` is now 2. `contractVersion` stays 1 because the changes only add fields and tools.
-- `Bus`, `Branch`, `Generator`, and `Load` gained fields for area and zone, bus type, angle, impedance, flow, base-case loading, generator Q limits and setpoint, and served load. `ipss_ontology_get_network_entity` returns them.
+- `Bus`, `Branch`, `Generator`, and `Load` gained fields for area and zone, bus type, angle, impedance, flow, base-case loading, generator Q limits and setpoint, and served load. `ipss_onto_get_network_entity` returns them.
 - 17 process concepts cover study runs, adjustments, diagnosis, and outputs. The vocabulary now has 27 concepts.
 - [interpss-processes.json](../interpss-processes.json) describes eleven processes. The Ontology tab shows the catalog in a Processes panel.
-- `ProcessQuery` implements `ipss_ontology_get_study_context`, `ipss_ontology_get_aclf_context`, and `ipss_ontology_get_optadj_result`.
-- `ipss_ontology_get_contingency_context` adds the run's scan threshold and screened and monitored counts.
-- `ipss_ontology_get_sensitivity` adds a load-Q sizing estimate when a target band is given.
+- `ProcessQuery` implements `ipss_onto_get_study_context`, `ipss_onto_get_aclf_context`, and `ipss_onto_get_optadj_result`.
+- `ipss_onto_get_contingency_context` adds the run's scan threshold and screened and monitored counts.
+- `ipss_onto_get_sensitivity` adds a load-Q sizing estimate when a target band is given.
 - `scripts/sync-ontology-assets.mjs` regenerates the shipped vocabulary and catalog modules.
 - The Codex plugin build now copies both ontology modules and the process catalog.
 

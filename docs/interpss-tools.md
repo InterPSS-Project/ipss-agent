@@ -645,7 +645,7 @@ order 3). It has three read-only panels:
   from `docs/ontology/interpss-vocabulary.schema.json`; the tab prints the
   `vocabularyVersion` / `contractVersion` pins.
 - **Query console** — pick one of the ten read-only tools
-  (`ipss_ontology_get_network_entity`, `…_neighborhood`, `…_contingency_context`,
+  (`ipss_onto_get_network_entity`, `…_neighborhood`, `…_contingency_context`,
   `…_voltage_context`, `…_sensitivity`, `…_redispatch_context`, `…_substation`,
   `…_study_context`, `…_aclf_context`, `…_optadj_result`), fill
   a form generated from that tool's own JSON Schema, and see the canonical JSON
@@ -662,7 +662,7 @@ order 3). It has three read-only panels:
   `node scripts/sync-ontology-assets.mjs`.
 
 Two Host RPCs back it. `ontologyManifest` returns the vocabulary, the process catalog, and each
-`ipss_ontology_get_*` tool's name, title, description and parameter schema — built from
+`ipss_onto_get_*` tool's name, title, description and parameter schema — built from
 `createChatToolDefinitions` (the same definitions the chat agent calls), so it cannot
 drift. `runOntologyQuery({ tool, args, sessionId })` runs one of those ten tools
 through its own handler and returns its value unchanged; any other tool name is

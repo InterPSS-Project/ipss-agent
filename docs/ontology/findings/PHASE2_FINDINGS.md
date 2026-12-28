@@ -16,10 +16,10 @@ Phase 2 added read-only study queries for the four deferred topics: voltage limi
 
 Read-only tools, appended to `createChatToolDefinitions`:
 
-- `ipss_ontology_get_voltage_context`
-- `ipss_ontology_get_sensitivity`
-- `ipss_ontology_get_redispatch_context`
-- `ipss_ontology_get_substation`
+- `ipss_onto_get_voltage_context`
+- `ipss_onto_get_sensitivity`
+- `ipss_onto_get_redispatch_context`
+- `ipss_onto_get_substation`
 
 Java query code lives in `org.interpss.agent.query.StudyQuery`. `NetworkQuery` now also resolves substations, node-breaker nodes, and switches, and returns solved bus voltage plus a usable case `vLimit`.
 

@@ -34,7 +34,7 @@ export const ONTOLOGY_PROCESSES = {
         },
         {
           "action": "Inspect the study settings and readiness.",
-          "via": "ipss_ontology_get_study_context",
+          "via": "ipss_onto_get_study_context",
           "changesModel": false
         }
       ],
@@ -67,7 +67,7 @@ export const ONTOLOGY_PROCESSES = {
       "steps": [
         {
           "action": "Review the effective ACLF settings.",
-          "via": "ipss_ontology_get_study_context",
+          "via": "ipss_onto_get_study_context",
           "changesModel": false
         },
         {
@@ -82,7 +82,7 @@ export const ONTOLOGY_PROCESSES = {
         },
         {
           "action": "Check buses outside the voltage band.",
-          "via": "ipss_ontology_get_voltage_context",
+          "via": "ipss_onto_get_voltage_context",
           "changesModel": false
         }
       ],
@@ -117,7 +117,7 @@ export const ONTOLOGY_PROCESSES = {
       "steps": [
         {
           "action": "Check CA readiness and the effective settings.",
-          "via": "ipss_ontology_get_study_context",
+          "via": "ipss_onto_get_study_context",
           "changesModel": false
         },
         {
@@ -127,7 +127,7 @@ export const ONTOLOGY_PROCESSES = {
         },
         {
           "action": "Read the flagged rows with their rating basis and run summary.",
-          "via": "ipss_ontology_get_contingency_context",
+          "via": "ipss_onto_get_contingency_context",
           "changesModel": false
         }
       ],
@@ -219,7 +219,7 @@ export const ONTOLOGY_PROCESSES = {
         },
         {
           "action": "Measure dV/dQ and get a first-cut load-Q change for the band.",
-          "via": "ipss_ontology_get_sensitivity",
+          "via": "ipss_onto_get_sensitivity",
           "changesModel": false
         },
         {
@@ -271,7 +271,7 @@ export const ONTOLOGY_PROCESSES = {
       "steps": [
         {
           "action": "Check OptAdj readiness and settings.",
-          "via": "ipss_ontology_get_study_context",
+          "via": "ipss_onto_get_study_context",
           "changesModel": false
         },
         {
@@ -291,7 +291,7 @@ export const ONTOLOGY_PROCESSES = {
         },
         {
           "action": "Read the generator and branch results.",
-          "via": "ipss_ontology_get_optadj_result",
+          "via": "ipss_onto_get_optadj_result",
           "changesModel": false
         }
       ],
@@ -341,7 +341,7 @@ export const ONTOLOGY_PROCESSES = {
         },
         {
           "action": "Check the load model and served load.",
-          "via": "ipss_ontology_get_aclf_context",
+          "via": "ipss_onto_get_aclf_context",
           "changesModel": false
         },
         {
@@ -351,7 +351,7 @@ export const ONTOLOGY_PROCESSES = {
         },
         {
           "action": "Validate the last converged state.",
-          "via": "ipss_ontology_get_aclf_context",
+          "via": "ipss_onto_get_aclf_context",
           "changesModel": false
         }
       ],
@@ -382,12 +382,12 @@ export const ONTOLOGY_PROCESSES = {
       "steps": [
         {
           "action": "Find the low buses and the band they violate.",
-          "via": "ipss_ontology_get_voltage_context",
+          "via": "ipss_onto_get_voltage_context",
           "changesModel": false
         },
         {
           "action": "Check served load, angle spread, reactive balance, and generator Q limits.",
-          "via": "ipss_ontology_get_aclf_context",
+          "via": "ipss_onto_get_aclf_context",
           "changesModel": false
         },
         {
@@ -397,7 +397,7 @@ export const ONTOLOGY_PROCESSES = {
         },
         {
           "action": "Attribute the voltage drop on the branches feeding each low bus.",
-          "via": "ipss_ontology_get_aclf_context",
+          "via": "ipss_onto_get_aclf_context",
           "changesModel": false
         },
         {
@@ -433,7 +433,7 @@ export const ONTOLOGY_PROCESSES = {
       "steps": [
         {
           "action": "Check which result files and reports exist.",
-          "via": "ipss_ontology_get_study_context",
+          "via": "ipss_onto_get_study_context",
           "changesModel": false
         },
         {
