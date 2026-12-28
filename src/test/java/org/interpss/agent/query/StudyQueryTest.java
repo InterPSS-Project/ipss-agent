@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.interpss.core.DclfAlgoObjectFactory;
@@ -127,13 +128,14 @@ class StudyQueryTest {
         assertThat(context.get("mayBeStale").getAsBoolean()).isFalse();
 
         JsonObject withCgsf = StudyQuery.contingencyContextWithCgsf(net, ctx, resultsDir, "ieee39",
-                null, null, 100.0);
+                null, null, 100.0, StudyQuery.DEFAULT_CGSF_THRESHOLD);
         assertThat(withCgsf.get("cgsfThreshold").getAsDouble()).isEqualTo(0.05);
         JsonArray caRows = withCgsf.getAsJsonArray("rows");
         assertThat(caRows.size()).isPositive();
         boolean sawNegativeFlow = false;
         for (int i = 0; i < caRows.size(); i++) {
             JsonObject caRow = caRows.get(i).getAsJsonObject();
+            assertThat(caRow.has("nearbyGenerators")).isFalse();
             String monitor = caRow.get("monitoredBranchId").getAsString();
             String outage = caRow.get("outageBranchId").getAsString();
             double postFlow = caRow.get("postFlowMw").getAsDouble();
@@ -163,10 +165,27 @@ class StudyQueryTest {
         }
         assertThat(sawNegativeFlow).isTrue();
 
+        JsonObject stricter = StudyQuery.contingencyContextWithCgsf(net, ctx, resultsDir, "ieee39",
+                null, null, 100.0, 0.2);
+        assertThat(stricter.get("cgsfThreshold").getAsDouble()).isEqualTo(0.2);
+        for (int i = 0; i < caRows.size(); i++) {
+            int wanted = 0;
+            for (JsonElement gen : caRows.get(i).getAsJsonObject().getAsJsonObject("highCgsfGenerators")
+                    .getAsJsonArray("rows")) {
+                if (Math.abs(gen.getAsJsonObject().get("cgsf").getAsDouble()) > 0.2) {
+                    wanted++;
+                }
+            }
+            assertThat(stricter.getAsJsonArray("rows").get(i).getAsJsonObject()
+                    .getAsJsonObject("highCgsfGenerators").get("count").getAsInt()).isEqualTo(wanted);
+        }
+        assertInvalid(() -> StudyQuery.contingencyContextWithCgsf(net, ctx, resultsDir, "ieee39",
+                null, null, 100.0, -0.1));
+
         String staleOutage = expected.get("outageBranchId").getAsString();
         net.getBranch(staleOutage).setStatus(false);
         JsonObject stale = StudyQuery.contingencyContextWithCgsf(net, ctx, resultsDir, "ieee39",
-                null, staleOutage, 100.0).getAsJsonArray("rows").get(0).getAsJsonObject();
+                null, staleOutage, 100.0, StudyQuery.DEFAULT_CGSF_THRESHOLD).getAsJsonArray("rows").get(0).getAsJsonObject();
         assertThat(stale.get("cgsfError").getAsString()).contains("out of service");
     }
 

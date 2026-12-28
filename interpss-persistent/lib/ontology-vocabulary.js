@@ -7,7 +7,7 @@ export const ONTOLOGY_VOCABULARY = {
   "title": "InterPSS agent vocabulary",
   "description": "Schema-only vocabulary for the InterPSS agent. Instances stay in InterPSS. Object IDs are InterPSS IDs.",
   "vocabularyVersion": 2,
-  "contractVersion": 3,
+  "contractVersion": 4,
   "$defs": {
     "ratingProvider": {
       "type": "string",
@@ -111,7 +111,7 @@ export const ONTOLOGY_VOCABULARY = {
         "ratingProvider": { "$ref": "#/$defs/ratingProvider" },
         "analysis": { "const": "DCLF" },
         "overloaded": { "type": "boolean", "description": "True when loadingPct is at least 100 on the stated rating." },
-        "highCgsfGenerators": { "type": "object", "description": "Optional capped list of in-service generators with abs(CGSF) above 0.05 for this outage, strongest first." }
+        "highCgsfGenerators": { "type": "object", "description": "Optional capped list of in-service generators with abs(CGSF) above cgsfThreshold for this outage, strongest first." }
       }
     },
     "Sensitivity": {

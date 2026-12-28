@@ -475,27 +475,27 @@ public final class IpssAgentBridge {
     }
 
     /**
-     * Contingency rows at or above {@code minLoadingPct}, with rating basis,
-     * nearby generators, and a stale-result check against the live network.
+     * Contingency rows at or above {@code minLoadingPct}, with rating basis
+     * and a stale-result check against the live network.
      */
     public synchronized String getContingencyContext(String format, String absoluteCasePath,
             String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
             double minLoadingPct) {
         return contingencyContext(format, absoluteCasePath, absoluteResultsDir, stem, monitoredBranchId,
-                outageBranchId, minLoadingPct, false);
+                outageBranchId, minLoadingPct, null);
     }
 
-    /** As {@link #getContingencyContext}, with each row's high-CGSF generators. */
+    /** As {@link #getContingencyContext}, with each row's generators above {@code cgsfThreshold}. */
     public synchronized String getContingencyContextWithCgsf(String format, String absoluteCasePath,
             String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
-            double minLoadingPct) {
+            double minLoadingPct, double cgsfThreshold) {
         return contingencyContext(format, absoluteCasePath, absoluteResultsDir, stem, monitoredBranchId,
-                outageBranchId, minLoadingPct, true);
+                outageBranchId, minLoadingPct, cgsfThreshold);
     }
 
     private String contingencyContext(String format, String absoluteCasePath,
             String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
-            double minLoadingPct, boolean withCgsf) {
+            double minLoadingPct, Double cgsfThreshold) {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
             boolean onCopy = repo.getAclfNetCopy() != null;
@@ -513,9 +513,9 @@ public final class IpssAgentBridge {
                 resultsDir = baseDir;
                 outputStem = stem;
             }
-            if (withCgsf) {
+            if (cgsfThreshold != null) {
                 return GSON.toJson(StudyQuery.contingencyContextWithCgsf(net, queryContext(), resultsDir,
-                        outputStem, monitoredBranchId, outageBranchId, minLoadingPct));
+                        outputStem, monitoredBranchId, outageBranchId, minLoadingPct, cgsfThreshold));
             }
             return GSON.toJson(NetworkQuery.contingencyContext(net, queryContext(), resultsDir,
                     outputStem, monitoredBranchId, outageBranchId, minLoadingPct));

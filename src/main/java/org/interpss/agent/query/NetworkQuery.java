@@ -160,9 +160,6 @@ public final class NetworkQuery {
             item.addProperty("nearLimit", row.loadingPct >= minLoadingPct && row.loadingPct < 100.0);
             item.addProperty("sourceFile", csv.getFileName().toString());
             item.addProperty("sourceKey", row.outageBranchId + " / " + row.branchId);
-
-            JsonObject nearby = neighborhood(net, ctx, "Branch", row.branchId, MAX_HOPS, row.outageBranchId);
-            item.add("nearbyGenerators", nearby.getAsJsonArray("generators"));
             matches.add(item);
         }
 

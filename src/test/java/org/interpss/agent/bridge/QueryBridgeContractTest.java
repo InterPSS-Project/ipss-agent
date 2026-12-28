@@ -88,9 +88,9 @@ class QueryBridgeContractTest {
                 "BranchID,OutageBranchId,PostFlowMW,LineRatingMW,LoadingPercent\n"
                         + "Bus2->Bus3(1),Bus2->Bus4(1),100,90,111\n");
         JsonObject highCgsf = JsonParser.parseString(bridge.getContingencyContextWithCgsf(
-                "ieee", casePath, tempDir.toString(), "ieee14", "", "", 100.0)).getAsJsonObject();
+                "ieee", casePath, tempDir.toString(), "ieee14", "", "", 100.0, 0.1)).getAsJsonObject();
         assertThat(highCgsf.get("ok").getAsBoolean()).isTrue();
-        assertThat(highCgsf.get("cgsfThreshold").getAsDouble()).isEqualTo(0.05);
+        assertThat(highCgsf.get("cgsfThreshold").getAsDouble()).isEqualTo(0.1);
         assertThat(highCgsf.getAsJsonArray("rows").get(0).getAsJsonObject()
                 .getAsJsonObject("highCgsfGenerators").get("count").getAsInt()).isPositive();
 

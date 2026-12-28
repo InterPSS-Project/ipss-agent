@@ -45,8 +45,8 @@ public final class StudyQuery {
     public static final double NERC_P0_VMAX = 1.05;
     public static final double NERC_P1_VMIN = 0.90;
     public static final double NERC_P1_VMAX = 1.05;
-    /** A generator is listed when its absolute CGSF exceeds this value. */
-    public static final double HIGH_CGSF_THRESHOLD = 0.05;
+    /** Default absolute CGSF a generator must exceed to be listed. */
+    public static final double DEFAULT_CGSF_THRESHOLD = 0.05;
 
     private StudyQuery() {
     }
@@ -269,14 +269,17 @@ public final class StudyQuery {
 
     /**
      * Contingency context whose rows also list every in-service generator with an
-     * absolute CGSF above {@link #HIGH_CGSF_THRESHOLD} for that row's outage.
+     * absolute CGSF above {@code cgsfThreshold} for that row's outage.
      */
     public static JsonObject contingencyContextWithCgsf(AclfNetwork net, NetworkQuery.QueryContext ctx,
             Path resultsDir, String stem, String monitoredBranchId, String outageBranchId,
-            double minLoadingPct) throws IOException {
+            double minLoadingPct, double cgsfThreshold) throws IOException {
+        if (!Double.isFinite(cgsfThreshold) || cgsfThreshold < 0.0) {
+            throw QueryException.invalid("cgsfThreshold must be a finite number of at least 0");
+        }
         JsonObject context = NetworkQuery.contingencyContext(net, ctx, resultsDir, stem,
                 monitoredBranchId, outageBranchId, minLoadingPct);
-        context.addProperty("cgsfThreshold", HIGH_CGSF_THRESHOLD);
+        context.addProperty("cgsfThreshold", cgsfThreshold);
         JsonArray rows = context.getAsJsonArray("rows");
         if (rows.isEmpty()) {
             return context;
@@ -336,7 +339,7 @@ public final class StudyQuery {
             for (Map.Entry<String, List<Map.Entry<String, AclfGen>>> onBus : gensByBus.entrySet()) {
                 AclfBus bus = net.getBus(onBus.getKey());
                 double cgsf = panelGsf(panel, bus, monitor) + panelGsf(panel, bus, outage) * lodf;
-                if (!(Math.abs(cgsf) > HIGH_CGSF_THRESHOLD) || !Double.isFinite(cgsf)) {
+                if (!(Math.abs(cgsf) > cgsfThreshold) || !Double.isFinite(cgsf)) {
                     continue;
                 }
                 for (Map.Entry<String, AclfGen> entry : onBus.getValue()) {
@@ -390,11 +393,18 @@ public final class StudyQuery {
             double minLoadingPct) throws IOException {
         JsonObject context = NetworkQuery.contingencyContext(net, ctx, resultsDir, stem,
                 monitoredBranchId, outageBranchId, minLoadingPct);
+        JsonArray rows = context.getAsJsonArray("rows");
+        for (int i = 0; i < rows.size(); i++) {
+            JsonObject row = rows.get(i).getAsJsonObject();
+            JsonObject nearby = NetworkQuery.neighborhood(net, ctx, "Branch",
+                    row.get("monitoredBranchId").getAsString(), NetworkQuery.MAX_HOPS,
+                    row.get("outageBranchId").getAsString());
+            row.add("nearbyGenerators", nearby.getAsJsonArray("generators"));
+        }
         SenAnalysisAlgorithm sen = DclfAlgoObjectFactory.createSenAnalysisAlgorithm(net);
         if (!sen.calculateDclf()) {
             throw QueryException.notConverged("DC load flow did not converge for redispatch context");
         }
-        JsonArray rows = context.getAsJsonArray("rows");
         for (int i = 0; i < rows.size(); i++) {
             JsonObject row = rows.get(i).getAsJsonObject();
             String branchId = row.get("monitoredBranchId").getAsString();
@@ -402,7 +412,7 @@ public final class StudyQuery {
             JsonArray generators = row.getAsJsonArray("nearbyGenerators");
             JsonArray enriched = new JsonArray();
             for (int g = 0; g < generators.size(); g++) {
-                JsonObject gen = generators.get(g).getAsJsonObject().deepCopy();
+                JsonObject gen = generators.get(g).getAsJsonObject();
                 String genId = gen.get("id").getAsString();
                 AclfGen live = findGen(net, genId);
                 if (live != null) {

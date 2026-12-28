@@ -125,7 +125,7 @@ class Texas2kQueryPerfTest {
         Files.writeString(resultsDir.resolve("texas2k_DF_contingency.csv"), csv);
         long cgsfStart = System.nanoTime();
         JsonObject cgsf = StudyQuery.contingencyContextWithCgsf(net, ctx, resultsDir, "texas2k",
-                null, null, 100.0);
+                null, null, 100.0, StudyQuery.DEFAULT_CGSF_THRESHOLD);
         long cgsfMs = (System.nanoTime() - cgsfStart) / 1_000_000L;
         assertThat(cgsf.get("rowCount").getAsInt()).isEqualTo(10);
         int listed = 0;

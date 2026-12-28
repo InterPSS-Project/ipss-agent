@@ -1,6 +1,6 @@
 # Query contract
 
-Pinned versions: `contractVersion` 3, `vocabularyVersion` 2.
+Pinned versions: `contractVersion` 4, `vocabularyVersion` 2.
 
 This contract covers the ten read-only `ipss_onto_get_*` tools listed in [VOCABULARY.md](VOCABULARY.md). The versions are defined in `QueryContract.java` and repeated in [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json).
 
@@ -78,7 +78,7 @@ On large cases, list replies are capped and report the full count:
 - **Contingency run summary:** `ipss_onto_get_contingency_context` sets `runSummaryAvailable` and, when the CA sidecar is usable, adds `scanThresholdPct`, `contingencies`, `monitoredBranches`, and `resultRows`.
 - **Load-Q sizing:** `targetMinPu` and `targetMaxPu` on a `QVOLTAGE` call add `loadQSizing`, aimed at the band midpoint. `loadQChangePu` is the change in load Q at the inject bus. The estimate has `method` `Bprime` and `needsAcConfirmation` true. A target band on `BRANCH_FLOW` is `INVALID_ARGUMENT`.
 - **CGSF:** `type` `CGSF` on `ipss_onto_get_sensitivity` requires `outageBranchId` and takes a branch as `monitorId`. The reply adds `outageBranchId` and the components `gsfMonitor`, `gsfOutage`, and `lodf`, where `value = gsfMonitor + gsfOutage * lodf`. With `withdrawId`, `value` and both GSF terms are the injection minus the withdrawal. CGSF is relative to the reference bus, so align its sign with the post-contingency flow before ranking generators, and treat values for islanding outages with caution. A missing `outageBranchId`, the same branch for monitor and outage, an out-of-service branch or bus, or `outageBranchId` on another type is `INVALID_ARGUMENT`. The tool rejects a missing or misplaced `outageBranchId` and a target band on `CGSF` before calling Java.
-- **High CGSF generators:** `includeHighCgsfGenerators` true on `ipss_onto_get_contingency_context` adds `cgsfThreshold` 0.05 to the reply and `highCgsfGenerators` to each row. The list covers every in-service generator with `abs(cgsf)` above the threshold and leaves `nearbyGenerators` unchanged. Each entry adds `cgsf`, `cgsfUnit`, and `loadingFactor`, which is `sign(postFlowMw) * cgsf`. A row whose branches cannot be evaluated gets `cgsfError` instead. A failed DC load flow returns `NOT_CONVERGED`.
+- **High CGSF generators:** `includeHighCgsfGenerators` true on `ipss_onto_get_contingency_context` adds `highCgsfGenerators` to each row and reports the `cgsfThreshold` used. `cgsfThreshold` defaults to 0.05 and must be at least 0. Supplying it turns the list on; supplying it with `includeHighCgsfGenerators` false is rejected. The list covers every in-service generator with `abs(cgsf)` above the threshold. Each entry adds `cgsf`, `cgsfUnit`, and `loadingFactor`, which is `sign(postFlowMw) * cgsf`. A row whose branches cannot be evaluated gets `cgsfError` instead. A failed DC load flow returns `NOT_CONVERGED`.
 
 ## Ontology tab RPCs
 

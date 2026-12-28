@@ -174,7 +174,7 @@ class NetworkQueryTest {
     }
 
     @Test
-    void contingencyContextListsTheSevenOverloadsWithNearbyGenerators() throws Exception {
+    void contingencyContextListsTheSevenOverloads() throws Exception {
         JsonObject expected = JsonParser.parseString(
                 Files.readString(AgentTestSupport.resourcePath("cases/ieee39/expected_answers.json")))
                 .getAsJsonObject();
@@ -192,6 +192,7 @@ class NetworkQueryTest {
             actual.add(row.get("outageBranchId").getAsString() + " -> " + row.get("monitoredBranchId").getAsString());
             assertThat(row.get("postFlowUnit").getAsString()).isEqualTo("MW");
             assertThat(row.get("overloaded").getAsBoolean()).isTrue();
+            assertThat(row.has("nearbyGenerators")).isFalse();
         }
         Set<String> wanted = new HashSet<>();
         JsonArray overloads = expected.getAsJsonArray("overloads");
