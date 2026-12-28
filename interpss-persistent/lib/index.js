@@ -5494,8 +5494,9 @@ function getRedispatchContextTool(ctx) {
     name: 'ipss_onto_get_redispatch_context',
     title: 'InterPSS redispatch context',
     description:
-      'Read contingency rows at or above minLoadingPct (default 100) with nearby generators, P headroom in pu, ' +
-      'and DC PTDF of each nearby generator to the monitored branch. Hop count is topology only. ' +
+      'Read contingency rows at or above minLoadingPct (default 100), each with highCgsfGenerators: the in-service ' +
+      'generators whose abs(CGSF) is above cgsfThreshold (default 0.05), strongest first. Each generator has CGSF, ' +
+      'loadingFactor, and P headroom in pu. A positive loadingFactor means it adds to the loading. ' +
       'Does not run OptAdj. Reports whether the CA sidecar fingerprint still matches the live network. Read-only. ' +
       LOAD_FIRST_HINT,
     parameters: {
@@ -5505,12 +5506,17 @@ function getRedispatchContextTool(ctx) {
         monitoredBranchId: { type: 'string', description: 'Optional monitored branch ID. Reversed endpoint order is accepted.' },
         outageBranchId: { type: 'string', description: 'Optional outage branch ID. Reversed endpoint order is accepted.' },
         minLoadingPct: { type: 'number', description: 'Minimum loading percent to include. Default 100.' },
+        cgsfThreshold: { type: 'number', description: 'Absolute CGSF a generator must exceed to be listed. Default 0.05.' },
         case: CASE_ARG,
       },
     },
     async run(prepared, args) {
       if (typeof prepared.bridge.getRedispatchContext !== 'function') {
         return { ok: false, error: 'this bridge has no getRedispatchContext entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const cgsfThreshold = args.cgsfThreshold === undefined || args.cgsfThreshold === null ? 0.05 : args.cgsfThreshold
+      if (!(typeof cgsfThreshold === 'number' && Number.isFinite(cgsfThreshold) && cgsfThreshold >= 0)) {
+        return { ok: false, error: 'cgsfThreshold must be a finite number of at least 0', source: 'argument' }
       }
       const { parent, stem } = casePartsOf(prepared.target.input)
       const monitored = typeof args.monitoredBranchId === 'string' ? args.monitoredBranchId : ''
@@ -5525,7 +5531,8 @@ function getRedispatchContextTool(ctx) {
         stem,
         monitored,
         outage,
-        minLoading))
+        minLoading,
+        cgsfThreshold))
       return jsonToolResult(parsed, prepared.source, prepared.target)
     },
   })
@@ -5853,13 +5860,13 @@ export function createJavaBridgeProvider() {
       }
       return bridge.getSensitivity(format, absCase, type, injectId, monitorId, withdrawId || '')
     },
-    async getRedispatchContext(format, absCase, absResults, stem, monitoredBranchId, outageBranchId, minLoadingPct) {
+    async getRedispatchContext(format, absCase, absResults, stem, monitoredBranchId, outageBranchId, minLoadingPct, cgsfThreshold) {
       const bridge = await ensureBridge(rootFor(absCase))
       if (typeof bridge.getRedispatchContext !== 'function') {
         return JSON.stringify({ ok: false, error: 'this bridge JAR has no getRedispatchContext entry point; rebuild the uber JAR' })
       }
       return bridge.getRedispatchContext(format, absCase, absResults, stem,
-        monitoredBranchId || '', outageBranchId || '', minLoadingPct)
+        monitoredBranchId || '', outageBranchId || '', minLoadingPct, cgsfThreshold)
     },
     async getSubstation(format, absCase, id) {
       const bridge = await ensureBridge(rootFor(absCase))

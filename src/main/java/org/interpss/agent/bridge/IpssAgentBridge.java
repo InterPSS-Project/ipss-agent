@@ -546,7 +546,7 @@ public final class IpssAgentBridge {
 
     public synchronized String getRedispatchContext(String format, String absoluteCasePath,
             String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
-            double minLoadingPct) {
+            double minLoadingPct, double cgsfThreshold) {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
             boolean onCopy = repo.getAclfNetCopy() != null;
@@ -565,7 +565,7 @@ public final class IpssAgentBridge {
                 outputStem = stem;
             }
             return GSON.toJson(StudyQuery.redispatchContext(net, queryContext(), resultsDir,
-                    outputStem, monitoredBranchId, outageBranchId, minLoadingPct));
+                    outputStem, monitoredBranchId, outageBranchId, minLoadingPct, cgsfThreshold));
         } catch (Exception e) {
             return queryError(e);
         }

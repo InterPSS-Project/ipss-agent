@@ -78,7 +78,7 @@ class StudyQueryTest {
     }
 
     @Test
-    void ieee39RedispatchContextAddsPtdfAndHeadroom() throws Exception {
+    void ieee39RedispatchContextListsHighCgsfGeneratorsWithHeadroom() throws Exception {
         JsonObject expected = readJson("cases/ieee39/expected_phase2_answers.json")
                 .getAsJsonObject("redispatchExample");
         Path caseFile = AgentTestSupport.copyResourceToTemp("cases/ieee39/ieee39.ieee");
@@ -102,29 +102,30 @@ class StudyQueryTest {
         JsonObject context = StudyQuery.redispatchContext(net, ctx, resultsDir, "ieee39",
                 expected.get("monitoredBranchId").getAsString(),
                 expected.get("outageBranchId").getAsString(),
-                100.0);
+                100.0, StudyQuery.DEFAULT_CGSF_THRESHOLD);
         assertThat(context.get("rowCount").getAsInt()).isEqualTo(1);
+        assertThat(context.get("sensitivity").getAsString()).isEqualTo("CGSF");
+        assertThat(context.get("cgsfThreshold").getAsDouble()).isEqualTo(0.05);
         JsonObject row = context.getAsJsonArray("rows").get(0).getAsJsonObject();
-        Set<String> gens = new HashSet<>();
+        assertThat(row.has("nearbyGenerators")).isFalse();
         JsonObject bus39 = null;
-        JsonObject bus31 = null;
-        JsonArray nearby = row.getAsJsonArray("nearbyGenerators");
-        for (int i = 0; i < nearby.size(); i++) {
-            JsonObject gen = nearby.get(i).getAsJsonObject();
-            gens.add(gen.get("id").getAsString());
+        JsonArray high = row.getAsJsonObject("highCgsfGenerators").getAsJsonArray("rows");
+        for (int i = 0; i < high.size(); i++) {
+            JsonObject gen = high.get(i).getAsJsonObject();
+            assertThat(Math.abs(gen.get("cgsf").getAsDouble())).isGreaterThan(0.05);
+            assertThat(gen.has("downHeadroomPu")).isTrue();
             if ("Bus39-G1".equals(gen.get("id").getAsString())) {
                 bus39 = gen;
             }
-            if ("Bus31-G1".equals(gen.get("id").getAsString())) {
-                bus31 = gen;
-            }
         }
-        assertThat(gens).contains("Bus31-G1", "Bus39-G1");
         assertThat(bus39).isNotNull();
-        assertThat(bus39.get("ptdf").getAsDouble()).isCloseTo(expected.get("bus39Ptdf").getAsDouble(), within(1e-5));
+        assertThat(bus39.get("swing").getAsBoolean()).isFalse();
+        assertThat(bus39.has("ptdf")).isFalse();
+        assertThat(bus39.get("cgsf").getAsDouble()).isCloseTo(StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39",
+                expected.get("monitoredBranchId").getAsString(), null, null, null,
+                expected.get("outageBranchId").getAsString()).get("value").getAsDouble(), within(1e-9));
         assertThat(bus39.get("pMaxPu").getAsDouble()).isEqualTo(expected.get("bus39PmaxPu").getAsDouble());
         assertThat(bus39.get("upHeadroomPu").getAsDouble()).isCloseTo(0.0, within(1e-3));
-        assertThat(bus31.get("swing").getAsBoolean()).isTrue();
         assertThat(context.get("mayBeStale").getAsBoolean()).isFalse();
 
         JsonObject withCgsf = StudyQuery.contingencyContextWithCgsf(net, ctx, resultsDir, "ieee39",

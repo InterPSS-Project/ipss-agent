@@ -274,6 +274,13 @@ public final class StudyQuery {
     public static JsonObject contingencyContextWithCgsf(AclfNetwork net, NetworkQuery.QueryContext ctx,
             Path resultsDir, String stem, String monitoredBranchId, String outageBranchId,
             double minLoadingPct, double cgsfThreshold) throws IOException {
+        return cgsfContext(net, ctx, resultsDir, stem, monitoredBranchId, outageBranchId,
+                minLoadingPct, cgsfThreshold, false);
+    }
+
+    private static JsonObject cgsfContext(AclfNetwork net, NetworkQuery.QueryContext ctx,
+            Path resultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct, double cgsfThreshold, boolean redispatch) throws IOException {
         if (!Double.isFinite(cgsfThreshold) || cgsfThreshold < 0.0) {
             throw QueryException.invalid("cgsfThreshold must be a finite number of at least 0");
         }
@@ -349,6 +356,15 @@ public final class StudyQuery {
                     item.addProperty("cgsf", cgsf);
                     item.addProperty("cgsfUnit", "pu/pu");
                     item.addProperty("loadingFactor", flowSign * cgsf);
+                    if (redispatch) {
+                        item.addProperty("swing", bus.isSwing());
+                        LimitType limit = gen.getPGenLimit();
+                        if (limit != null) {
+                            double p = gen.getGen().getReal();
+                            item.addProperty("upHeadroomPu", Math.max(0.0, limit.getMax() - p));
+                            item.addProperty("downHeadroomPu", Math.max(0.0, p - limit.getMin()));
+                        }
+                    }
                     high.add(item);
                 }
             }
@@ -361,6 +377,10 @@ public final class StudyQuery {
             list.addProperty("count", high.size());
             list.addProperty("truncated", high.size() > QueryContract.MAX_ROWS);
             row.add("highCgsfGenerators", list);
+            if (redispatch) {
+                row.addProperty("redispatchNote",
+                        "CGSF is the post-outage DC flow sensitivity. Headroom is remaining P margin.");
+            }
         }
         return context;
     }
@@ -388,58 +408,14 @@ public final class StudyQuery {
         return endpoint.isRefBus() ? 0.0 : panel.value(endpoint.getSortNumber(), source);
     }
 
+    /** Contingency rows with their high-CGSF generators and P headroom. */
     public static JsonObject redispatchContext(AclfNetwork net, NetworkQuery.QueryContext ctx,
             Path resultsDir, String stem, String monitoredBranchId, String outageBranchId,
-            double minLoadingPct) throws IOException {
-        JsonObject context = NetworkQuery.contingencyContext(net, ctx, resultsDir, stem,
-                monitoredBranchId, outageBranchId, minLoadingPct);
-        JsonArray rows = context.getAsJsonArray("rows");
-        for (int i = 0; i < rows.size(); i++) {
-            JsonObject row = rows.get(i).getAsJsonObject();
-            JsonObject nearby = NetworkQuery.neighborhood(net, ctx, "Branch",
-                    row.get("monitoredBranchId").getAsString(), NetworkQuery.MAX_HOPS,
-                    row.get("outageBranchId").getAsString());
-            row.add("nearbyGenerators", nearby.getAsJsonArray("generators"));
-        }
-        SenAnalysisAlgorithm sen = DclfAlgoObjectFactory.createSenAnalysisAlgorithm(net);
-        if (!sen.calculateDclf()) {
-            throw QueryException.notConverged("DC load flow did not converge for redispatch context");
-        }
-        for (int i = 0; i < rows.size(); i++) {
-            JsonObject row = rows.get(i).getAsJsonObject();
-            String branchId = row.get("monitoredBranchId").getAsString();
-            AclfBranch branch = net.getBranch(branchId);
-            JsonArray generators = row.getAsJsonArray("nearbyGenerators");
-            JsonArray enriched = new JsonArray();
-            for (int g = 0; g < generators.size(); g++) {
-                JsonObject gen = generators.get(g).getAsJsonObject();
-                String genId = gen.get("id").getAsString();
-                AclfGen live = findGen(net, genId);
-                if (live != null) {
-                    AclfBus bus = (AclfBus) live.getParentBus();
-                    gen.addProperty("swing", bus.isSwing());
-                    double p = live.getGen().getReal();
-                    gen.addProperty("pGenPu", p);
-                    LimitType limit = live.getPGenLimit();
-                    if (limit != null) {
-                        gen.addProperty("upHeadroomPu", Math.max(0.0, limit.getMax() - p));
-                        gen.addProperty("downHeadroomPu", Math.max(0.0, p - limit.getMin()));
-                    }
-                    try {
-                        gen.addProperty("ptdf", sen.pTransferDistFactor(bus.getId(), branch));
-                        gen.addProperty("ptdfUnit", "pu/pu");
-                    } catch (InterpssException e) {
-                        gen.addProperty("ptdfError", e.getMessage() == null ? e.toString() : e.getMessage());
-                    }
-                }
-                enriched.add(gen);
-            }
-            row.add("nearbyGenerators", enriched);
-            row.addProperty("redispatchNote",
-                    "Hop count is topology only. PTDF is the DC flow sensitivity. Headroom is remaining P margin.");
-        }
+            double minLoadingPct, double cgsfThreshold) throws IOException {
+        JsonObject context = cgsfContext(net, ctx, resultsDir, stem, monitoredBranchId, outageBranchId,
+                minLoadingPct, cgsfThreshold, true);
         context.addProperty("analysis", "DCLF");
-        context.addProperty("sensitivity", "PTDF");
+        context.addProperty("sensitivity", "CGSF");
         return context;
     }
 
@@ -622,19 +598,6 @@ public final class StudyQuery {
             return load.getParentBus().getId();
         }
         throw QueryException.unknownId(rawId);
-    }
-
-    private static AclfGen findGen(AclfNetwork net, String genId) {
-        Map<String, AclfGen> gens = net.createAclfGenUIDLookupTable(true);
-        if (gens.containsKey(genId)) {
-            return gens.get(genId);
-        }
-        for (AclfGen gen : gens.values()) {
-            if (genId.equals(gen.getName()) || genId.equals(gen.getId())) {
-                return gen;
-            }
-        }
-        return null;
     }
 
     private static JsonObject base(NetworkQuery.QueryContext ctx) {

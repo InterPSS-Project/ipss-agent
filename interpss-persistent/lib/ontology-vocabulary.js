@@ -7,7 +7,7 @@ export const ONTOLOGY_VOCABULARY = {
   "title": "InterPSS agent vocabulary",
   "description": "Schema-only vocabulary for the InterPSS agent. Instances stay in InterPSS. Object IDs are InterPSS IDs.",
   "vocabularyVersion": 2,
-  "contractVersion": 4,
+  "contractVersion": 5,
   "$defs": {
     "ratingProvider": {
       "type": "string",

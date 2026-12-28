@@ -222,7 +222,7 @@ async function drive() {
   };
   const entity = await query('ipss_onto_get_network_entity', { entityType: 'Bus', id: 'Bus1' });
   check('get_network_entity reads an object of the requested entityType',
-    entity.ok === true && entity.type === 'Bus' && entity.id === 'Bus1' && entity.contractVersion === 4,
+    entity.ok === true && entity.type === 'Bus' && entity.id === 'Bus1' && entity.contractVersion === 5,
     JSON.stringify(entity).slice(0, 300));
   const untyped = await callTool('ipss_onto_get_network_entity', { id: 'Bus1' });
   check('get_network_entity requires entityType',
@@ -283,9 +283,15 @@ async function drive() {
   check('get_contingency_context rejects a negative cgsfThreshold',
     badThreshold.ok === false && /cgsfThreshold/.test(String(badThreshold.error)),
     JSON.stringify(badThreshold).slice(0, 300));
+  const redispatch = await query('ipss_onto_get_redispatch_context', { minLoadingPct: 0 });
+  check('get_redispatch_context lists high CGSF generators',
+    redispatch.errorCode === 'MISSING_RESULTS'
+      || (redispatch.ok === true && redispatch.sensitivity === 'CGSF' && redispatch.cgsfThreshold === 0.05
+        && redispatch.rows.every((row) => row.highCgsfGenerators || row.cgsfError)),
+    JSON.stringify(redispatch).slice(0, 300));
   const optadjResult = await query('ipss_onto_get_optadj_result', {});
   check('get_optadj_result answers with the query contract',
-    optadjResult.contractVersion === 4 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
+    optadjResult.contractVersion === 5 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
     JSON.stringify(optadjResult).slice(0, 300));
 
   const unknown = await callTool('interpss_no_such_tool', {});

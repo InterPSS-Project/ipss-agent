@@ -94,6 +94,14 @@ class QueryBridgeContractTest {
         assertThat(highCgsf.getAsJsonArray("rows").get(0).getAsJsonObject()
                 .getAsJsonObject("highCgsfGenerators").get("count").getAsInt()).isPositive();
 
+        JsonObject redispatch = JsonParser.parseString(bridge.getRedispatchContext(
+                "ieee", casePath, tempDir.toString(), "ieee14", "", "", 100.0, 0.1)).getAsJsonObject();
+        assertThat(redispatch.get("ok").getAsBoolean()).isTrue();
+        assertThat(redispatch.get("cgsfThreshold").getAsDouble()).isEqualTo(0.1);
+        assertThat(redispatch.getAsJsonArray("rows").get(0).getAsJsonObject()
+                .getAsJsonObject("highCgsfGenerators").getAsJsonArray("rows").get(0).getAsJsonObject()
+                .has("swing")).isTrue();
+
         bridge.copyCase();
         JsonObject copied = JsonParser.parseString(
                 bridge.getStudyContext("ieee", casePath, root, results, "ieee14", "")).getAsJsonObject();

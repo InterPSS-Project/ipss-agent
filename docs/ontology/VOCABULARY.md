@@ -2,7 +2,7 @@
 
 This is the rendered form of [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json). InterPSS remains the source of instances. Object IDs are InterPSS IDs and are unique only within an entity type.
 
-Pinned versions: `vocabularyVersion` 2, `contractVersion` 4. Query replies carry both. Error codes and payload bounds are in [QUERY_CONTRACT.md](QUERY_CONTRACT.md).
+Pinned versions: `vocabularyVersion` 2, `contractVersion` 5. Query replies carry both. Error codes and payload bounds are in [QUERY_CONTRACT.md](QUERY_CONTRACT.md).
 
 ## Objects
 
@@ -11,7 +11,7 @@ Pinned versions: `vocabularyVersion` 2, `contractVersion` 4. Query replies carry
 | `StudyCase` | case path | Look up with the case path, its file name, or `StudyCase`. `onCopy` is true when the working copy is active. `solved` is AC load-flow convergence. Also returns `activeBusCount` and `activeBranchCount`. |
 | `Bus` | `Bus16` | `number` and `name` are fields. `nomVoltV` is volts: `100000` is 100 kV. `voltageMagPu` is pu. A usable case `vLimit` is stored as `vMinPu`/`vMaxPu`. `substationId` is present on a node-breaker model. `areaNum`/`areaName` and `zoneNum`/`zoneName` place the bus. `busType` is `Swing`, `PV`, or `PQ`. `voltageAngDeg` is degrees; the bus CSV `VoltAng` is radians. |
 | `Branch` | `Bus16->Bus15(1)` | Directional ID. Lookups accept either endpoint order and return the canonical ID; a reversed lookup sets `storedId` false. Transformers are branches with `isXfmr=true`. `rateAMva` and `rateBMva` are MVA. `rPu` and `xPu` are pu. On a converged network, `pFromPu` and `qFromPu` are the flow leaving the from bus, and `loadingPct` is the apparent flow as a percent of rating A. |
-| `Generator` | `Bus31-G1` | Attached to a bus. `pMinPu`, `pMaxPu`, and `pGenPu` are pu on the 100 MVA system base. `qGenPu`, `qMinPu`, `qMaxPu`, and `vSchedPu` are pu. Redispatch context adds `upHeadroomPu`, `downHeadroomPu`, `swing`, and DC `ptdf`. |
+| `Generator` | `Bus31-G1` | Attached to a bus. `pMinPu`, `pMaxPu`, and `pGenPu` are pu on the 100 MVA system base. `qGenPu`, `qMinPu`, `qMaxPu`, and `vSchedPu` are pu. Redispatch context adds `cgsf`, `loadingFactor`, `upHeadroomPu`, `downHeadroomPu`, and `swing`. |
 | `Load` | `Bus3-L1` | Attached to a bus. `pPu` and `qPu` are the constant-power load in pu. `loadCode` names the load model. `pServedPu` and `qServedPu` are the load served at the present voltage. |
 | `ContingencyResult` | outage ID + monitored branch ID | One CA row. Cite those two IDs; CSV row order can change. `postFlowMw` is MW. `ratingMw` is the MVA rating used for `loadingPct`. `ratingProvider` names the rating basis. `analysis` is `DCLF`. |
 | `Sensitivity` | inject ID + monitor ID | `QVOLTAGE` is B″ `dV/dQ` in pu/pu (`analysis` `Bprime`). `BRANCH_FLOW` is DC PTDF in pu/pu (`analysis` `DCLF`). `CGSF` is the combined generator shift factor in pu/pu for one `outageBranchId` (`analysis` `DCLF`). |
@@ -49,7 +49,7 @@ Pinned versions: `vocabularyVersion` 2, `contractVersion` 4. Query replies carry
 - **Overloaded:** post-contingency loading of at least 100% on the stated rating. Rows from 90% to 100% are near-limit.
 - **Near a generator:** fewest in-service branches between either terminal of the monitored branch and the generator bus, with the outaged branch removed. Two hops or fewer. Hop count is topology only.
 - **Voltage bands:** default study band is NERC P0 `0.95–1.05` pu. NERC P1–P7 uses `0.90–1.05` pu. `case` uses the bus `vLimit` and fails when that band is unusable. Supplying both `vMinPu` and `vMaxPu` makes a `custom` band. IEEE CDF files have no stored voltage limits, and the bundled PSS/E parser does not store RAW `NVHI`/`NVLO` on `AclfBus.vLimit`.
-- **Sensitivities:** `QVOLTAGE` needs a converged AC load flow. `BRANCH_FLOW` uses DC PTDF after a DC load flow; an optional `withdrawId` makes a transfer PTDF. Swing-bus injection has PTDF 0. A nearby generator with high PTDF still cannot raise P if `upHeadroomPu` is 0.
+- **Sensitivities:** `QVOLTAGE` needs a converged AC load flow. `BRANCH_FLOW` uses DC PTDF after a DC load flow; an optional `withdrawId` makes a transfer PTDF. Swing-bus injection has PTDF 0. A generator with high CGSF still cannot raise P if `upHeadroomPu` is 0.
 - **CGSF:** `CGSF = GSF(g, m) + GSF(g, k) * LODF(m, k)` for injection bus `g`, monitored branch `m`, and outaged branch `k`. It is relative to the reference bus; an optional `withdrawId` returns `CGSF(inject) - CGSF(withdraw)`. Multiply CGSF by the sign of the post-contingency flow before ranking generators. Treat values for outages that island part of the network with caution.
 - **High CGSF generators:** with `includeHighCgsfGenerators` or `cgsfThreshold`, each contingency row lists the in-service generators anywhere in the network whose `abs(CGSF)` is above `cgsfThreshold` (default 0.05), strongest first. `loadingFactor` is `sign(postFlowMw) * cgsf`; a positive value means the generator adds to the loading.
 - **Ratings:** base-case AC `Loading%` uses rating A. Contingency `LoadingPercent` uses the CA rating provider. The default provider is rating B. When rating MVA 2 is zero, a line's rating B is rating A × 1.15 and a transformer's rating B is rating A × 1.35.
@@ -72,7 +72,7 @@ Pinned versions: `vocabularyVersion` 2, `contractVersion` 4. Query replies carry
 | `ipss_onto_get_contingency_context` | CA rows at or above `minLoadingPct` (default 100), rating basis, staleness, and the run's scan threshold and screened and monitored counts. `includeHighCgsfGenerators` adds the generators with `abs(CGSF)` above `cgsfThreshold` (default 0.05) |
 | `ipss_onto_get_voltage_context` | One bus against a voltage band, or every active bus outside it |
 | `ipss_onto_get_sensitivity` | `QVOLTAGE` `dV/dQ`, `BRANCH_FLOW` DC PTDF, or `CGSF` for one `outageBranchId`. A target band adds a load-Q sizing estimate |
-| `ipss_onto_get_redispatch_context` | CA rows with nearby-generator headroom and PTDF. Does not run OptAdj |
+| `ipss_onto_get_redispatch_context` | CA rows with the generators whose `abs(CGSF)` is above `cgsfThreshold` (default 0.05) and their headroom. Does not run OptAdj |
 | `ipss_onto_get_substation` | Node-breaker substation list, or one station's connectivity |
 | `ipss_onto_get_study_context` | Active network, working copy, effective run settings, present outputs, criteria, and CA and OptAdj readiness |
 | `ipss_onto_get_aclf_context` | Convergence, mismatch, reactive balance, generators at Q limits, short-served loads, angle spread, and an optional bus's branches |
