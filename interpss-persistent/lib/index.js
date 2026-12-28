@@ -5189,7 +5189,10 @@ function jsonToolResult(parsed, source, target) {
     if (parsed && parsed.vocabularyVersion !== undefined) failed.vocabularyVersion = parsed.vocabularyVersion
     return failed
   }
-  return Object.assign({ case: target.input, source: source }, parsed)
+  // Normalize through JSON: Java may emit -0.0 (e.g. a swing-bus PTDF), which JSON.parse
+  // keeps as -0; the tool pipeline rejects -0 as not lossless JSON. JSON.stringify turns it
+  // into 0 so the canonical value accepted by the registry is the same the client sees.
+  return Object.assign({ case: target.input, source: source }, JSON.parse(JSON.stringify(parsed)))
 }
 
 function readQueryTool(ctx, spec) {

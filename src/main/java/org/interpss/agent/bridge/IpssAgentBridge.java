@@ -484,10 +484,20 @@ public final class IpssAgentBridge {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
             boolean onCopy = repo.getAclfNetCopy() != null;
-            Path resultsDir = onCopy
-                    ? Paths.get(absoluteResultsDir).resolve("copied")
-                    : Paths.get(absoluteResultsDir);
-            String outputStem = onCopy ? stem + "_copy" : stem;
+            Path baseDir = Paths.get(absoluteResultsDir);
+            Path copyDir = baseDir.resolve("copied");
+            String copyStem = stem + "_copy";
+            // Prefer the copy's own CA table; fall back to the base case's table when the copy
+            // has none (the table's fingerprint still decides mayBeStale against the live net).
+            Path resultsDir;
+            String outputStem;
+            if (onCopy && Files.isRegularFile(copyDir.resolve(copyStem + "_DF_contingency.csv"))) {
+                resultsDir = copyDir;
+                outputStem = copyStem;
+            } else {
+                resultsDir = baseDir;
+                outputStem = stem;
+            }
             return GSON.toJson(NetworkQuery.contingencyContext(net, queryContext(), resultsDir,
                     outputStem, monitoredBranchId, outageBranchId, minLoadingPct));
         } catch (Exception e) {
@@ -521,10 +531,20 @@ public final class IpssAgentBridge {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
             boolean onCopy = repo.getAclfNetCopy() != null;
-            Path resultsDir = onCopy
-                    ? Paths.get(absoluteResultsDir).resolve("copied")
-                    : Paths.get(absoluteResultsDir);
-            String outputStem = onCopy ? stem + "_copy" : stem;
+            Path baseDir = Paths.get(absoluteResultsDir);
+            Path copyDir = baseDir.resolve("copied");
+            String copyStem = stem + "_copy";
+            // Prefer the copy's own CA table; fall back to the base case's table when the copy
+            // has none (the table's fingerprint still decides mayBeStale against the live net).
+            Path resultsDir;
+            String outputStem;
+            if (onCopy && Files.isRegularFile(copyDir.resolve(copyStem + "_DF_contingency.csv"))) {
+                resultsDir = copyDir;
+                outputStem = copyStem;
+            } else {
+                resultsDir = baseDir;
+                outputStem = stem;
+            }
             return GSON.toJson(StudyQuery.redispatchContext(net, queryContext(), resultsDir,
                     outputStem, monitoredBranchId, outageBranchId, minLoadingPct));
         } catch (Exception e) {

@@ -37,6 +37,8 @@ Errors raised by the Node tool before it calls Java return `ok: false`, `error`,
 
 Stale contingency results are not an error. The reply sets `mayBeStale` true and gives a `staleReason` when the live network fingerprint differs from the CA sidecar or the sidecar has no fingerprint. The fingerprint covers branch status and ratings and generator status and P limits.
 
+Contingency-sourced queries (`ipss_onto_get_contingency_context`, `ipss_onto_get_redispatch_context`) prefer the working copy's table (`result/copied/<stem>_copy_DF_contingency.csv`) when a copy exists and that file is present; when the copy has no CA table they fall back to the base case's `result/<stem>_DF_contingency.csv`. The reply's `resultDir`, `stem` and `sourceFile` name the table actually read, and `mayBeStale` compares its sidecar fingerprint with the live network.
+
 ## Entity IDs
 
 An InterPSS ID is unique only within its entity type. `ipss_onto_get_network_entity` requires `entityType` and `id` and searches only objects of that type. `entityType` is one of `StudyCase`, `Bus`, `Branch`, `Generator`, `Load`, `Substation`, `NBNode`, or `NBSwitch`.

@@ -57,7 +57,7 @@ Pinned versions: `vocabularyVersion` 2, `contractVersion` 3. Query replies carry
 - **Load-Q sizing:** `dV/dQ` is for Q injection, so reducing load Q raises voltage. The B″ estimate is a first cut that needs AC confirmation.
 - **Thresholds by process:** the CA scan threshold defaults to 90%, while an overload is at least 100%. Heavy loading is 80% in `config/gen_report.json` and 90% in `config/net_diagram.json`. The diagram voltage band is 0.9–1.1 pu. Cite the `Criterion` source with a threshold.
 - **N-1 coverage:** the default outage list skips branches connected to the swing bus. For IEEE 39 that includes `Bus6->Bus31(1)`.
-- **Working copy:** after `interpss_case_copy`, CA writes `result/copied/` with the `_copy` stem. Base `result/` is a different set.
+- **Working copy:** after `interpss_case_copy`, CA writes `result/copied/` with the `_copy` stem. Base `result/` is a different set. Contingency and redispatch context queries use the copy's CA table when it exists, otherwise fall back to the base case's `result/` CA table (the reply's `resultDir` names the one read).
 - **Stale results:** a Groovy or other live-network change can leave an earlier contingency CSV in place. Compare the CA sidecar `networkFingerprint` with the live network. A mismatch means the CSV may be stale. The fingerprint covers branch status and ratings and generator status and P limits, so a load or dispatch change alone does not set `mayBeStale`.
 - **Node-breaker:** a bus-branch CDF or RAW without substation data is not a node-breaker model. Switch names such as `Sw-BusBars` can repeat across stations; cite the full switch ID.
 

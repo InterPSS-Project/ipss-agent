@@ -3329,6 +3329,16 @@ check('the Ontology tab offers a select choice for a required enum',
       && flat.indexOf('entityType * \u00b7 enum:') < 0;
   })());
 
+check('the context queries prefer the copy CA table and fall back to the base table',
+  (function () {
+    const host = rd(LIB_HOST);
+    const java = rd(BRIDGE_JAVA);
+    return host.indexOf('JSON.parse(JSON.stringify(parsed))') >= 0
+      && java.split('if (onCopy && Files.isRegularFile(copyDir.resolve(copyStem + "_DF_contingency.csv")))').length - 1 === 2
+      && java.split('resultsDir = copyDir;').length - 1 === 2
+      && java.split('resultsDir = baseDir;').length - 1 === 2
+      && java.indexOf('mayBeStale') >= 0;
+  })());
 check('the Ontology tab puts the Query panel before the Concepts panel',
   (function () {
     const vocab = ontologyVocabulary();
