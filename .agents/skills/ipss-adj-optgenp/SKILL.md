@@ -38,7 +38,7 @@ interpss_case_optadj({ case?, optAdjType?, scanLoadingThreshold?, optAdjLoadingT
 | ------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `case`                   | tab selection    | The case to run, resolved like every other tool (`data/…`, `wspace/data/…`, an absolute path under `/wspace/data/`, or a preset label)                                                                                                                                                    |
 | `optAdjType`             | `genAdjBoth`     | **This skill's default is `genAdjBoth`** (0.9.1): one basecase scan + one N-1 scan at one threshold, optimized together,  `genAdjBaseCase` (the tool's own default) does pre-contingency only; `genAdjCA_N-1` does post-contingency only. Pick a single family only for a targeted study |
-| `scanLoadingThreshold`   | `90`             | Candidate-collection percentage (`0 < t <= 1000`): 50 in the basecase mode, 90 in the N-1 **and combined** modes, when unset — the combined mode uses the one value for both of its scans                                                                                                                                                                                |
+| `scanLoadingThreshold`   | `80`             | Candidate-collection percentage (`0 < t <= 1000`): 50 in the basecase mode, 80 in the N-1 **and combined** modes, when unset — the combined mode uses the one value for both of its scans                                                                                                                                                                                |
 | `optAdjLoadingThreshold` | `100`            | The percentage the LP enforces (`0 < t <= 1000`)                                                                                                                                                                                                                                          |
 | `contingencyFile`        | all N-1 outages  | `genAdjCA_N-1` only: the contingency JSON, addressed exactly like the CA tool's argument; the basecase mode **rejects** it                                                                                                                                                                |
 | `optAdjConfig`           | —                | The same keys as one partial object; an unknown key is rejected with the list of known ones. The scalar arguments win per key                                                                                                                                                             |
@@ -142,7 +142,7 @@ interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true, applyAndSolve: tr
 ```
 
 This is the **default the skill runs**: `IEEE39_OptBoth_SsaResult_Sparse_Sample` — one basecase scan
-and one N-1 scan at the same `scanLoadingThreshold` (default **90** for both), merged into a single
+and one N-1 scan at the same `scanLoadingThreshold` (default **80** for both), merged into a single
 constraint set, optimized together with the contingency optimizer, then re-checked per family. Use it
 whenever the ask does not name one family: a basecase-only fix waits until an outage makes the branch
 overload, and an N-1-only fix leaves the intact network worse, so the combined run is the one that
@@ -166,14 +166,14 @@ interpss_case_optadj({ optAdjType: 'genAdjBaseCase', onCopy: true, applyAndSolve
 
 Pre-contingency loading only — the tool's own default, and the right mode when the ask is explicitly
 about today's intact network (e.g. "the basecase has two lines over 100 %"). Scan defaults to 50 %,
-which is a wider candidate net than the combined mode's 90 %. Results: `result/copied` as the same
+which is a wider candidate net than the combined mode's 80 %. Results: `result/copied` as the same
 `<stem>_copy_DF_optadj_gen.csv` / `_branch.csv` pair (the last run of the case wins).
 
 ### Step 5 — N-1 only (`genAdjCA_N-1`)
 
 ```
 interpss_case_copy({ case: '<case>' })                                                    // onCopy ⇒ copy first
-interpss_case_optadj({ optAdjType: 'genAdjCA_N-1', onCopy: true, applyAndSolve: true })   // all N-1 outages, scan 90 %
+interpss_case_optadj({ optAdjType: 'genAdjCA_N-1', onCopy: true, applyAndSolve: true })   // all N-1 outages, scan 80 %
 
 interpss_case_copy({ case: '<case>' })                                                    // onCopy ⇒ copy first
 interpss_case_optadj({ optAdjType: 'genAdjCA_N-1', onCopy: true, contingencyFile: 'sub_115kV.json' })
@@ -273,7 +273,7 @@ that value. State which threshold the list uses.
 Four scope limits worth stating with the list:
 
 - it covers **only the scan's candidates** — entries at or above `scanLoadingThreshold` (50 % basecase,
-90 % N-1) *before* the redispatch. A branch below that bar is absent from the file entirely, so the
+80 % N-1) *before* the redispatch. A branch below that bar is absent from the file entirely, so the
 list is not the case's full branch set and cannot prove no other branch overloads;
 - the redispatch can **raise** a listed entry (`Bus3→Bus2` 61.69 % → 64.45 % on the IEEE 39 basecase
 run) — the scan's candidate set, not the pre-redispatch overload set, is what gets re-checked;
@@ -534,7 +534,7 @@ The samples `org.interpss.sample.optadj.IEEE39_OptBasecase_SsaResult_Sparse_Samp
 | `a basecase OptAdj run has no contingencies` | Drop `contingencyFile`, or switch `optAdjType` to `genAdjCA_N-1` |
 | `unsupported optAdjType …` | Use `genAdjBoth` (this skill's default), `genAdjBaseCase` or `genAdjCA_N-1` on the tool/bridge arg (not in the config file); a JAR older than 0.9.1 has no `genAdjBoth` |
 | `unsupported optAdjType 'genAdjCaN_1'` from the **bridge** | Pass the canonical `genAdjCA_N-1`, or let the Host map the retired spelling on the tool arg |
-| `scanLoadingThreshold must be a loading percentage between 0 and 1000` | The threshold is out of range or not a number; pass a percentage such as `90` |
+| `scanLoadingThreshold must be a loading percentage between 0 and 1000` | The threshold is out of range or not a number; pass a percentage such as `80` |
 | Both CSVs are header-only | Nothing was above the scan threshold — normal for an unloaded case; lower `scanLoadingThreshold` if you expected candidates |
 | `overLimitAfter` equals `overLimitBefore` | The generators' P limits left no room; check `gensAdjusted` and the `adjP` column |
 | `the in-process InterPSS bridge is unavailable` | Install `java-bridge` and build the uber JAR (`scripts/setup-java-bridge.sh`), then restart `dsh web` |

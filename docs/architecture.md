@@ -243,7 +243,7 @@ still writes both CSVs. Method, prerequisites and anchors:
 **OptAdj config resolution** (`OptAdjRunner.resolveInputs`, printed as `Using opt_adj_run.json: …`):
 an explicit CLI contingency file pins the `custom` contingency mode to it; else the case-specific
 `wspace/<input_parent>/config/opt_adj_run.json`; else the built-in defaults (50 % scan / 100 %
-enforcement for basecase, all N-1 outages, sparse sensitivities, one SSA worker per processor). The
+enforcement for basecase, 80 % scan for N-1 / combined, all N-1 outages, sparse sensitivities, one SSA worker per processor). The
 OptAdj **mode** is not a file key: the CLI infers `genAdjCA_N-1` when a contingency path is present
 and otherwise runs `genAdjBaseCase`; the bridge / chat tool pass `optAdjType` as a separate argument
 (`genAdjBaseCase` | `genAdjCA_N-1` | `genAdjBoth`). Only N-1 / combined modes read a contingency
