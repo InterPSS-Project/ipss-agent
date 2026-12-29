@@ -63,7 +63,7 @@ try {
 
   const installed = join(installDir, 'node_modules', '@deepseek-ai', 'dsh-interpss');
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
-  check('the installed package is 1.1.1', manifest.version === '1.1.1', manifest.version);
+  check('the installed package is 1.2.0', manifest.version === '1.2.0', manifest.version);
   check('the tarball ships the MCP entry', existsSync(join(installed, 'lib', 'mcp.js')));
   check('the tarball ships the headless context', existsSync(join(installed, 'lib', 'headless.js')));
   check('the tarball declares the interpss-mcp bin',
