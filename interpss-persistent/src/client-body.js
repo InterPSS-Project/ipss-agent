@@ -2845,7 +2845,7 @@ return {
           title: (open ? 'Hide ' : 'Show ') + label + ' panel',
           'aria-label': (open ? 'Hide ' : 'Show ') + label + ' panel',
           style: panelToggleStyle,
-        }, open ? '\u25B6' : '\u25C0'))
+        }, open ? '\u25C0' : '\u25B6'))
       const inputStyle = {
         padding: '0 8px',
         borderRadius: '6px',
@@ -3024,19 +3024,19 @@ return {
                 style: panelToggleStyle,
               }, name))))))
 
-      // Two columns: Query on the left; the right column stacks Concepts above Processes,
-      // so the process catalog stays visible beside a long query result instead of being
-      // pushed below the whole row. When both right panels are hidden the column shrinks to
-      // its headers, and Query takes the rest of the width.
+      // Two columns: the left column stacks Concepts above Processes and Query sits on the
+      // right, so the process catalog stays visible beside a long query result instead of
+      // being pushed below the whole row. When both stack panels are hidden the column
+      // shrinks to its headers, and Query takes the rest of the width.
       const rightOpen = conceptsOpen || processesOpen
       return React.createElement('div', { style: { padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' } },
         caseRow,
         header,
         React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'flex-start' } },
-          queryPanel,
           React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px', flex: rightOpen ? '1 1 340px' : '0 0 auto', minWidth: 0 } },
             conceptPanel,
-            processPanel)))
+            processPanel),
+          queryPanel))
     }
 
     function InterPssView(props) {

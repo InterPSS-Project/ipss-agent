@@ -3339,7 +3339,7 @@ check('the context queries prefer the copy CA table and fall back to the base ta
       && java.split('resultsDir = baseDir;').length - 1 === 2
       && java.indexOf('mayBeStale') >= 0;
   })());
-check('the Ontology tab puts the Query panel before the Concepts panel',
+check('the Ontology tab puts Concepts above Processes on the left and Query on the right',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
@@ -3356,14 +3356,15 @@ check('the Ontology tab puts the Query panel before the Concepts panel',
       .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
     const row = tree && tree.kids && tree.kids[2];
     const panels = row && row.kids ? row.kids : [];
-    const first = panels.length > 0 ? JSON.stringify(panels[0]) : '';
-    const right = panels.length > 1 ? panels[1] : null;
-    const second = right !== null ? JSON.stringify(right) : '';
-    const rightStyle = right && right.props && right.props.style ? right.props.style : {};
-    // Query on the left; Concepts and Processes stacked in one right column.
-    return panels.length === 2 && first.indexOf('Run query') >= 0
-      && rightStyle.flexDirection === 'column'
-      && second.indexOf('Concepts') >= 0 && second.indexOf('Processes') >= 0;
+    const first = panels.length > 0 ? panels[0] : null;
+    const second = panels.length > 1 ? JSON.stringify(panels[1]) : '';
+    const leftText = first !== null ? JSON.stringify(first) : '';
+    const leftStyle = first && first.props && first.props.style ? first.props.style : {};
+    // Concepts above Processes in the left column; Query on the right.
+    return panels.length === 2 && leftStyle.flexDirection === 'column'
+      && leftText.indexOf('Concepts') >= 0 && leftText.indexOf('Processes') >= 0
+      && leftText.indexOf('Concepts') < leftText.indexOf('Processes')
+      && second.indexOf('Run query') >= 0;
   })());
 
 check('the Ontology tab can hide and show each panel',
@@ -3405,15 +3406,15 @@ check('the Ontology tab opens with Query visible and Concepts and Processes hidd
       .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
     const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
     const row = tree && tree.kids && tree.kids[2];
-    const right = row && row.kids && row.kids.length > 1 ? row.kids[1] : null;
+    const left = row && row.kids && row.kids.length > 0 ? row.kids[0] : null;
     return flat.indexOf('Hide Query panel') >= 0
       && flat.indexOf('Show Concepts panel') >= 0 && flat.indexOf('Show Processes panel') >= 0
       && flat.indexOf('Run query') >= 0
       && flat.indexOf('voltageMagPu') < 0 && flat.indexOf('Prerequisites') < 0
-      && right !== null && right.props.style.flex === '0 0 auto';
+      && left !== null && left.props.style.flex === '0 0 auto';
   })());
 
-check('the right column shrinks to its headers when both right panels are hidden',
+check('the left column shrinks to its headers when both stack panels are hidden',
   (function () {
     const manifest = {
       ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 5,
@@ -3425,15 +3426,15 @@ check('the right column shrinks to its headers when both right panels are hidden
         parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
       }],
     };
-    const rightOf = (over) => {
+    const leftOf = (over) => {
       const tree = build(over).OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
       const row = tree && tree.kids && tree.kids[2];
-      return row && row.kids && row.kids.length > 1 ? row.kids[1] : null;
+      return row && row.kids && row.kids.length > 0 ? row.kids[0] : null;
     };
     const base = { 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {} };
-    const defaultLayout = rightOf(base);
-    const open = rightOf(Object.assign({}, base, { 10: true, 12: true }));
-    const oneOpen = rightOf(Object.assign({}, base, { 10: true }));
+    const defaultLayout = leftOf(base);
+    const open = leftOf(Object.assign({}, base, { 10: true, 12: true }));
+    const oneOpen = leftOf(Object.assign({}, base, { 10: true }));
     return defaultLayout !== null && open !== null && oneOpen !== null
       && defaultLayout.props.style.flex === '0 0 auto'
       && open.props.style.flex === '1 1 340px'
