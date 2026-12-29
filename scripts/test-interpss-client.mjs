@@ -142,7 +142,11 @@ function build(overrides) {
       + ' casePickerEmptyText: casePickerEmptyText, caseStem: caseStem,'
       + ' bridgeCaseSelection: bridgeCaseSelection,'
       + ' CA_SOLVER_FIELDS: CA_SOLVER_FIELDS, caSolverFieldValue: caSolverFieldValue,'
-      + ' caSolverError: caSolverError, caSolverPayload: caSolverPayload };');
+      + ' caSolverError: caSolverError, caSolverPayload: caSolverPayload,'
+      + ' OPT_DEFAULTS: OPT_DEFAULTS, buildOptForm: buildOptForm, configFromForm: configFromForm,'
+      + ' aclfOptionsError: aclfOptionsError,'
+      + ' OntologyView: OntologyView, ontologyConcepts: ontologyConcepts, ontologyProcesses: ontologyProcesses,'
+      + ' ontologyFieldType: ontologyFieldType, ontologyFormType: ontologyFormType, ontologyQueryArgs: ontologyQueryArgs };');
 
 
   return factory(makeReact(overrides || {}), { call: () => Promise.resolve({}) }, { get: () => undefined },
@@ -617,8 +621,11 @@ const BRIDGE_JAVA = join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent'
 check('the OptAdj tool can redispatch the working copy into result/copied',
   rd(LIB_HOST).indexOf("bridge.runOptAdjOnCopy(target.format, absCase, absCont, absResults,") >= 0
   && rd(LIB_HOST).indexOf('async runOptAdjOnCopy(format, absCase, absCont, absResults, stem, optAdjType,') >= 0
-  && rd(LIB_HOST).indexOf("const resultDir = parent + '/result' + (onCopy ? '/copied' : '')") >= 0
-  && rd(LIB_HOST).indexOf("onCopy cannot be combined with reload: reload replaces the base and clears ") >= 0
+  && rd(LIB_HOST).indexOf("const resultDir = parent + '/result/copied'") >= 0
+  && rd(LIB_HOST).indexOf("const resultDir = parent + '/result' + (onCopy ? '/copied' : '')") < 0
+  && rd(LIB_HOST).indexOf('OptAdj always runs on the working copy; reload replaces the base and clears ') >= 0
+  && rd(LIB_HOST).indexOf('bridge.runOptAdjWithConfig(target.format, absCase, absCont, absResults, stem') < 0
+  && rd(LIB_HOST).indexOf('bridge.runOptAdjAndSolve(target.format, absCase, absCont, absResults, stem') < 0
   && rd(LIB_HOST).indexOf('resultStem + \'_DF_optadj_branch.csv\'') >= 0
   && rd(BRIDGE_JAVA).indexOf('public synchronized String runOptAdjOnCopy') >= 0
   && rd(BRIDGE_JAVA).indexOf('OptAdjRunner.runOnNet(net, resultsDir, stem,') >= 0);
@@ -635,10 +642,9 @@ check('the OptAdj tool offers the combined basecase + N-1 mode (genAdjBoth)',
        .indexOf('String suffix = "_DF_optadj";') >= 0);
 check('the OptAdj tool can apply the redispatch and solve the net in AC',
   rd(LIB_HOST).indexOf('applyAndSolve: {') >= 0
-  && rd(LIB_HOST).indexOf("applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy'") >= 0
-  && rd(LIB_HOST).indexOf("applyAndSolve ? 'runOptAdjAndSolve' : 'runOptAdjWithConfig'") >= 0
+  && rd(LIB_HOST).indexOf("const method = applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy'") >= 0
   && rd(LIB_HOST).indexOf('bridge.runOptAdjOnCopyAndSolve(target.format, absCase, absCont, absResults, resultStem,') >= 0
-  && rd(LIB_HOST).indexOf('bridge.runOptAdjAndSolve(target.format, absCase, absCont, absResults, stem,') >= 0
+  && rd(LIB_HOST).indexOf('async runOptAdjOnCopyAndSolve(format, absCase, absCont, absResults, stem, optAdjType,') >= 0
   && rd(LIB_HOST).indexOf('async runOptAdjAndSolve(format, absCase, absCont, absResults, stem, reload, optAdjType,') >= 0
   && rd(LIB_HOST).indexOf('aclfRan: { type: \'boolean\' }') >= 0
   && rd(LIB_HOST).indexOf("value.aclfConverged = parsed.aclfConverged === true") >= 0
@@ -721,9 +727,13 @@ check('the Start guide carries an InterPSS Workspace card rooted at wspace',
   && rd(LIB_CLIENT).indexOf("description: () => 'Browse files in InterPSS workspace'") >= 0
   && rd(LIB_CLIENT).indexOf('order: 20') >= 0);
 check('the workspace tab lists wspace lazily and opens files through the resource address',
-  rd(LIB_CLIENT).indexOf('remote.workspaceFiles.list(sessionId, path, controller.signal)') >= 0
+  rd(LIB_CLIENT).indexOf('remote.workspaceFiles.list(sessionId, location, controller.signal)') >= 0
+  && rd(LIB_CLIENT).indexOf("const location = { path: rel === '' ? rootPath : rootPath + '/' + rel }") >= 0
+  && rd(LIB_CLIENT).indexOf("props.useProjection('workingDirectoryHost')") >= 0
   && rd(LIB_CLIENT).indexOf("const listing = result && result.value !== undefined ? result.value : result") >= 0
-  && rd(LIB_CLIENT).indexOf('workspaceFileAddressOf(sessionId, rel)') >= 0
+  && rd(LIB_CLIENT).indexOf('workspaceFileAddressOf(sessionId, rel, rootPath, hostId)') >= 0
+  && rd(LIB_CLIENT).indexOf("?host=' + workspaceEncodeSegment(hostId)") >= 0
+  && rd(LIB_CLIENT).indexOf("rootPath + (rel === '' ? '' : '/' + rel)") >= 0
   && rd(LIB_CLIENT).indexOf('tab.actions.openResource(') >= 0
   && rd(LIB_CLIENT).indexOf("slots.register(") >= 0
   && rd(LIB_CLIENT).indexOf("key: INTERPSS_WORKSPACE_ID") >= 0
@@ -741,6 +751,18 @@ check('the workspace tab lists wspace lazily and opens files through the resourc
   && rd(LIB_CLIENT).indexOf('selectedRowRef') >= 0
   && rd(LIB_CLIENT).indexOf('scrollIntoView') >= 0
   && rd(LIB_CLIENT).indexOf('const isSelected = selectedRel !== null') >= 0);
+check('the workspace tab speaks the WorkspaceLocation list API and reports a failed listing',
+  (function () {
+    const client = rd(LIB_CLIENT)
+    return client.indexOf("function workspaceErrorText(error)") >= 0
+      && client.indexOf("result && result.ok === false") >= 0
+      && client.indexOf("error: workspaceErrorText(result.error)") >= 0
+      && client.indexOf("throw (result.error") < 0
+      && client.indexOf("props.useSession((session) =>") >= 0
+      && client.indexOf("props.useSessions((sessions) =>") >= 0
+      && client.indexOf("error: 'could not resolve the workspace root for this session'") >= 0
+      && client.indexOf("remote.workspaceFiles.list(sessionId, location, controller.signal)") >= 0;
+  })());
 // The tab's "Show log info" panel reads the ACLF service result: the javaBridge provider
 // captures the JVM's stdout/stderr around the call, and the service must forward it.
 check('the Host runAclf service forwards the captured JVM stdio',
@@ -771,7 +793,7 @@ check('the workspace explorer offers Copy / New Folder / Paste Item',
   && rd(LIB_HOST).indexOf('async createWorkspaceFolder(input)') >= 0
   && rd(LIB_HOST).indexOf('async copyWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('function workspaceRelPath(value)') >= 0
-  && rd(LIB_HOST).indexOf("'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem']") >= 0
+  && rd(LIB_HOST).indexOf("'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem', 'ontologyManifest', 'runOntologyQuery']") >= 0
   && rd(LIB_HOST).indexOf('async deleteWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('async renameWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('async uploadWorkspaceFile(input)') >= 0
@@ -3172,17 +3194,301 @@ check('the ACLF panel drops the Files row',
   && rd(LIB_CLIENT).indexOf("'Results written to: ' + result.resultDir") >= 0
   && rd(LIB_CLIENT).indexOf("'Explore result files:'") >= 0);
 
-// 1.1.0: the version is declared in two places that ship — the bundle manifest and the README the
+// 1.1.1: the version is declared in two places that ship — the bundle manifest and the README the
 // Start-page card reads — and the MCP server derives its `initialize` reply from the manifest, so
 // the release is one number, not a number and a footnote.
-check('the bundle and the docs agree on version 1.1.0',
+check('the bundle and the docs agree on version 1.2.0',
   (function () {
     const pkg = JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json')))
     const readme = rd(join(ROOT, 'interpss-persistent', 'README.md'))
     const tools = rd(join(ROOT, 'docs', 'interpss-tools.md'))
-    return pkg.version === '1.1.0'
-      && readme.indexOf('**1.1.0**') >= 0
-      && tools.indexOf('Current version: **1.1.0**') >= 0;
+    return pkg.version === '1.2.0'
+      && readme.indexOf('**1.2.0**') >= 0
+      && tools.indexOf('Current version: **1.2.0**') >= 0;
+  })());
+
+// 1.1.1: the Ontology tab sits next to Diagram (order 3) in both client builds, and its two Host
+// RPCs reuse the read-only query tool definitions instead of a second query implementation.
+const ONTOLOGY_MODULE = join(ROOT, 'interpss-persistent', 'lib', 'ontology-vocabulary.js');
+function ontologyVocabulary() {
+  const text = rd(ONTOLOGY_MODULE);
+  return JSON.parse(text.slice(text.indexOf('=') + 1).trim());
+}
+check('the Ontology tab is registered next to Diagram in both client builds',
+  (function () {
+    const persistent = rd(LIB_CLIENT);
+    const dynamic = rd(BODY);
+    const marker = "{ name: 'conversation.view', id: 'ontology', order: 3, label: 'Ontology' }";
+    return persistent.indexOf(marker) >= 0 && dynamic.indexOf(marker) >= 0
+      && persistent.indexOf("React.createElement(OntologyView") >= 0
+      && dynamic.indexOf("React.createElement(OntologyView") >= 0
+      && rd(LIB_HOST).indexOf("'ontologyManifest', 'runOntologyQuery'") >= 0
+      && rd(LIB_HOST).indexOf('async ontologyManifest()') >= 0
+      && rd(LIB_HOST).indexOf('async runOntologyQuery(input)') >= 0
+      && rd(LIB_HOST).indexOf('/^ipss_onto_get_/.test(definition.name)') >= 0
+      && rd(LIB_HOST).indexOf('/^ipss_onto_get_/.test(item.name)') >= 0
+      && JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json'))).files.indexOf('assets') >= 0;
+  })());
+check('the vocabulary module ships inside the plugin and matches the docs schema',
+  (function () {
+    const moduleText = rd(ONTOLOGY_MODULE);
+    const vocab = ontologyVocabulary();
+    const docs = JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-vocabulary.schema.json')));
+    return vocab.$defs !== undefined && vocab.vocabularyVersion === 2 && vocab.contractVersion === 5
+      && JSON.stringify(vocab) === JSON.stringify(docs)
+      && moduleText.indexOf('export const ONTOLOGY_VOCABULARY = ') >= 0
+      && rd(LIB_HOST).indexOf("import { ONTOLOGY_VOCABULARY } from './ontology-vocabulary.js'") >= 0
+      && JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json'))).files.indexOf('lib/ontology-vocabulary.js') >= 0;
+  })());
+check('the ontology concepts list only the object defs of the vocabulary',
+  (function () {
+    const vocab = ontologyVocabulary();
+    const concepts = api.ontologyConcepts(vocab);
+    const names = concepts.map((c) => c.name);
+    return names.length === 27 && names[0] === 'StudyCase' && names.indexOf('OptAdjRun') >= 0
+      && names.indexOf('Criterion') >= 0 && names.indexOf('Bus') >= 0
+      && names.indexOf('NBSwitch') >= 0
+      && concepts.every((c) => c.properties !== null && typeof c.properties === 'object')
+      && api.ontologyConcepts({ $defs: { ratingProvider: { type: 'string' } } }).length === 0
+      && api.ontologyConcepts(null).length === 0;
+  })());
+check('the ontology field types name types, refs, enums and consts',
+  api.ontologyFieldType({ type: 'number' }) === 'number'
+  && api.ontologyFieldType({ enum: ['a', 'b'] }) === 'enum: a | b'
+  && api.ontologyFieldType({ $ref: '#/$defs/ratingProvider' }) === 'ref: ratingProvider'
+  && api.ontologyFieldType({ const: 'DCLF' }) === 'const: DCLF'
+  && api.ontologyFormType({ enum: ['a', 'b'] }) === 'enum'
+  && api.ontologyFormType({ type: 'number' }) === 'number');
+check('the ontology query args type the form values and always target the shown case',
+  (function () {
+    const parameters = {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        hops: { type: 'integer' },
+        vMinPu: { type: 'number' },
+        outageBranchId: { type: 'string' },
+        case: { type: 'string' },
+      },
+      required: ['id'],
+    };
+    const built = api.ontologyQueryArgs(parameters, { id: ' Bus16 ', hops: '2', vMinPu: '0.9', outageBranchId: '', case: 'ignored' },
+      'data/ieee/Ieee14Bus/ieee14.ieee');
+    const bad = api.ontologyQueryArgs(parameters, { hops: 'two' }, '');
+    const noCase = api.ontologyQueryArgs(parameters, { hops: '2' }, '');
+    return built.ok === true && built.args.id === 'Bus16' && built.args.hops === 2 && built.args.vMinPu === 0.9
+      && built.args.outageBranchId === undefined && built.args.case === 'data/ieee/Ieee14Bus/ieee14.ieee'
+      && bad.ok === false && /hops must be a number/.test(bad.error)
+      && noCase.ok === true && noCase.args.case === undefined;
+  })());
+check('OntologyView renders the vocabulary and the query console',
+  (function () {
+    const vocab = ontologyVocabulary();
+    const manifest = {
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 5,
+      tools: [{
+        name: 'ipss_onto_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by InterPSS ID',
+        parameters: {
+          type: 'object',
+          properties: { id: { type: 'string', description: 'InterPSS object ID' }, case: { type: 'string', description: 'Case' } },
+          required: ['id'],
+        },
+      }],
+    };
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {}, 10: true })
+      .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
+    const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    return flat.indexOf('Vocabulary v2') >= 0 && flat.indexOf('Contract v5') >= 0
+      && flat.indexOf('StudyCase') >= 0 && flat.indexOf('voltageMagPu') >= 0
+      && flat.indexOf('Run query') >= 0 && flat.indexOf('ipss_onto_get_network_entity') >= 0
+      && flat.indexOf('"case"') < 0;
+  })());
+
+check('the Ontology tab offers a select choice for a required enum',
+  (function () {
+    const manifest = {
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 5,
+      tools: [{
+        name: 'ipss_onto_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by entity type and InterPSS ID',
+        parameters: {
+          type: 'object',
+          properties: { entityType: { type: 'string', enum: ['Bus', 'Branch'] }, id: { type: 'string' } },
+          required: ['entityType', 'id'],
+        },
+      }],
+    };
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {} })
+      .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
+    const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    return flat.indexOf('(select)') >= 0 && flat.indexOf('(default)') < 0
+      && flat.indexOf('entityType * \u00b7 enum') >= 0
+      && flat.indexOf('entityType * \u00b7 enum:') < 0;
+  })());
+
+check('the context queries prefer the copy CA table and fall back to the base table',
+  (function () {
+    const host = rd(LIB_HOST);
+    const java = rd(BRIDGE_JAVA);
+    return host.indexOf('JSON.parse(JSON.stringify(parsed))') >= 0
+      && java.split('if (onCopy && Files.isRegularFile(copyDir.resolve(copyStem + "_DF_contingency.csv")))').length - 1 === 2
+      && java.split('resultsDir = copyDir;').length - 1 === 2
+      && java.split('resultsDir = baseDir;').length - 1 === 2
+      && java.indexOf('mayBeStale') >= 0;
+  })());
+check('the Ontology tab puts Concepts above Processes on the left and Query on the right',
+  (function () {
+    const vocab = ontologyVocabulary();
+    const manifest = {
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 5,
+      processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
+      tools: [{
+        name: 'ipss_onto_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by InterPSS ID',
+        parameters: { type: 'object', properties: { id: { type: 'string', description: 'InterPSS object ID' } }, required: ['id'] },
+      }],
+    };
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {} })
+      .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
+    const row = tree && tree.kids && tree.kids[2];
+    const panels = row && row.kids ? row.kids : [];
+    const first = panels.length > 0 ? panels[0] : null;
+    const second = panels.length > 1 ? JSON.stringify(panels[1]) : '';
+    const leftText = first !== null ? JSON.stringify(first) : '';
+    const leftStyle = first && first.props && first.props.style ? first.props.style : {};
+    // Concepts above Processes in the left column; Query on the right.
+    return panels.length === 2 && leftStyle.flexDirection === 'column'
+      && leftText.indexOf('Concepts') >= 0 && leftText.indexOf('Processes') >= 0
+      && leftText.indexOf('Concepts') < leftText.indexOf('Processes')
+      && second.indexOf('Run query') >= 0;
+  })());
+
+check('the Ontology tab can hide and show each panel',
+  (function () {
+    const vocab = ontologyVocabulary();
+    const manifest = {
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 5,
+      tools: [{
+        name: 'ipss_onto_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by InterPSS ID',
+        parameters: { type: 'object', properties: { id: { type: 'string', description: 'InterPSS object ID' } }, required: ['id'] },
+      }],
+    };
+    const flatOf = (over) => JSON.stringify(
+      build(over).OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) }),
+      (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    const open = flatOf({ 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {}, 10: true });
+    const closed = flatOf({ 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {}, 9: false, 10: false });
+    return open.indexOf('Hide Query panel') >= 0 && open.indexOf('Hide Concepts panel') >= 0
+      && closed.indexOf('Show Query panel') >= 0 && closed.indexOf('Show Concepts panel') >= 0
+      && closed.indexOf('Run query') < 0 && closed.indexOf('voltageMagPu') < 0
+      && closed.indexOf('Concepts') >= 0 && closed.indexOf('Query') >= 0;
+  })());
+
+check('the Ontology tab opens with Query visible and Concepts and Processes hidden',
+  (function () {
+    const manifest = {
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 5,
+      processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
+      tools: [{
+        name: 'ipss_onto_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by InterPSS ID',
+        parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+      }],
+    };
+    const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {} })
+      .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
+    const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    const row = tree && tree.kids && tree.kids[2];
+    const left = row && row.kids && row.kids.length > 0 ? row.kids[0] : null;
+    return flat.indexOf('Hide Query panel') >= 0
+      && flat.indexOf('Show Concepts panel') >= 0 && flat.indexOf('Show Processes panel') >= 0
+      && flat.indexOf('Run query') >= 0
+      && flat.indexOf('voltageMagPu') < 0 && flat.indexOf('Prerequisites') < 0
+      && left !== null && left.props.style.flex === '0 0 auto';
+  })());
+
+check('the left column shrinks to its headers when both stack panels are hidden',
+  (function () {
+    const manifest = {
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 5,
+      processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
+      tools: [{
+        name: 'ipss_onto_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by InterPSS ID',
+        parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+      }],
+    };
+    const leftOf = (over) => {
+      const tree = build(over).OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
+      const row = tree && tree.kids && tree.kids[2];
+      return row && row.kids && row.kids.length > 0 ? row.kids[0] : null;
+    };
+    const base = { 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {} };
+    const defaultLayout = leftOf(base);
+    const open = leftOf(Object.assign({}, base, { 10: true, 12: true }));
+    const oneOpen = leftOf(Object.assign({}, base, { 10: true }));
+    return defaultLayout !== null && open !== null && oneOpen !== null
+      && defaultLayout.props.style.flex === '0 0 auto'
+      && open.props.style.flex === '1 1 340px'
+      && oneOpen.props.style.flex === '1 1 340px';
+  })());
+
+const PROCESS_MODULE = join(ROOT, 'interpss-persistent', 'lib', 'ontology-processes.js');
+function ontologyCatalog() {
+  const text = rd(PROCESS_MODULE);
+  return JSON.parse(text.slice(text.indexOf('=') + 1).trim());
+}
+check('the process catalog ships inside the plugin and matches the docs catalog',
+  (function () {
+    const catalog = ontologyCatalog();
+    const docs = JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json')));
+    const defs = ontologyVocabulary().$defs;
+    const host = rd(LIB_HOST);
+    return JSON.stringify(catalog) === JSON.stringify(docs) && catalog.vocabularyVersion === 2
+      && host.indexOf("import { ONTOLOGY_PROCESSES } from './ontology-processes.js'") >= 0
+      && host.indexOf('processes: ONTOLOGY_PROCESSES,') >= 0
+      && JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json'))).files.indexOf('lib/ontology-processes.js') >= 0
+      && catalog.processes.length === 11
+      && catalog.processes.every((item) => item.goal && item.prerequisites.length > 0 && item.steps.length > 0
+        && item.outputs.length > 0 && item.pitfalls.length > 0
+        && item.concepts.every((name) => defs[name] !== undefined)
+        && item.steps.every((step) => step.action && step.via && typeof step.changesModel === 'boolean'
+          && (!/^(interpss_|ipss_onto_)/.test(step.via) || host.indexOf("name: '" + step.via + "'") >= 0)));
+  })());
+check('the new process concepts carry descriptions',
+  api.ontologyConcepts(ontologyVocabulary()).slice(10).every((c) => c.description !== ''));
+check('OntologyView renders the process catalog',
+  (function () {
+    const catalog = ontologyCatalog();
+    const manifest = {
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 5, processes: catalog,
+      tools: [{
+        name: 'ipss_onto_get_optadj_result',
+        title: 'InterPSS OptAdj result',
+        description: 'Read the last OptAdj tables',
+        parameters: { type: 'object', properties: { loadingType: { type: 'string' } } },
+      }],
+    };
+    const flatOf = (over) => JSON.stringify(
+      build(over).OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) }),
+      (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    const base = { 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_optadj_result', 5: {}, 12: true };
+    const first = flatOf(base);
+    const optadj = flatOf(Object.assign({}, base, { 11: 'optadj' }));
+    const closed = flatOf(Object.assign({}, base, { 12: false }));
+    return first.indexOf('Hide Processes panel') >= 0 && first.indexOf(catalog.processes[0].goal) >= 0
+      && optadj.indexOf('interpss_case_optadj') >= 0 && optadj.indexOf('changes the model') >= 0
+      && optadj.indexOf('Open this query') >= 0 && optadj.indexOf('Pitfalls') >= 0
+      && closed.indexOf('Show Processes panel') >= 0 && closed.indexOf('Prerequisites') < 0
+      && api.ontologyProcesses(null).length === 0;
   })());
 
 // 1.0.1: the standalone MCP server serves the DSH chat tools, not a second copy of them. The
@@ -3845,6 +4151,49 @@ check('the header carries only the title and subtitle (no legend box)',
   generatorSrc.indexOf('id="legend"') < 0
     && generatorSrc.indexOf('legendText') < 0
     && generatorSrc.indexOf('BAND_H = 90.0') >= 0);
+
+
+// --- 26. UAT remediation regressions ---------------------------------------
+console.log('\n26. UAT remediation regressions: option validation and fresh-load state');
+const optDefaultsForm = api.buildOptForm({});
+check('ACLF option validator accepts the full default form',
+  api.aclfOptionsError(optDefaultsForm) === null,
+  api.aclfOptionsError(optDefaultsForm));
+check('ACLF option validator rejects blank, junk, negative and fractional values',
+  api.aclfOptionsError({ ...optDefaultsForm, maxIterations: '' }).indexOf('Max Iterations is required') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, maxIterations: 'abc' }).indexOf('Max Iterations must be a finite number') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, maxIterations: '0' }).indexOf('Max Iterations must be at least 1') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, maxIterations: '2.5' }).indexOf('Max Iterations must be a whole number') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, tolerance: '0' }).indexOf('Tolerance must be greater than 0') === 0
+  && api.aclfOptionsError({ ...optDefaultsForm, minScaleFactor: '1.5' }).indexOf('Min Scale Factor must be greater than 0 and at most 1') === 0);
+check('a valid numeric form still produces a finite numeric ACLF payload',
+  (function () {
+    const payload = api.configFromForm({ ...optDefaultsForm, maxIterations: '24' });
+    return payload.maxIterations === 24 && Number.isFinite(payload.tolerance) && payload.includeAdjustments === true;
+  })());
+const hostText = rd(LIB_HOST);
+const hostValidatorStart = hostText.indexOf('const DEFAULT_ACLF_CONFIG = {');
+const hostValidatorEnd = hostText.indexOf('// Contingency-analysis run config', hostValidatorStart);
+const hostValidator = new Function('return (function(){' + hostText.slice(hostValidatorStart, hostValidatorEnd)
+  + '; return aclfOptionsError })()')();
+const hostValidConfig = {};
+for (const k in api.OPT_DEFAULTS) hostValidConfig[k] = typeof api.OPT_DEFAULTS[k] === 'number' ? Number(api.OPT_DEFAULTS[k]) : api.OPT_DEFAULTS[k];
+check('the Host repeats ACLF option validation before writing',
+  hostValidator(hostValidConfig) === null
+  && hostValidator({ ...hostValidConfig, maxIterations: null }).indexOf('maxIterations must be a finite number') > 0
+  && hostValidator({ ...hostValidConfig, tolerance: 0 }).indexOf('tolerance must be greater than 0') > 0
+  && hostText.indexOf("const invalid = aclfOptionsError(config)\n    if (invalid !== null) return { ok: false, error: invalid }") >= 0
+  && hostText.indexOf('const invalid = aclfOptionsError(config)') < hostText.indexOf('writeConfigText(fs, target, JSON.stringify(config', hostValidatorStart));
+check('tab Load, Chat showLoaded and case changes discard prior run state and invalidate pending lookups',
+  sourceText.indexOf('function discardRunStateForFreshLoad()') >= 0
+  && sourceText.indexOf('discardRunStateForFreshLoad()\n        setCaseLoading(true)') >= 0
+  && sourceText.indexOf('discardRunStateForFreshLoad()\n        const counts = info') >= 0
+  && sourceText.indexOf('++aclfRunSeq\n        ++caRunSeq') >= 0
+  && sourceText.indexOf('if (seq !== aclfRunSeq) return') >= 0
+  && sourceText.indexOf('if (seq !== caRunSeq) return') >= 0);
+check('the generated persistent client contains the same fresh-load and validation code',
+  rd(LIB_CLIENT).indexOf('function discardRunStateForFreshLoad()') >= 0
+  && rd(LIB_CLIENT).indexOf('function aclfOptionsError(form)') >= 0);
 
 console.log('\n' + (failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECK(S) FAILED'));
 process.exit(failures === 0 ? 0 : 1);

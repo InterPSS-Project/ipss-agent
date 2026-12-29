@@ -6,7 +6,7 @@ This document covers what each tool accepts, what it returns, how its card rende
 the tools relate to the tab, the `/api` RPCs, and the agent skills.
 
 Reference implementation: `interpss-persistent/lib/index.js` (Host) and
-`interpss-persistent/lib/client.js` (Client). Current version: **1.1.0**.
+`interpss-persistent/lib/client.js` (Client). Current version: **1.2.0**.
 
 ## Tool surface
 
@@ -18,7 +18,7 @@ Reference implementation: `interpss-persistent/lib/index.js` (Host) and
 | `interpss_run_aclf` | Run an AC load flow (ACLF) and report convergence | Writes `<stem>_DF_{bus,branch,gen,load}.csv` and `<stem>_network_info.txt` under `wspace/<case dir>/result/` |
 | `interpss_case_summary` | Summarize the bridge-held case: net totals, or a top-N ranking by scope | None — reads the in-memory model |
 | `interpss_run_ca` | DC contingency analysis (N-1 screening) with the CA dialog bypassed, and report the overload summary | Writes `<stem>_DF_contingency.csv` under `wspace/<case dir>/result/` |
-| `interpss_case_optadj` | Generator redispatch (OptAdj) for basecase, N-1, or combined (`genAdjBoth`) overloads: SSA scan → linear-program redispatch → re-check, and report before/after counts | **Mutates the held model's generator P** (like `interpss_run_gvy`); writes `<stem>_DF_optadj_gen.csv` and `<stem>_DF_optadj_branch.csv` under `wspace/<case dir>/result/`, or the `<stem>_copy_…` pair under `result/copied` with `onCopy: true` |
+| `interpss_case_optadj` | Generator redispatch (OptAdj) for basecase, N-1, or combined (`genAdjBoth`) overloads: SSA scan → linear-program redispatch → re-check, and report before/after counts | **Mutates the working copy's generator P**; always runs on the working copy created by `interpss_case_copy` and writes `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` under `wspace/<case dir>/result/copied/` — the base `result/` is untouched |
 | `interpss_run_gvy` | Apply Groovy to the bridge-held case — a `.gvy` file from the case folder's `scripts/` directory, the source itself (0.4.9+), or an array of those applied in order (0.4.11+) | Mutates the held model in place (no rollback); `reload: true` re-parses the case once, before the first script |
 
 All eight are registered once at the end of `apply()` and are **global to the host process**;
@@ -306,8 +306,13 @@ Behaviour and caveats:
   (`RATING_B`, which checks 690 MW against a 600 MVA line and 1080 MW against an 800 MVA
   transformer), 25 with `ratingProvider: 'RATING_A'` (600 / 800 MW) and 7 at
   `overloadThreshold: 100`.
-- It **overwrites** `<stem>_DF_contingency.csv`; a NERC report built from the previous file becomes
-  stale.
+- It **overwrites** `<stem>_DF_contingency.csv` and its run-summary sidecar; a NERC report built from
+  the previous files becomes stale. Beside the violations-only CSV the runner writes
+  `<stem>_DF_contingency_summary.json` (`schemaVersion`, `thresholdPct`, `contingencies`,
+  `monitoredBranches`, `resultRows`) so a later report can distinguish a completed zero-overload
+  scan from missing data and can state the real screened/monitored totals. Copied-case runs use the
+  same `_copy` stem. The NERC report prefers this summary; older results without it are reported
+  as present-but-unverified (or list their overload rows), not as “no contingency data”.
 - Large cases take minutes (Texas 2K is ~3200 N-1 outages at 3220 monitored branches).
 - The CSV columns are `BranchID, BranchName, BranchCode, IsXfmr, ContingencyName, OutageBranchId,
   OutageBranchName, BasecaseFlowMW, PostFlowMW, LineRatingMW, LoadingPercent` — one row per
@@ -338,9 +343,9 @@ tool's contract.
 | `optAdjLoadingThreshold` | `100` | The percentage the optimizer enforces (`0 < t <= 1000`) |
 | `contingencyFile` | all N-1 outages | `genAdjCA_N-1` / `genAdjBoth`: the contingency JSON, addressable exactly like the CA tool's `contingencyFile`. The basecase mode **rejects** it |
 | `optAdjConfig` | — | The same keys as one object (partial; an unknown key is rejected with the list of known ones). The scalar arguments above win per key |
-| `reload` | `false` | Re-parse the case file before running |
-| `onCopy` | `false` | Redispatch the working copy created by `interpss_case_copy` instead of the base, writing `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` under `result/copied` (one pair for every mode since 0.9.4). The copy must exist for this case; the combination with `reload` is refused |
-| `applyAndSolve` | `false` | Write the LP's per-generator `adjP` back onto the redispatch target (the base, or the copy with `onCopy`) as `genP + adjP`, then run an AC load flow on that net into the same result folder. Adds `aclfRan` / `aclfConverged` to the reply |
+| `reload` | — | Not supported: OptAdj always runs on the working copy, and a reload replaces the base and clears that copy — reload, call `interpss_case_copy`, then run |
+| `onCopy` | — | Accepted for compatibility only: OptAdj always runs on the working copy created by `interpss_case_copy` (which must exist), writing `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` under `result/copied` (one pair for every mode since 0.9.4). Passing `false` has no effect |
+| `applyAndSolve` | `false` | Write the LP's per-generator `adjP` back onto the working copy as `genP + adjP`, then run an AC load flow on that copy into `result/copied`. Adds `aclfRan` / `aclfConverged` to the reply |
 
 The run configuration resolves most-specific-first: `optAdjConfig` → the scalar file-key arguments →
 the case folder's `config/opt_adj_run.json` → the built-in defaults. There is no filename
@@ -368,18 +373,17 @@ The tool's own `optAdjType` argument advertises the canonical token only.
 
 | Result file | Columns |
 | --- | --- |
-| `<stem>_DF_optadj_gen.csv` | `genName,genP,adjP,limitMax,limitMin` — one row per generator the optimizer reported on, largest `adjP` first, in **MW** (the optimizer's own unit: a `[0, 7] pu` limit appears as `limitMax = 700`) |
-| `<stem>_DF_optadj_branch.csv` | `branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct` — one row per scanned entry, before **and** after; `outageBranchId` is empty for a basecase entry and names the outage for an N-1 pair, so a combined run carries both kinds of row |
+| `<stem>_copy_DF_optadj_gen.csv` | `genName,genP,adjP,limitMax,limitMin` — one row per generator the optimizer reported on, largest `adjP` first, in **MW** (the optimizer's own unit: a `[0, 7] pu` limit appears as `limitMax = 700`) |
+| `<stem>_copy_DF_optadj_branch.csv` | `branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct` — one row per scanned entry, before **and** after; `outageBranchId` is empty for a basecase entry and names the outage for an N-1 pair, so a combined run carries both kinds of row |
 
-**Base and copy are explicit (0.8.46).** A default run is the *base* run: it redispatches the cached
-base case even when a working copy exists, and leaves that copy untouched — the OptAdj counterpart of
-`runAclfOnBase`. `onCopy: true` drives `IpssAgentBridge.runOptAdjOnCopy`, which redispatches the copy
-(`OptAdjRunner.runOnNet` on `aclfNetCopy`) and writes the same pair under `result/copied` with the
-`<stem>_copy` stem, so a what-if redispatch lands beside the copy's ACLF tables and the stored case's
-`result/` files stay untouched. The two runs are mutually exclusive by result name and by model, and
-the combination with `reload` is refused with the reason (a reload replaces the base and clears the
-copy). The copy variant has no CLI path — `IpssCmd optadj` parses the case in its own JVM and holds no
-working copy — so it needs the in-process bridge.
+**Always on the working copy.** OptAdj always drives `IpssAgentBridge.runOptAdjOnCopy*`, which
+redispatches `aclfNetCopy` (`OptAdjRunner.runOnNet`) and writes the pair under `result/copied` with the
+`<stem>_copy` stem, so the stored base case and its `result/` files are never touched. The working
+copy must exist (`interpss_case_copy` first; the bridge answers `no working copy; run
+interpss_case_copy first` otherwise). `onCopy` is accepted for compatibility and always true;
+`reload` is refused with the reason (a reload replaces the base and clears the copy). There is no CLI
+path — `IpssCmd optadj` parses the case in its own JVM and holds no working copy — so it needs the
+in-process bridge.
 
 **One result pair for every mode (0.9.4).** `genAdjBaseCase`, `genAdjCA_N-1` and `genAdjBoth` all write
 `<stem>_DF_optadj_gen.csv` / `<stem>_DF_optadj_branch.csv`, so a file name says "this case's OptAdj
@@ -400,11 +404,10 @@ threshold (default **90 %** for both, the sample's `OptAdjRunConfig(90.0, 100.0)
 runner reports the move and leaves the model's schedule alone. `applyAndSolve: true` closes that gap —
 `OptAdjRunner.runOnNet(..., applyToNet)` sets each reported generator to `genP + adjP` (absolute, in pu
 on the network's MVA base, reactive part untouched) and the bridge then runs `AclfRunner.runOnNet` on the
-same net, so an adjusted operating point reaches the held model and every later tool. The ACLF tables go
-to the run's own folder — `result/` for the base, `result/copied/` (with the `<stem>_copy` stem) for the
-copy — as `<stem>_DF_bus/branch/gen/load.csv` plus `<stem>_network_info.txt`, alongside the OptAdj pair. It
-drives two distinct bridge entry points, `runOptAdjAndSolve` and `runOptAdjOnCopyAndSolve`, so a JAR that
-predates them is reported instead of silently skipping the half.
+same working copy, so an adjusted operating point reaches the held model and every later tool. The ACLF
+tables go to `result/copied/` with the `<stem>_copy` stem — `<stem>_copy_DF_bus/branch/gen/load.csv`
+plus `<stem>_copy_network_info.txt` — alongside the OptAdj pair. It drives
+`runOptAdjOnCopyAndSolve`, so a JAR that predates it is reported instead of silently skipping the half.
 
 The result value carries the mode, both resolved thresholds, `contingencies`, `scanned` (candidate
 entries), `overLimitBefore`/`overLimitAfter` (entries at or above the OptAdj threshold),
@@ -625,6 +628,45 @@ interpss_run_gvy({ script: "aclfnet.getBus('Bus14').getContributeLoad('Bus14-L1'
 
 interpss_run_aclf()          # solves the edited case and rewrites the result CSVs
 ```
+
+## Ontology tab (1.1.1)
+
+A third conversation view next to **Diagram** (slot `conversation.view`, id `ontology`,
+order 3). It has three read-only panels:
+
+- **Vocabulary browser** — the 27 concepts of the shipped vocabulary: the 10 network
+  and result concepts (`StudyCase`, `Bus`, `Branch`, `Generator`, `Load`,
+  `ContingencyResult`, `Sensitivity`, `Substation`, `NBNode`, `NBSwitch`) and 17 process
+  concepts such as `WorkingCopy`, `RunConfig`, `OptAdjRun`, `ReactiveBalance`, and
+  `Criterion`. Each shows its field types and meanings, with units in the descriptions.
+  The Host serves it from `lib/ontology-vocabulary.js`, a static module generated
+  from `docs/ontology/interpss-vocabulary.schema.json`; the tab prints the
+  `vocabularyVersion` / `contractVersion` pins.
+- **Query console** — pick one of the ten read-only tools
+  (`ipss_onto_get_network_entity`, `…_neighborhood`, `…_contingency_context`,
+  `…_voltage_context`, `…_sensitivity`, `…_redispatch_context`, `…_substation`,
+  `…_study_context`, `…_aclf_context`, `…_optadj_result`), fill
+  a form generated from that tool's own JSON Schema, and see the canonical JSON
+  result. The form never asks for `case`: the tab always passes the case selected in
+  the InterPSS tab (the same shared selection Diagram follows). Each panel header
+  carries a `▶` / `◀` toggle: a hidden panel collapses to its header and the other
+  panel takes the width.
+- **Process catalog** — eleven business processes from case setup to the batch
+  workflow, each with its goal, prerequisites, ordered steps, outputs, and pitfalls.
+  Every step names its tool or skill and whether it changes the model. Clicking a
+  query step opens that query in the console, and clicking a concept opens it in the
+  vocabulary browser. The catalog runs nothing. It ships as `lib/ontology-processes.js`,
+  generated from `docs/ontology/interpss-processes.json` by
+  `node scripts/sync-ontology-assets.mjs`.
+
+Two Host RPCs back it. `ontologyManifest` returns the vocabulary, the process catalog, and each
+`ipss_onto_get_*` tool's name, title, description and parameter schema — built from
+`createChatToolDefinitions` (the same definitions the chat agent calls), so it cannot
+drift. `runOntologyQuery({ tool, args, sessionId })` runs one of those ten tools
+through its own handler and returns its value unchanged; any other tool name is
+refused, and the tool's own validation, `errorCode` contract and read-only guarantee
+apply. The manifest never starts the JVM; a query starts it through the tool's own
+`caseInfo` path.
 
 ## MCP server (1.0.1)
 
@@ -1019,6 +1061,8 @@ objects) so a card can render without re-deriving paths from the result text.
 | Want to undo what-if edits without re-parsing | Call `interpss_case_copy` again — it refreshes the working copy from the still-pristine base |
 | **1.0.1** | **The eight chat tools are also served over MCP, from a standalone process.** New `lib/mcp.js` (bin `interpss-mcp`, export `./mcp`) speaks MCP over stdio with its own JVM, so Claude Desktop / Cursor / another harness can drive InterPSS with no DSH running. It serves `createChatToolDefinitions` — the array factory now exported from the Host half and used by `apply()` — so names, descriptions and JSON Schemas cannot drift, and `lib/headless.js` supplies the `fs` / `javaBridge` / `sandboxPolicy` context the tool bodies read. Results carry the tool's own rendered card text plus `structuredContent`; unknown tool names and unknown arguments are rejected before the tool runs, mirroring the registry. stdout stays protocol-only (`console.log` redirected, `-Dipss.log.console.threshold=off` for the log4j2 Console appender), the uber JAR is discovered (`IPSS_UBER_JAR` → highest `target/ipss-agent-cmd-*-uber.jar` → the old fixed name) instead of hard-coded, `IPSS_XMX` sets the heap, and a workspace README that is not `iPSS Agent` still fails every tool with the activation message. New `scripts/test-interpss-mcp.mjs` packs and installs the plugin in a temp directory, completes a handshake, checks the eight schemas and runs load → copy → ACLF over the real transport. 453 checks |
 | **1.1.0** | **Codex Desktop plugin on the same MCP surface.** Ships `plugins/ipss-agent` (Codex marketplace + MCP Apps result cards) beside the DSH package; shared MCP runtime, separate DSH/Codex skill trees, formatted result tables, and auto-open for generated reports. Version pins for DSH (`@deepseek-ai/dsh-interpss`) and Codex (`@interpss/codex-ipss-agent` / `plugin.json`) move together to **1.1.0**. |
+| **1.1.1** | **An Ontology tab next to Diagram.** A new `conversation.view` slot (`id: ontology`, order 3) renders the shipped ontology vocabulary — the 10 object concepts with field types and units — beside a query console for the seven read-only `interpss_get_*` tools, with a form generated from each tool's own JSON Schema and the canonical JSON result. Two Host RPCs back it: `ontologyManifest` (vocabulary asset plus the query tools' schemas, taken from `createChatToolDefinitions` so the tab cannot drift from the tools; never starts the JVM) and `runOntologyQuery` (runs one of the seven read-only tools by name, refusing every other tool). The tab passes the case selected in the InterPSS tab automatically. The vocabulary schema ships in the package under `lib/ontology-vocabulary.js`. |
+| **1.2.0** | **Ontology expansion and copy-consistent results.** Phase 4 added the process catalogue (eleven processes) and vocabulary v2 (27 concepts) with three new read-only queries — `ipss_onto_get_study_context`, `ipss_onto_get_aclf_context`, `ipss_onto_get_optadj_result` — and the ten `ipss_onto_get_*` tools now take `entityType` where an ID needs one; contract versions advanced to v5 (`cgsfThreshold` on contingency context, `highCgsfGenerators` + CGSF on redispatch context). OptAdj always redispatches the working copy (`result/copied`, `_copy` stem; `onCopy` kept for compatibility, `reload` refused), and contingency/redispatch context prefer the copy's CA table before falling back to the base table. The Ontology tab has the vocabulary browser, query console and process catalogue (Query right, Concepts/Processes left by default, each collapsible); the InterPSS Workspace lists `wspace` through the WorkspaceLocation API and opens files with absolute resource addresses. DSH and Codex plugin versions move together to **1.2.0**. |
 | Summary absent from a card | The card needs 0.3.4+ (network info) or 0.3.2+ (ACLF). Older cards fall back to the generic row, collapsed by default |
 | `alreadyLoaded: true` when a reload was wanted | The tool reuses the held model by design; the tab's **Load** button is the way to force a re-parse |
 | The picker shows a different case than the tools use | Fixed in 0.3.19: the picker mirrors the bridge through `getBridgeCase`. On an older plugin, reload the page after a tool load — or pass `case` explicitly |

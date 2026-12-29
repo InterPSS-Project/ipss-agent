@@ -142,6 +142,8 @@ module.exports = {
     let lastSelection = { mode: '0', customFormat: 'ieee', customInput: '' }
     let checkSeq = 0
     let reportSeq = 0
+    let aclfRunSeq = 0
+    let caRunSeq = 0
     let diagramSeq = 0
     let diagramLoadSeq = 0
     let resultSeq = 0
@@ -303,6 +305,36 @@ module.exports = {
       }
       if (next.tolUnitType === 'MVA') next.tolUnitType = 'mVA'
       return next
+    }
+
+    const OPT_NUMBER_LABELS = {
+      tolerance: 'Tolerance',
+      maxIterations: 'Max Iterations',
+      minScaleFactor: 'Min Scale Factor',
+      limitCtrlStartPoint: 'Limit Ctrl StartPoint',
+      voltAdjStartPoint: 'Voltage Adj StartPoint',
+      powerAdjStartPoint: 'Power Adj StartPoint',
+    }
+
+    // The options dialog used to pass parseFloat('') === NaN through JSON as null.
+    // Keep the valid range in the client for immediate feedback; the Host repeats the
+    // finite/integer checks before writing because it is reachable without this form.
+    function aclfOptionsError(form) {
+      if (form === null || typeof form !== 'object') return 'ACLF options are not available'
+      for (const k in OPT_DEFAULTS) {
+        if (typeof OPT_DEFAULTS[k] !== 'number') continue
+        const label = OPT_NUMBER_LABELS[k] || k
+        const raw = form[k]
+        if (raw === null || raw === undefined || String(raw).trim() === '') return label + ' is required'
+        const n = Number(raw)
+        if (!Number.isFinite(n)) return label + ' must be a finite number'
+        if (OPT_INT_KEYS.indexOf(k) !== -1 && !Number.isInteger(n)) return label + ' must be a whole number'
+        if (k === 'maxIterations' && n < 1) return 'Max Iterations must be at least 1'
+        if (k === 'tolerance' && !(n > 0)) return 'Tolerance must be greater than 0'
+        if (k === 'minScaleFactor' && !(n > 0 && n <= 1)) return 'Min Scale Factor must be greater than 0 and at most 1'
+        if (OPT_INT_KEYS.indexOf(k) !== -1 && n < 0) return label + ' must be zero or greater'
+      }
+      return null
     }
 
     const mono = {
@@ -2628,6 +2660,415 @@ module.exports = {
       }, children)
     }
 
+    // --- Ontology tab (1.1.1) ------------------------------------------------
+    // The vocabulary and its read-only query tools as a conversation view (order 3,
+    // next to Diagram). The vocabulary comes from the plugin's shipped schema asset
+    // and the tool list and parameter schemas from the Host's `ontologyManifest` —
+    // which builds them from the same `ipss_onto_get_*` definitions the chat agent
+    // calls — so the tab cannot drift from the tools. Pure helpers first, so the guard
+    // can exercise the view's data rules without a DOM.
+    function ontologyConcepts(vocabulary) {
+      const defs = vocabulary && vocabulary.$defs && typeof vocabulary.$defs === 'object' ? vocabulary.$defs : null
+      if (defs === null) return []
+      const out = []
+      for (const name of Object.keys(defs)) {
+        const def = defs[name]
+        if (def === null || typeof def !== 'object' || def.type !== 'object') continue
+        if (def.properties === null || typeof def.properties !== 'object') continue
+        out.push({
+          name: name,
+          description: typeof def.description === 'string' ? def.description : '',
+          required: Array.isArray(def.required) ? def.required : [],
+          properties: def.properties,
+        })
+      }
+      return out
+    }
+
+    function ontologyProcesses(catalog) {
+      const list = catalog && Array.isArray(catalog.processes) ? catalog.processes : []
+      const strings = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [])
+      return list.filter((item) => item !== null && typeof item === 'object' && typeof item.id === 'string')
+        .map((item) => ({
+          id: item.id,
+          name: typeof item.name === 'string' ? item.name : item.id,
+          goal: typeof item.goal === 'string' ? item.goal : '',
+          skill: typeof item.skill === 'string' ? item.skill : '',
+          concepts: strings(item.concepts),
+          prerequisites: strings(item.prerequisites),
+          steps: (Array.isArray(item.steps) ? item.steps : [])
+            .filter((step) => step !== null && typeof step === 'object')
+            .map((step) => ({
+              action: typeof step.action === 'string' ? step.action : '',
+              via: typeof step.via === 'string' ? step.via : '',
+              changesModel: step.changesModel === true,
+            })),
+          outputs: strings(item.outputs),
+          pitfalls: strings(item.pitfalls),
+        }))
+    }
+
+    function ontologyFieldType(spec) {
+      if (spec === null || typeof spec !== 'object') return ''
+      if (Array.isArray(spec.enum)) return 'enum: ' + spec.enum.join(' | ')
+      if (typeof spec.$ref === 'string') return 'ref: ' + spec.$ref.slice(spec.$ref.lastIndexOf('/') + 1)
+      if (spec.const !== undefined) return 'const: ' + String(spec.const)
+      if (typeof spec.type === 'string') return spec.type
+      return ''
+    }
+
+    // Form labels name the kind only: the enum's values are already in the select's own
+    // options, so listing them in the label just wraps the row (1.1.1).
+    function ontologyFormType(spec) {
+      if (spec === null || typeof spec !== 'object') return ''
+      if (Array.isArray(spec.enum)) return 'enum'
+      return ontologyFieldType(spec)
+    }
+
+    // Turn the form's strings into the tool's typed arguments. `case` is never a form
+    // field: the tab always queries the case it shows. Empty fields are omitted so the
+    // tool's own defaults apply; a non-numeric value for a number/integer field is a
+    // form error, not a query.
+    function ontologyQueryArgs(parameters, fields, caseInput) {
+      const properties = parameters && parameters.properties && typeof parameters.properties === 'object' ? parameters.properties : {}
+      const values = fields && typeof fields === 'object' ? fields : {}
+      const args = {}
+      for (const key of Object.keys(properties)) {
+        if (key === 'case') continue
+        const spec = properties[key] && typeof properties[key] === 'object' ? properties[key] : {}
+        const raw = values[key]
+        if (spec.type === 'boolean') {
+          if (raw === true) args[key] = true
+          continue
+        }
+        const text = typeof raw === 'string' ? raw.trim() : ''
+        if (text === '') continue
+        if (spec.type === 'integer' || spec.type === 'number') {
+          const num = Number(text)
+          if (!Number.isFinite(num)) return { ok: false, error: key + ' must be a number' }
+          args[key] = spec.type === 'integer' ? Math.trunc(num) : num
+        } else {
+          args[key] = text
+        }
+      }
+      if (typeof caseInput === 'string' && caseInput !== '') args.case = caseInput
+      return { ok: true, args: args }
+    }
+
+    function OntologyView(props) {
+      const sessionId = props && props.sessionId
+      const callRemote = props && props.callRemote
+      const [caseInput, setCaseInput] = React.useState(selectedCaseInput)
+      const [manifest, setManifest] = React.useState(null)
+      const [manifestError, setManifestError] = React.useState(null)
+      const [concept, setConcept] = React.useState('')
+      const [toolName, setToolName] = React.useState('')
+      const [fields, setFields] = React.useState({})
+      const [running, setRunning] = React.useState(false)
+      const [result, setResult] = React.useState(null)
+      const [queryError, setQueryError] = React.useState(null)
+      // Hide/show: each panel header carries a toggle; a hidden panel collapses to its
+      // header so the other panel gets the full width. Default layout: Query open,
+      // Concepts and Processes hidden (the right column shrunk to its headers). Declared
+      // after every other state so the guard's index-addressed overrides keep their positions.
+      const [queryOpen, setQueryOpen] = React.useState(true)
+      const [conceptsOpen, setConceptsOpen] = React.useState(false)
+      const [processId, setProcessId] = React.useState('')
+      const [processesOpen, setProcessesOpen] = React.useState(false)
+
+      React.useEffect(() => {
+        let alive = true
+        callRemote('ontologyManifest', { sessionId }).then(
+          (res) => {
+            if (!alive) return
+            if (res === null || res === undefined || res.ok !== true) {
+              setManifestError(String((res && res.error) || 'the ontology manifest is unavailable'))
+              return
+            }
+            setManifest(res)
+            const concepts = ontologyConcepts(res.vocabulary)
+            setConcept(concepts.length > 0 ? concepts[0].name : '')
+            setToolName(Array.isArray(res.tools) && res.tools.length > 0 ? res.tools[0].name : '')
+          },
+          (err) => { if (alive) setManifestError(err && err.message ? err.message : String(err)) },
+        )
+        return () => { alive = false }
+      }, [])
+
+      // Follow the case selected in the InterPSS tab (the same shared selection the Diagram
+      // tab reads), and adopt a case the Host loaded from chat.
+      React.useEffect(() => {
+        const onSelection = (input) => setCaseInput(input)
+        selectionListeners.add(onSelection)
+        let alive = true
+        callRemote('getBridgeCase', { sessionId }).then(
+          (res) => {
+            if (!alive || res === null || res === undefined || res.ok !== true) return
+            const input = typeof res.case === 'string' ? res.case : ''
+            if (input === '' || input === bridgeCaseSeen) return
+            bridgeCaseSeen = input
+            if (input === selectedCaseInput) return
+            adoptSelectedCase(input)
+            setCaseInput(input)
+          },
+          () => {},
+        )
+        return () => { alive = false; selectionListeners.delete(onSelection) }
+      }, [])
+
+      const concepts = manifest !== null ? ontologyConcepts(manifest.vocabulary) : []
+      const current = concepts.find((item) => item.name === concept) || null
+      const tools = manifest !== null && Array.isArray(manifest.tools) ? manifest.tools : []
+      const currentTool = tools.find((item) => item.name === toolName) || null
+      const parameters = currentTool !== null && currentTool.parameters && typeof currentTool.parameters === 'object' ? currentTool.parameters : {}
+      const properties = parameters.properties && typeof parameters.properties === 'object' ? parameters.properties : {}
+      const required = Array.isArray(parameters.required) ? parameters.required : []
+      const formKeys = Object.keys(properties).filter((key) => key !== 'case')
+
+      const updateField = (key, value) => {
+        setFields((prev) => Object.assign({}, prev, { [key]: value }))
+      }
+      const pickTool = (name) => {
+        setToolName(name)
+        setFields({})
+        setResult(null)
+        setQueryError(null)
+      }
+      const run = () => {
+        if (currentTool === null) return
+        const built = ontologyQueryArgs(currentTool.parameters, fields, caseInput)
+        if (built.ok !== true) { setQueryError(built.error); return }
+        setRunning(true)
+        setQueryError(null)
+        setResult(null)
+        callRemote('runOntologyQuery', { tool: currentTool.name, args: built.args, sessionId }).then(
+          (value) => { setRunning(false); setResult(value) },
+          (err) => { setRunning(false); setQueryError(err && err.message ? err.message : String(err)) },
+        )
+      }
+
+      const caseRow = React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' } },
+        React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '13px' } }, 'Simu Case'),
+        React.createElement('span', { style: { fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '12px' } },
+          caseInput === '' ? '(none selected)' : caseInput),
+        caseInput === ''
+          ? React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
+            'Select a case in the InterPSS tab and this view follows it.')
+          : null,
+      )
+
+      const sectionStyle = {
+        border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: '8px',
+        padding: '12px',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        minWidth: 0,
+      }
+      const smallBtn = { ...btn, height: '28px', padding: '0 10px', fontSize: '12px' }
+      const panelToggleStyle = { ...btn, height: '24px', padding: '0 8px', fontSize: '11px', lineHeight: '1' }
+      const panelHeader = (title, open, toggle, label) => React.createElement('div', {
+        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: open ? '8px' : 0 },
+      },
+        React.createElement('div', { style: { fontSize: '13px', fontWeight: 600 } }, title),
+        React.createElement('button', {
+          onClick: toggle,
+          title: (open ? 'Hide ' : 'Show ') + label + ' panel',
+          'aria-label': (open ? 'Hide ' : 'Show ') + label + ' panel',
+          style: panelToggleStyle,
+        }, open ? '\u25C0' : '\u25B6'))
+      const inputStyle = {
+        padding: '0 8px',
+        borderRadius: '6px',
+        border: '1px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary)',
+        height: '30px',
+        boxSizing: 'border-box',
+        width: '100%',
+        fontSize: '12px',
+      }
+
+      const header = manifestError !== null
+        ? React.createElement('div', { style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px' } }, manifestError)
+        : manifest === null
+          ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } }, 'Loading ontology…')
+          : React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
+            'InterPSS ontology \u00b7 Vocabulary v' + String(manifest.vocabularyVersion) +
+            ' \u00b7 Contract v' + String(manifest.contractVersion))
+
+      // Concepts: the list on the left, the selected concept's fields and units on the right.
+      const conceptButtons = React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
+        concepts.map((item) => React.createElement('button', {
+          key: item.name,
+          onClick: () => setConcept(item.name),
+          style: {
+            ...smallBtn,
+            borderColor: item.name === concept ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l1)',
+            fontWeight: item.name === concept ? 600 : 400,
+          },
+        }, item.name)))
+
+      const fieldRows = current === null ? [] : Object.keys(current.properties).map((key) => {
+        const spec = current.properties[key] && typeof current.properties[key] === 'object' ? current.properties[key] : {}
+        return React.createElement('tr', { key: key },
+          React.createElement('td', { style: { padding: '4px 8px 4px 0', verticalAlign: 'top', whiteSpace: 'nowrap', fontFamily: 'ui-monospace, Menlo, monospace' } },
+            key + (current.required.indexOf(key) >= 0 ? ' *' : '')),
+          React.createElement('td', { style: { padding: '4px 8px 4px 0', verticalAlign: 'top', whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-secondary)' } },
+            ontologyFieldType(spec)),
+          React.createElement('td', { style: { padding: '4px 0', verticalAlign: 'top', color: 'var(--dsw-alias-label-secondary)' } },
+            typeof spec.description === 'string' ? spec.description : ''))
+      })
+
+      const conceptPanel = React.createElement('div', { style: { ...sectionStyle, flex: '0 0 auto' } },
+        panelHeader('Concepts', conceptsOpen, () => setConceptsOpen(!conceptsOpen), 'Concepts'),
+        conceptsOpen
+          ? React.createElement(React.Fragment, null,
+            conceptButtons,
+            current !== null
+              ? React.createElement('div', { style: { marginTop: '12px' } },
+                React.createElement('div', { style: { fontSize: '12px', fontWeight: 600, marginBottom: '4px', fontFamily: 'ui-monospace, Menlo, monospace' } }, current.name),
+                current.description !== '' ? React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', marginBottom: '6px' } }, current.description) : null,
+                React.createElement('table', { style: { borderCollapse: 'collapse', fontSize: '12px', width: '100%' } },
+                  React.createElement('thead', null, React.createElement('tr', null,
+                    ['Field', 'Type', 'Meaning'].map((label) => React.createElement('th', {
+                      key: label,
+                      style: { textAlign: 'left', padding: '4px 8px 4px 0', color: 'var(--dsw-alias-label-secondary)', fontWeight: 500, borderBottom: '1px solid var(--dsw-alias-border-l1)' },
+                    }, label)))),
+                  React.createElement('tbody', null, fieldRows)))
+              : null)
+          : null)
+
+      const inputFor = (key, spec) => {
+        const value = Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : ''
+        if (Array.isArray(spec.enum)) {
+          return React.createElement('select', {
+            value: typeof value === 'string' ? value : '',
+            onChange: (e) => updateField(key, e.target.value),
+            style: inputStyle,
+          }, [React.createElement('option', { key: '', value: '' }, required.indexOf(key) >= 0 ? '(select)' : '(default)')].concat(
+            spec.enum.map((option) => React.createElement('option', { key: String(option), value: String(option) }, String(option)))))
+        }
+        if (spec.type === 'boolean') {
+          return React.createElement('input', {
+            type: 'checkbox',
+            checked: value === true,
+            onChange: (e) => updateField(key, e.target.checked === true),
+          })
+        }
+        return React.createElement('input', {
+          type: 'text',
+          value: typeof value === 'string' ? value : '',
+          placeholder: typeof spec.description === 'string' ? spec.description.slice(0, 70) : '',
+          title: typeof spec.description === 'string' ? spec.description : '',
+          onChange: (e) => updateField(key, e.target.value),
+          style: inputStyle,
+        })
+      }
+
+      const formRows = formKeys.map((key) => {
+        const spec = properties[key] && typeof properties[key] === 'object' ? properties[key] : {}
+        return React.createElement('label', { key: key, style: { display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', gap: '8px' } },
+          React.createElement('span', { style: { fontSize: '12px' } },
+            key + (required.indexOf(key) >= 0 ? ' *' : '') +
+            (ontologyFormType(spec) !== '' ? ' \u00b7 ' + ontologyFormType(spec) : '')),
+          inputFor(key, spec))
+      })
+
+      const queryPanel = React.createElement('div', { style: { ...sectionStyle, flex: queryOpen ? '1 1 340px' : '0 0 auto' } },
+        panelHeader('Query', queryOpen, () => setQueryOpen(!queryOpen), 'Query'),
+        !queryOpen
+          ? null
+          : tools.length === 0
+          ? React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } }, 'No read-only ontology query tools are registered.')
+          : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+            React.createElement('select', {
+              value: toolName,
+              onChange: (e) => pickTool(e.target.value),
+              'aria-label': 'Ontology query',
+              style: inputStyle,
+            }, tools.map((item) => React.createElement('option', { key: item.name, value: item.name }, item.title + '  (' + item.name + ')'))),
+            currentTool !== null ? React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, currentTool.description) : null,
+            ...formRows,
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+              React.createElement('button', { onClick: run, disabled: running || currentTool === null, style: { ...btn, height: '30px', padding: '0 14px' } },
+                running ? 'Running…' : 'Run query'),
+              React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
+                'Read-only \u00b7 runs on the case above')),
+            queryError !== null
+              ? React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' } }, queryError)
+              : null,
+            result !== null
+              ? React.createElement('pre', { style: { ...mono, fontSize: '11px', padding: '10px', background: 'var(--dsw-alias-bg-layer-2)', borderRadius: '6px', maxHeight: '360px', overflowY: 'auto', margin: 0 } },
+                JSON.stringify(result, null, 2))
+              : null))
+
+      // Processes: a descriptive catalog. Selecting a concept or a query tool only
+      // navigates the panels above; nothing here runs a step.
+      const processes = manifest !== null ? ontologyProcesses(manifest.processes) : []
+      const currentProcess = processes.find((item) => item.id === processId) || processes[0] || null
+      const muted = { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }
+      const processList = (label, items) => items.length === 0 ? null : React.createElement('div', { style: { marginTop: '8px' } },
+        React.createElement('div', { style: { fontSize: '12px', fontWeight: 600 } }, label),
+        React.createElement('ul', { style: { ...muted, margin: '4px 0 0', paddingLeft: '18px' } },
+          items.map((item, index) => React.createElement('li', { key: index }, item))))
+      const processPanel = currentProcess === null ? null : React.createElement('div', { style: sectionStyle },
+        panelHeader('Processes', processesOpen, () => setProcessesOpen(!processesOpen), 'Processes'),
+        !processesOpen ? null : React.createElement(React.Fragment, null,
+          React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
+            processes.map((item) => React.createElement('button', {
+              key: item.id,
+              onClick: () => setProcessId(item.id),
+              style: {
+                ...smallBtn,
+                borderColor: item.id === currentProcess.id ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l1)',
+                fontWeight: item.id === currentProcess.id ? 600 : 400,
+              },
+            }, item.name))),
+          React.createElement('div', { style: { marginTop: '12px' } },
+            React.createElement('div', { style: { fontSize: '12px', fontWeight: 600, marginBottom: '4px' } },
+              currentProcess.name + (currentProcess.skill !== '' ? ' \u00b7 ' + currentProcess.skill : '')),
+            React.createElement('div', { style: muted }, currentProcess.goal),
+            processList('Prerequisites', currentProcess.prerequisites),
+            React.createElement('div', { style: { fontSize: '12px', fontWeight: 600, marginTop: '8px' } }, 'Steps'),
+            React.createElement('ol', { style: { fontSize: '12px', margin: '4px 0 0', paddingLeft: '18px' } },
+              currentProcess.steps.map((step, index) => {
+                const queryTool = tools.find((item) => item.name === step.via)
+                return React.createElement('li', { key: index, style: { marginBottom: '4px' } },
+                  step.action + ' ',
+                  queryTool !== undefined
+                    ? React.createElement('button', {
+                      onClick: () => { pickTool(queryTool.name); setQueryOpen(true) },
+                      title: 'Open this query',
+                      style: { ...panelToggleStyle, fontFamily: 'ui-monospace, Menlo, monospace' },
+                    }, step.via)
+                    : React.createElement('code', { style: { fontFamily: 'ui-monospace, Menlo, monospace' } }, step.via),
+                  React.createElement('span', { style: muted }, step.changesModel ? ' \u00b7 changes the model' : ' \u00b7 leaves the model unchanged'))
+              })),
+            processList('Outputs', currentProcess.outputs),
+            processList('Pitfalls', currentProcess.pitfalls),
+            currentProcess.concepts.length === 0 ? null : React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '8px' } },
+              React.createElement('span', { style: { fontSize: '12px', fontWeight: 600 } }, 'Concepts'),
+              currentProcess.concepts.map((name) => React.createElement('button', {
+                key: name,
+                onClick: () => { setConcept(name); setConceptsOpen(true) },
+                style: panelToggleStyle,
+              }, name))))))
+
+      // Two columns: the left column stacks Concepts above Processes and Query sits on the
+      // right, so the process catalog stays visible beside a long query result instead of
+      // being pushed below the whole row. When both stack panels are hidden the column
+      // shrinks to its headers, and Query takes the rest of the width.
+      const rightOpen = conceptsOpen || processesOpen
+      return React.createElement('div', { style: { padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' } },
+        caseRow,
+        header,
+        React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'flex-start' } },
+          React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px', flex: rightOpen ? '1 1 340px' : '0 0 auto', minWidth: 0 } },
+            conceptPanel,
+            processPanel),
+          queryPanel))
+    }
+
     function InterPssView(props) {
       const sessionId = props && props.sessionId
       const callRemote = props && props.callRemote
@@ -2736,6 +3177,10 @@ module.exports = {
       // network-info panel. A load driven from chat must look the same, so mirror both
       // here — after onCaseChanged(), which clears these states.
       function showLoaded(input, info) {
+        // A freshly loaded model is unsolved; a stored-result preview selected before
+        // the load (or returned by an in-flight lookup) must not stay on screen as if
+        // it described this model.
+        discardRunStateForFreshLoad()
         const counts = info === null || info === undefined ? {} : info
         setCaseLoading(false)
         setCaseLoadError(null)
@@ -2782,6 +3227,7 @@ module.exports = {
       const [optForm, setOptForm] = React.useState(null)
       const [optSaving, setOptSaving] = React.useState(false)
       const [optError, setOptError] = React.useState(null)
+      const [optValidationError, setOptValidationError] = React.useState(null)
       const [optSaved, setOptSaved] = React.useState(false)
       const [reportOpen, setReportOpen] = React.useState(false)
       const [reportLoading, setReportLoading] = React.useState(false)
@@ -2841,8 +3287,25 @@ module.exports = {
         setReportView('rendered')
       }
 
+      // Explicitly loading a model (tab Load or a Chat/CLI bridge load) starts a fresh,
+      // unsolved run. Invalidate pending result lookups/runs and clear their presentation.
+      // Selection-only previews still come from onCaseChanged's checkResult lookup.
+      function discardRunStateForFreshLoad() {
+        ++checkSeq
+        ++aclfRunSeq
+        ++caRunSeq
+        clearResults()
+        setCaRunning(false)
+        setCaError(null)
+        setCaResult(null)
+        setCaShowRaw(false)
+        setInfoTab('network')
+      }
+
       function onCaseChanged(input) {
         const seq = ++checkSeq
+        ++aclfRunSeq
+        ++caRunSeq
         // This tab owns the current case; the Diagram tab reads the shared value when it
         // mounts, so selecting a case here is what decides what that tab draws.
         publishSelection(input)
@@ -2896,6 +3359,7 @@ module.exports = {
       function load() {
         const c = resolveCase()
         if (c === null || c.input === '') return
+        discardRunStateForFreshLoad()
         setCaseLoading(true)
         setCaseLoaded(false)
         setCaseLoadError(null)
@@ -2924,10 +3388,12 @@ module.exports = {
       function run() {
         const c = resolveCase()
         if (c === null || c.input === '') return
+        const seq = ++aclfRunSeq
         setRunning(true)
         clearResults()
         callRemote('runAclf', { format: c.format, input: c.input, sessionId }).then(
           (res) => {
+            if (seq !== aclfRunSeq) return
             setRunning(false)
             setResult(res)
             if (res && res.ok && res.exitCode === 0) {
@@ -2940,13 +3406,19 @@ module.exports = {
               setReportAvailable(false)
             }
           },
-          (err) => { setRunning(false); setResult({ ok: false, error: String(err && err.message ? err.message : err) }); setReportAvailable(false) },
+          (err) => {
+            if (seq !== aclfRunSeq) return
+            setRunning(false)
+            setResult({ ok: false, error: String(err && err.message ? err.message : err) })
+            setReportAvailable(false)
+          },
         )
       }
 
       // Run CA against an explicit case/configuration. `config` is null when the
       // host should use the case ca_run.json (or the discovered defaults).
       function runCaWith(c, config) {
+        const seq = ++caRunSeq
         setCaRunning(true)
         setCaError(null)
         setCaResult(null)
@@ -2955,6 +3427,7 @@ module.exports = {
         if (config !== null && config !== undefined) payload.config = config
         callRemote('runCa', payload).then(
           (res) => {
+            if (seq !== caRunSeq) return
             setCaRunning(false)
             if (res && res.ok) {
               setCaError(null)
@@ -2964,7 +3437,11 @@ module.exports = {
               setCaError(res && res.error ? res.error : 'contingency analysis failed')
             }
           },
-          (err) => { setCaRunning(false); setCaError(String(err && err.message ? err.message : err)) },
+          (err) => {
+            if (seq !== caRunSeq) return
+            setCaRunning(false)
+            setCaError(String(err && err.message ? err.message : err))
+          },
         )
       }
 
@@ -3458,6 +3935,7 @@ module.exports = {
         setOptOpen(true)
         setOptTab('main')
         setOptError(null)
+        setOptValidationError(null)
         setOptSaved(false)
         setOptConfig(null)
         setOptForm(null)
@@ -3479,6 +3957,12 @@ module.exports = {
 
       function saveOptions() {
         if (optConfig === null || optForm === null) return
+        const problem = aclfOptionsError(optForm)
+        if (problem !== null) {
+          setOptValidationError(problem)
+          return
+        }
+        setOptValidationError(null)
         setOptSaving(true)
         setOptError(null)
         const next = Object.assign({}, optConfig, configFromForm(optForm))
@@ -4015,6 +4499,7 @@ module.exports = {
               }),
             ),
             React.createElement('div', { style: { flex: '1 1 auto', overflowY: 'auto', minHeight: 0, paddingRight: '4px' } }, renderOptTab()),
+            optValidationError !== null ? React.createElement('div', { role: 'alert', style: { marginTop: '10px', fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' } }, '⚠ ' + optValidationError) : null,
             React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px', borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: '12px' } },
               React.createElement('button', { onClick: () => setOptOpen(false), disabled: optSaving, style: btn }, 'Close'),
               React.createElement('button', { onClick: saveOptions, disabled: optSaving, style: { ...btn, borderColor: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-brand-primary)', opacity: optSaving ? 0.6 : 1 } }, optSaving ? 'Saving…' : 'Save'),
@@ -6054,6 +6539,11 @@ module.exports = {
       { name: 'conversation.view', id: 'diagram', order: 2, label: 'Diagram' },
       (props) => React.createElement(DiagramView, { sessionId: props && props.sessionId, callRemote: callRemote }),
     ))
+    // Order 3 puts the Ontology tab next to Diagram, before Trajectory (10).
+    slots.inject('conversation.view', () => slots.register(
+      { name: 'conversation.view', id: 'ontology', order: 3, label: 'Ontology' },
+      (props) => React.createElement(OntologyView, { sessionId: props && props.sessionId, callRemote: callRemote }),
+    ))
     slots.inject('tool.call.toolview', () => slots.register(
       { name: 'tool.call.toolview', key: 'interpss_run_aclf' },
       (props) => React.createElement(AclfResultCard, {
@@ -6128,10 +6618,19 @@ module.exports = {
     function workspaceEncodeSegment(segment) {
       return encodeURIComponent(segment).replace(/%3A/gi, ':')
     }
-    function workspaceFileAddressOf(sessionId, rel) {
-      const path = workspacePathOf(rel).replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+    // A Session file address carries an absolute path when the session root is known:
+    // the file provider's read now rejects a relative path ("path must be an absolute
+    // path"), so the address uses <cwd>/wspace/<rel> and appends ?host= for an exec host.
+    function workspaceFileAddressOf(sessionId, rel, rootPath, hostId) {
+      const absolute = typeof rootPath === 'string' && rootPath !== ''
+        ? rootPath + (rel === '' ? '' : '/' + rel)
+        : workspacePathOf(rel)
+      const path = absolute.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+      const query = typeof hostId === 'string' && hostId !== ''
+        ? '?host=' + workspaceEncodeSegment(hostId)
+        : ''
       return 'dsh-resource://file/session/' + workspaceEncodeSegment(sessionId) + '/'
-        + path.split('/').map(workspaceEncodeSegment).join('/')
+        + path.split('/').map(workspaceEncodeSegment).join('/') + query
     }
     const WORKSPACE_UPLOAD_LIMIT = 16 * 1024 * 1024
     function fileToBase64(file) {
@@ -6175,17 +6674,35 @@ module.exports = {
       })
     }
 
+    // A failed workspaceFiles reply carries a message (or a code); never leave the pane on
+    // "loading…" by throwing from inside a fulfillment handler.
+    function workspaceErrorText(error) {
+      if (error === null || error === undefined) return 'workspace listing failed'
+      if (typeof error === 'string') return error
+      if (typeof error.message === 'string' && error.message !== '') return error.message
+      if (typeof error.code === 'string' && error.code !== '') return error.code
+      return String(error)
+    }
+
     function InterPssWorkspaceTab(props) {
       const sessionId = props && props.sessionId
       const remote = props && props.remote
       const tab = props.useTabInfo().tab
-      // List through the absolute session workspace root, like the builtin files body:
-      // the workspaceFiles Remote accepts a relative path, but the absolute root is the
-      // spelling that body has always used.
-      const cwd = props.useSessions((sessions) => sessions.byId[sessionId] && sessions.byId[sessionId].cwd)
-      const rootPath = cwd === undefined || cwd === null || cwd === ''
-        ? WORKSPACE_ROOT
-        : String(cwd).replace(/[/\\]+$/, '') + '/' + WORKSPACE_ROOT
+      // The workspaceFiles Remote takes a WorkspaceLocation ({ path, hostId? }) and
+      // requires an absolute path. Read the session cwd from the current `useSession`
+      // snapshot, falling back to the older `useSessions` store.
+      const cwdFromSession = typeof props.useSession === 'function'
+        ? props.useSession((session) => (session && typeof session.cwd === 'string' ? session.cwd : ''))
+        : ''
+      const cwdFromSessions = props.useSessions((sessions) => {
+        const session = sessions && sessions.byId ? sessions.byId[sessionId] : undefined
+        return session && typeof session.cwd === 'string' ? session.cwd : ''
+      })
+      const cwd = cwdFromSession !== '' ? cwdFromSession : cwdFromSessions
+      const hostId = typeof props.useProjection === 'function' ? props.useProjection('workingDirectoryHost') : undefined
+      const rootPath = typeof cwd === 'string' && cwd !== ''
+        ? cwd.replace(/[/\\]+$/, '') + '/' + WORKSPACE_ROOT
+        : ''
       const [levels, setLevels] = React.useState({})
       const [expanded, setExpanded] = React.useState({ '': true })
       const [refreshToken, setRefreshToken] = React.useState(0)
@@ -6213,7 +6730,13 @@ module.exports = {
       const [uploadError, setUploadError] = React.useState(null)
 
       const load = React.useCallback((rel) => {
-        if (remote === undefined) return
+        if (remote === undefined) return Promise.resolve()
+        if (rootPath === '') {
+          setLevels((cur) => Object.assign({}, cur, {
+            [rel]: { entries: [], loading: false, error: 'could not resolve the workspace root for this session' },
+          }))
+          return Promise.resolve()
+        }
         const previous = controllers.current[rel]
         if (previous !== undefined) previous.abort()
         const controller = new AbortController()
@@ -6221,12 +6744,18 @@ module.exports = {
         setLevels((cur) => Object.assign({}, cur, {
           [rel]: Object.assign({}, cur[rel], { loading: true, error: null }),
         }))
-        const path = rel === '' ? rootPath : rootPath + '/' + rel
-        return remote.workspaceFiles.list(sessionId, path, controller.signal).then(
+        const location = { path: rel === '' ? rootPath : rootPath + '/' + rel }
+        if (typeof hostId === 'string' && hostId !== '') location.hostId = hostId
+        return remote.workspaceFiles.list(sessionId, location, controller.signal).then(
           (result) => {
             if (controller.signal.aborted) return
             // The generated Remote returns a RemoteResult: {ok:true,value} or {ok:false,error}.
-            if (result && result.ok === false) throw (result.error || new Error('workspace listing failed'))
+            if (result && result.ok === false) {
+              setLevels((cur) => Object.assign({}, cur, {
+                [rel]: { entries: [], loading: false, error: workspaceErrorText(result.error) },
+              }))
+              return
+            }
             const listing = result && result.value !== undefined ? result.value : result
             setLevels((cur) => Object.assign({}, cur, {
               [rel]: {
@@ -6240,11 +6769,11 @@ module.exports = {
           (error) => {
             if (controller.signal.aborted) return
             setLevels((cur) => Object.assign({}, cur, {
-              [rel]: { entries: [], loading: false, error: String((error && error.message) || error) },
+              [rel]: { entries: [], loading: false, error: workspaceErrorText(error) },
             }))
           },
         )
-      }, [sessionId, remote, rootPath])
+      }, [sessionId, remote, rootPath, hostId])
 
       // Expand the tree down to the selected case and remember its row. `selectedCaseInput`
       // is the same module-level value the InterPSS tab writes, so a tab reopened after a
@@ -6521,7 +7050,7 @@ module.exports = {
           return
         }
         if (entry.type === 'file' && tab !== undefined) {
-          tab.actions.openResource(workspaceFileAddressOf(sessionId, rel))
+          tab.actions.openResource(workspaceFileAddressOf(sessionId, rel, rootPath, hostId))
         }
       }
 

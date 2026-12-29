@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { access, mkdir, mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -92,7 +92,7 @@ console.log('1. manifests, skills, and UI script')
 const manifest = JSON.parse(await readFile(join(PLUGIN, 'plugin.json'), 'utf8'))
 const mcp = JSON.parse(await readFile(join(PLUGIN, 'mcp.json'), 'utf8'))
 assert.equal(manifest.name, 'interpss-agent')
-assert.equal(manifest.version, '1.1.0')
+assert.equal(manifest.version, '1.2.0')
 assert.equal(mcp.mcpServers.interpss.type, 'stdio')
 const uiHtml = await readFile(join(PLUGIN, 'ui', 'result.html'), 'utf8')
 const uiScript = /<script type="module">([\s\S]*?)<\/script>/.exec(uiHtml)?.[1]
@@ -253,7 +253,7 @@ try {
   const initialize = await client.request('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
-    clientInfo: { name: 'ipss-codex-plugin-test', version: '1.1.0' },
+    clientInfo: { name: 'ipss-codex-plugin-test', version: '1.1.1' },
   }, 30_000)
   assert.equal(initialize.serverInfo.name, 'interpss-codex')
   client.notify('notifications/initialized', {})
@@ -270,10 +270,39 @@ try {
     'interpss_run_gvy',
     'interpss_run_ca',
     'interpss_case_optadj',
+    'ipss_onto_get_network_entity',
+    'ipss_onto_get_neighborhood',
+    'ipss_onto_get_contingency_context',
+    'ipss_onto_get_voltage_context',
+    'ipss_onto_get_sensitivity',
+    'ipss_onto_get_redispatch_context',
+    'ipss_onto_get_substation',
+    'ipss_onto_get_study_context',
+    'ipss_onto_get_aclf_context',
+    'ipss_onto_get_optadj_result',
     'interpss_job_status',
     'interpss_generate_report',
     'interpss_read_rows',
   ])
+  const vocabulary = JSON.parse(await readFile(join(PLUGIN, 'ontology', 'interpss-vocabulary.schema.json'), 'utf8'))
+  assert.equal(vocabulary.vocabularyVersion, 2)
+  const processes = JSON.parse(await readFile(join(PLUGIN, 'ontology', 'interpss-processes.json'), 'utf8'))
+  assert.equal(processes.vocabularyVersion, 2)
+  assert.equal(processes.processes.length, 11)
+  assert.equal(vocabulary.contractVersion, 5)
+  const entitySchema = listed.tools.find((entry) => entry.name === 'ipss_onto_get_network_entity').inputSchema
+  assert.deepEqual(entitySchema.required, ['entityType', 'id'])
+  assert.ok(entitySchema.properties.entityType.enum.includes('Bus'))
+  const neighborhoodSchema = listed.tools.find((entry) => entry.name === 'ipss_onto_get_neighborhood').inputSchema
+  assert.deepEqual(neighborhoodSchema.required, ['entityType', 'id'])
+  assert.deepEqual(neighborhoodSchema.properties.entityType.enum, ['Bus', 'Branch', 'Generator', 'Load', 'Substation', 'NBNode'])
+  const jarListing = execFileSync('jar', ['tf', join(PLUGIN, 'runtime', 'ipss-agent-cmd-1.0.0-uber.jar')], {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  })
+  assert.match(jarListing, /org\/interpss\/agent\/query\/StudyQuery\.class/)
+  assert.match(jarListing, /org\/interpss\/agent\/query\/QueryContract\.class/)
+  assert.match(jarListing, /org\/interpss\/agent\/query\/ProcessQuery\.class/)
   assert.ok(names.every((name) => {
     const tool = listed.tools.find((entry) => entry.name === name)
     return tool.description && tool.inputSchema?.type === 'object'
@@ -388,7 +417,7 @@ try {
     await coldClient.request('initialize', {
       protocolVersion: '2025-06-18',
       capabilities: {},
-      clientInfo: { name: 'ipss-cold-card-test', version: '1.1.0' },
+      clientInfo: { name: 'ipss-cold-card-test', version: '1.1.1' },
     }, 30_000)
     coldClient.notify('notifications/initialized', {})
     const dormant = await coldClient.callTool('interpss_read_rows', {
@@ -445,7 +474,7 @@ try {
     await noJavaClient.request('initialize', {
       protocolVersion: '2025-06-18',
       capabilities: {},
-      clientInfo: { name: 'ipss-no-java-test', version: '1.1.0' },
+      clientInfo: { name: 'ipss-no-java-test', version: '1.1.1' },
     }, 30_000)
     noJavaClient.notify('notifications/initialized', {})
     const missingJava = await noJavaClient.callTool('interpss_status', { workspaceRoot: ROOT })

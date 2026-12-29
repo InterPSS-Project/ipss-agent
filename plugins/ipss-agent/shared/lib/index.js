@@ -11,11 +11,13 @@
 // "iPSS Agent".
 //
 // This module is also the single source of the tool bodies for the standalone
-// MCP server (`lib/mcp.js`, bin `interpss-mcp`, 1.0.1). That entry point imports
+// MCP server (`lib/mcp.js`, bin `interpss-mcp`, 1.1.0). That entry point imports
 // the two factories exported at the bottom of this file and never calls
 // `apply`, so the MCP tool list cannot drift from the chat tool list.
 
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { ONTOLOGY_VOCABULARY } from './ontology-vocabulary.js'
+import { ONTOLOGY_PROCESSES } from './ontology-processes.js'
 import { writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { mkdir, cp, lstat, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path'
@@ -110,7 +112,7 @@ async function writeConfigText(fs, target, text, directPath) {
 
 const NAMESPACE = 'interpss'
 const PACKAGE = '@deepseek-ai/dsh-interpss'
-const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem']
+const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem', 'ontologyManifest', 'runOntologyQuery']
 
 function jsonParam(name, wire) {
   return { name, wire, source: 'json', codec: { mode: 'src-json' } }
@@ -699,6 +701,24 @@ const DEFAULT_ACLF_CONFIG = {
   svcAccFactor: 1.0,
   xfrTapAccFactor: 1.0,
   psXfrPContrlAccFactor: 1.0,
+}
+
+// Mirrors the options dialog's numeric checks. The dialog cannot JSON-encode NaN
+// (it becomes null), so invalid input must be rejected here as well as in the form.
+const ACLF_OPTION_INT_KEYS = ['maxIterations', 'limitCtrlStartPoint', 'voltAdjStartPoint', 'powerAdjStartPoint']
+function aclfOptionsError(config) {
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) return 'options must be an object'
+  for (const key in DEFAULT_ACLF_CONFIG) {
+    if (typeof DEFAULT_ACLF_CONFIG[key] !== 'number') continue
+    const value = config[key]
+    if (typeof value !== 'number' || !Number.isFinite(value)) return 'ACLF option ' + key + ' must be a finite number'
+    if (ACLF_OPTION_INT_KEYS.indexOf(key) !== -1 && !Number.isInteger(value)) return 'ACLF option ' + key + ' must be a whole number'
+    if (key === 'maxIterations' && value < 1) return 'ACLF option maxIterations must be at least 1'
+    if (key === 'tolerance' && !(value > 0)) return 'ACLF option tolerance must be greater than 0'
+    if (key === 'minScaleFactor' && !(value > 0 && value <= 1)) return 'ACLF option minScaleFactor must be greater than 0 and at most 1'
+    if (ACLF_OPTION_INT_KEYS.indexOf(key) !== -1 && value < 0) return 'ACLF option ' + key + ' must be zero or greater'
+  }
+  return null
 }
 
 // Contingency-analysis run config (config/ca_run.json, beside config/aclf_run.json
@@ -2641,21 +2661,22 @@ class InterpssService extends TypertRemoteService {
     if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
 
     const { parent, stem } = this.caseParts(caseInput)
-    // `onCopy` redispatches the working copy instead of the base: the pair lands beside the
-    // copy's ACLF tables (`result/copied`, `<stem>_copy` stem), so the stored case's result/
-    // files are untouched. A reload would replace the base and clear that copy, so it is refused.
-    const onCopy = input && input.onCopy === true
+    // OptAdj ALWAYS redispatches the working copy: the pair lands beside the copy's ACLF tables
+    // (`result/copied`, `<stem>_copy` stem), so the stored base case and its result/ files are
+    // untouched. `onCopy` is accepted for compatibility and always true; a reload would replace
+    // the base and clear that copy, so it is refused.
+    const onCopy = true
     const applyAndSolve = input && input.applyAndSolve === true
     const reload = input && input.reload === true
-    if (onCopy && reload) {
+    if (reload) {
       return {
         ok: false,
-        error: 'onCopy cannot be combined with reload: reload replaces the base and clears the ' +
-          'working copy; reload, call interpss_case_copy, then run the redispatch on the copy',
+        error: 'OptAdj always runs on the working copy; reload replaces the base and clears ' +
+          'that copy; reload, call interpss_case_copy, then run the redispatch',
       }
     }
-    const resultDir = parent + '/result' + (onCopy ? '/copied' : '')
-    const resultStem = onCopy ? stem + '_copy' : stem
+    const resultDir = parent + '/result/copied'
+    const resultStem = stem + '_copy'
 
     // The mode is not a file key, but the validator accepts one from the config payload (0.7.4–0.7.10
     // files name it) and canonicalises it; the RPC's own `optAdjType` wins over it.
@@ -2736,99 +2757,6 @@ class InterpssService extends TypertRemoteService {
         }
       }
     }
-    const baseMethod = applyAndSolve ? 'runOptAdjAndSolve' : 'runOptAdjWithConfig'
-    if (applyAndSolve && (bridge === undefined || typeof bridge.runOptAdjAndSolve !== 'function')) {
-      // The apply-and-solve half has no CLI equivalent: IpssCmd parses the case, redispatches its
-      // own copy and holds no network to solve again.
-      return {
-        ok: false,
-        error: 'this bridge has no runOptAdjAndSolve entry point: applyAndSolve needs the in-process ' +
-          'bridge; rebuild the uber JAR (see scripts/setup-java-bridge.sh)',
-      }
-    }
-    if (bridge !== undefined && typeof bridge[baseMethod] === 'function') {
-      try {
-        const absCase = root + '/wspace/' + caseInput
-        const absCont = contRel !== null ? root + '/wspace/' + contRel : null
-        const absResults = root + '/wspace/' + resultDir
-        const payload = JSON.stringify(optAdjConfigPayload(config, optAdjType))
-        const raw = applyAndSolve
-          ? await bridge.runOptAdjAndSolve(format, absCase, absCont, absResults, stem, reload,
-            optAdjType, payload, await resolveAclfConfigPath(this.ctx, root, caseInput))
-          : await bridge.runOptAdjWithConfig(format, absCase, absCont, absResults, stem, reload,
-            optAdjType, payload)
-        const parsed = JSON.parse(raw)
-        if (parsed && parsed.ok) {
-          const type = parsed.optAdjType || optAdjType
-          const names = optAdjResultNames(stem, type)
-          const value = {
-            ok: true,
-            resultDir: resultDir,
-            genFile: parsed.genFile || names.genFile,
-            branchFile: parsed.branchFile || names.branchFile,
-            optAdjType: type,
-            scanLoadingThreshold: parsed.scanLoadingThreshold,
-            optAdjLoadingThreshold: parsed.optAdjLoadingThreshold,
-            contingencies: parsed.contingencies,
-            scanned: parsed.scanned,
-            overLimitBefore: parsed.overLimitBefore,
-            overLimitAfter: parsed.overLimitAfter,
-            controlGens: parsed.controlGens,
-            gensAdjusted: parsed.gensAdjusted,
-            gensWithoutPLimit: parsed.gensWithoutPLimit,
-            optAdjSummary: typeof parsed.optAdjSummary === 'string' ? parsed.optAdjSummary : null,
-            stdout: parsed.stdout || '',
-            stderr: parsed.stderr || '',
-            input: caseInput,
-          }
-          if (parsed.aclfRan === true) {
-            value.aclfRan = true
-            value.aclfConverged = parsed.aclfConverged === true
-          }
-          return value
-        }
-        return { ok: false, error: parsed && parsed.error ? parsed.error : 'bridge runOptAdj failed' }
-      } catch (e) {
-        // Bridge threw (e.g. stale JAR / signature mismatch): fall through to the CLI below.
-      }
-    }
-
-    // Fallback: shell out to the Java OptAdj subcommand (IpssCmd optadj). The CLI infers N-1 from
-    // a contingency path the same way resolveOptAdjType does.
-    const shell = this.ctx.get('shell')
-    if (shell === undefined) return { ok: false, error: 'shell service unavailable' }
-
-    const wspace = root + '/wspace'
-    const javaCp = root + '/target/classes:' + root + '/lib/ipss_runnable.jar:' + root + '/lib/deps/*'
-    let command = shellQuote(javaBin()) + ' -cp "' + javaCp + '" org.interpss.agent.IpssCmd optadj '
-      + format + ' ' + caseInput
-    if (contRel !== null) command += ' ' + shellQuote(contRel)
-    const spec = shell.resolve({ command: command, workdir: wspace, timeoutMs: 180000, stdoutMaxBytes: 300000 })
-
-    let res
-    try {
-      res = await shell.run(spec)
-    } catch (e) {
-      return { ok: false, error: 'command failed to start: ' + (e && e.message ? e.message : String(e)) }
-    }
-
-    if (res.exitCode !== 0) {
-      return { ok: false, error: 'generator redispatch failed (exit ' + res.exitCode + ')\n' + (res.stderr.text || res.stdout.text || '') }
-    }
-
-    const summary = /OptAdjSummary:[\s\S]*?Branch Loadings=\S+/.exec(res.stdout.text || '')
-    const names = optAdjResultNames(stem, optAdjType)
-    return {
-      ok: true,
-      resultDir: resultDir,
-      genFile: names.genFile,
-      branchFile: names.branchFile,
-      optAdjType: optAdjType,
-      optAdjSummary: summary ? summary[0].trim() : null,
-      stdout: res.stdout.text,
-      stderr: res.stderr.text,
-      input: caseInput,
-    }
   }
 
   async loadCase(input) {
@@ -2902,6 +2830,51 @@ class InterpssService extends TypertRemoteService {
     if (lastLoadedBusCount !== null) value.busCount = lastLoadedBusCount
     if (lastLoadedBranchCount !== null) value.branchCount = lastLoadedBranchCount
     return value
+  }
+
+  // 1.1.1: the Ontology tab's reference data — the vocabulary schema shipped with the
+  // plugin, plus the read-only query tools' own parameter schemas (built from the same
+  // definitions the chat agent calls, so the tab cannot drift from the tools). Never
+  // starts the JVM.
+  async ontologyManifest() {
+    const vocabulary = loadOntologyVocabulary()
+    if (vocabulary === null) return { ok: false, error: 'the ontology vocabulary asset is missing from the plugin' }
+    const tools = createChatToolDefinitions(this.ctx)
+      .filter((definition) => /^ipss_onto_get_/.test(definition.name))
+      .map((definition) => {
+        let title = definition.name
+        try {
+          const call = typeof definition.presentCall === 'function' ? definition.presentCall({}) : null
+          if (call && typeof call.title === 'string') title = call.title
+        } catch (e) {}
+        return { name: definition.name, title: title, description: definition.description, parameters: definition.parameters }
+      })
+    return {
+      ok: true,
+      vocabulary: vocabulary,
+      vocabularyVersion: vocabulary.vocabularyVersion,
+      contractVersion: vocabulary.contractVersion,
+      processes: ONTOLOGY_PROCESSES,
+      tools: tools,
+    }
+  }
+
+  // 1.1.1: run one read-only ontology query tool (the `ipss_onto_get_*` set) by name on
+  // behalf of the Ontology tab. Only those names are accepted — a name outside the set is
+  // refused — and the tool's own validation/error contract is untouched.
+  async runOntologyQuery(input) {
+    const name = input && typeof input.tool === 'string' ? input.tool : ''
+    const args = input && input.args !== null && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {}
+    const sessionId = input && typeof input.sessionId === 'string' ? input.sessionId : ''
+    const definitions = createChatToolDefinitions(this.ctx)
+    const definition = definitions.find((item) => item.name === name && /^ipss_onto_get_/.test(item.name))
+    if (definition === undefined) return { ok: false, error: 'unknown ontology query: ' + name }
+    try {
+      const value = await definition.execute(args, { agent: { id: sessionId } })
+      return value !== null && typeof value === 'object' ? value : { ok: false, error: 'the query returned no value' }
+    } catch (e) {
+      return { ok: false, error: 'ontology query failed: ' + (e && e.message ? e.message : String(e)) }
+    }
   }
 
   async runReport(input) {
@@ -3028,6 +3001,8 @@ class InterpssService extends TypertRemoteService {
     if (fs === undefined) return { ok: false, error: 'fs service unavailable' }
     const config = input && input.config && typeof input.config === 'object' ? input.config : null
     if (config === null) return { ok: false, error: 'missing options payload' }
+    const invalid = aclfOptionsError(config)
+    if (invalid !== null) return { ok: false, error: invalid }
     const root = this.resolveWorkspaceRoot(input && input.sessionId)
     if (root === '') return { ok: false, error: 'could not resolve the session workspace root' }
     const caseInput = input && typeof input.input === 'string' ? input.input : ''
@@ -4777,26 +4752,25 @@ function caseOptAdjTool(ctx) {
       'JSON (a file in the case folder, or a workspace-relative data/... path) and is only ' +
       'meaningful for "genAdjCA_N-1"; omit it for all N-1 outages. `optAdjConfig` carries the six ' +
       'file keys as an object (partial, unknown keys rejected) plus an optional `optAdjType` that ' +
-      'the Host still honors there instead, and `reload` re-parses the case first. The run MUTATES the ' +
-      'held model\'s generator P, so a later ACLF/CA sees the adjusted dispatch until the case is ' +
-      'reloaded. The scan measures loading against each branch\'s rating MVA 1 and the optimizer ' +
+      'the Host still honors there instead. The run MUTATES the working copy\'s generator P, so a ' +
+      'later ACLF/CA (which read the copy while it exists) sees the adjusted dispatch until the case ' +
+      'is reloaded. The scan measures loading against each branch\'s rating MVA 1 and the optimizer ' +
       'needs a P gen limit per generator: a case whose branches carry no ratings, or whose ' +
       'generators carry no limits, is refused with that reason (the IEEE 39 fixture needs its ' +
       'scripts/ieee39_limit_setup.gvy first). Writes <stem>_DF_optadj_gen.csv (genName, genP, adjP, ' +
       'limitMax, limitMin) and <stem>_DF_optadj_branch.csv (branchId, outageBranchId, limitMW, ' +
       'baseFlowMW, loadingBeforePct, shiftedFlowMWAfter, loadingAfterPct) under ' +
-      'wspace/<case dir>/result/. Every mode writes that same pair (0.9.4), so the last run of a ' +
-      'case wins; an empty `outageBranchId` marks a basecase row and a named one an N-1 pair. The ' +
-      'reply\'s `genFile` / `branchFile` name what was written. With ' +
-      '`onCopy: true` the redispatch runs on the working copy created by interpss_case_copy ' +
-      'instead of the base, and the same pair is written beside the copy\'s ACLF tables as ' +
-      '<stem>_copy_DF_optadj_gen.csv / <stem>_copy_DF_optadj_branch.csv under result/copied — the ' +
-      'copy must exist for this case, and onCopy cannot be combined with `reload` (a reload ' +
-      'replaces the base and clears the copy). With `applyAndSolve: true` the LP\'s per-generator ' +
-      'adjP is written back onto that same target (the base, or the copy with onCopy) and an AC load ' +
-      'flow is run on it, so the adjusted dispatch reaches the held model instead of living only in ' +
-      'the two OptAdj CSVs; the ACLF tables go to the same result folder and the reply adds ' +
-      '`aclfRan` / `aclfConverged`.',
+      'wspace/<case dir>/result/copied as <stem>_copy_DF_optadj_gen.csv and ' +
+      '<stem>_copy_DF_optadj_branch.csv — OptAdj ALWAYS runs on the working copy created by ' +
+      'interpss_case_copy, never on the base, so the stored case\'s result/ files are untouched. ' +
+      'The copy must exist for this case (call interpss_case_copy first); `onCopy` is accepted for ' +
+      'compatibility but is always true, and `reload` is refused because it replaces the base and ' +
+      'clears the copy. Every mode writes that same pair (0.9.4), so the last run of a case wins; ' +
+      'an empty `outageBranchId` marks a basecase row and a named one an N-1 pair. The reply\'s ' +
+      '`genFile` / `branchFile` name what was written. With `applyAndSolve: true` the LP\'s ' +
+      'per-generator adjP is written back onto the copy and an AC load flow is run on it, so the ' +
+      'adjusted dispatch reaches the held model instead of living only in the two OptAdj CSVs; the ' +
+      'ACLF tables go to result/copied and the reply adds `aclfRan` / `aclfConverged`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -4849,28 +4823,26 @@ function caseOptAdjTool(ctx) {
         reload: {
           type: 'boolean',
           description:
-            'Re-parse the case file before running (default false). The run overwrites the held ' +
-            'model\'s generator P, so a second run continues from the adjusted dispatch unless this ' +
-            'is set.',
+            'Not supported: OptAdj always runs on the working copy, and reload replaces the base ' +
+            'and clears that copy. Reload the case, call interpss_case_copy, then run without reload.',
         },
         onCopy: {
           type: 'boolean',
           description:
-            'Redispatch the working copy created by interpss_case_copy instead of the base/active ' +
-            'model, writing <stem>_copy_DF_optadj_gen.csv / <stem>_copy_DF_optadj_branch.csv (N1 ' +
-            'infix included) under result/copied. The copy must exist for this case, and it cannot ' +
-            'be combined with `reload` (a reload replaces the base and clears the copy). Default false.',
+            'Accepted for compatibility only: OptAdj always runs on the working copy created by ' +
+            'interpss_case_copy (which must exist), writing <stem>_copy_DF_optadj_gen.csv / ' +
+            '<stem>_copy_DF_optadj_branch.csv (N1 infix included) under result/copied. Passing false ' +
+            'has no effect.',
         },
         applyAndSolve: {
           type: 'boolean',
           description:
-            'After the redispatch, apply every reported generator\'s adjP to the redispatch target ' +
-            '(the base, or the working copy with `onCopy`) and run an AC load flow on it, so the ' +
-            'adjusted operating point reaches the held model instead of living only in the two ' +
-            'OptAdj CSVs. The ACLF tables are written to the same result folder (result/ for the ' +
-            'base, result/copied for the copy) as <stem>_DF_bus/branch/gen/load.csv and ' +
-            '<stem>_network_info.txt, and the reply adds `aclfRan` / `aclfConverged`. Default false, ' +
-            'which leaves the model\'s generator schedule untouched.',
+            'After the redispatch, apply every reported generator\'s adjP to the working copy and ' +
+            'run an AC load flow on it, so the adjusted operating point reaches the held model ' +
+            'instead of living only in the two OptAdj CSVs. The ACLF tables are written under ' +
+            'result/copied as <stem>_copy_DF_bus/branch/gen/load.csv and ' +
+            '<stem>_copy_network_info.txt, and the reply adds `aclfRan` / `aclfConverged`. Default ' +
+            'false, which leaves the model\'s generator schedule untouched.',
         },
       },
     },
@@ -4982,18 +4954,18 @@ function caseOptAdjTool(ctx) {
 
       const { parent, stem } = casePartsOf(target.input)
 
-      // `onCopy` redispatches the working copy: the pair lands beside the copy's ACLF tables
-      // (`result/copied`, `<stem>_copy` stem) so the stored case's result/ files stay untouched.
-      // A reload would replace the base and clear that copy, so the combination is refused.
-      const onCopy = args && args.onCopy === true
+      // OptAdj ALWAYS redispatches the working copy (`aclfNetCopy`): the pair lands beside the
+      // copy's ACLF tables (`result/copied`, `<stem>_copy` stem) so the stored base case and its
+      // result/ files stay untouched. `onCopy` is accepted for compatibility and always true; a
+      // reload would replace the base and clear that copy, so it is refused.
       const applyAndSolve = args && args.applyAndSolve === true
       const reloadCase = args && args.reload === true
-      if (onCopy && reloadCase) {
-        return fail('onCopy cannot be combined with reload: reload replaces the base and clears ' +
-          'the working copy; reload, call interpss_case_copy, then run the redispatch on the copy', 'argument')
+      if (reloadCase) {
+        return fail('OptAdj always runs on the working copy; reload replaces the base and clears ' +
+          'that copy; reload, call interpss_case_copy, then run the redispatch', 'argument')
       }
-      const resultDir = parent + '/result' + (onCopy ? '/copied' : '')
-      const resultStem = onCopy ? stem + '_copy' : stem
+      const resultDir = parent + '/result/copied'
+      const resultStem = stem + '_copy'
 
       // File-key arguments, then the `optAdjConfig` object, then the case's opt_adj_run.json: a
       // later layer overrides an earlier one per key. The mode is the separate `optAdjType` arg
@@ -5061,15 +5033,12 @@ function caseOptAdjTool(ctx) {
       // One method per (target, apply) pair: the apply-and-solve variants are named distinctly so
       // the bridge's reflection cannot resolve the wrong overload, and a JAR that predates them is
       // reported instead of silently running without the apply.
-      const method = onCopy
-        ? (applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy')
-        : (applyAndSolve ? 'runOptAdjAndSolve' : 'runOptAdjWithConfig')
+      const method = applyAndSolve ? 'runOptAdjOnCopyAndSolve' : 'runOptAdjOnCopy'
       if (bridge === undefined || typeof bridge[method] !== 'function') {
-        // The copy run has no CLI path (IpssCmd holds no working copy), and the solve variants need
+        // A copy run has no CLI path (IpssCmd holds no working copy), and the solve variants need
         // the rebuilt JAR, so both land here instead of falling through to a shell-out.
         return fail('this bridge has no ' + method + ' entry point' +
-          (onCopy ? ': onCopy needs the in-process bridge' : '') +
-          (applyAndSolve ? (onCopy ? ' and applyAndSolve needs the rebuilt JAR' : ', and applyAndSolve needs the rebuilt JAR') : '') +
+          (applyAndSolve ? ': applyAndSolve needs the rebuilt JAR' : '') +
           '; install java-bridge and rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source)
       }
       try {
@@ -5080,17 +5049,11 @@ function caseOptAdjTool(ctx) {
         // The ACLF step solves the same net into the same folder, so it takes the case's own
         // config/aclf_run.json when that exists (the ACLF tool's own resolution order).
         const aclfCfg = applyAndSolve ? await resolveAclfConfigPath(ctx, root, target.input) : null
-        const raw = onCopy
-          ? (applyAndSolve
-            ? await bridge.runOptAdjOnCopyAndSolve(target.format, absCase, absCont, absResults, resultStem,
-              optAdjType, payload, aclfCfg)
-            : await bridge.runOptAdjOnCopy(target.format, absCase, absCont, absResults, resultStem,
-              optAdjType, payload))
-          : (applyAndSolve
-            ? await bridge.runOptAdjAndSolve(target.format, absCase, absCont, absResults, stem,
-              args && args.reload === true, optAdjType, payload, aclfCfg)
-            : await bridge.runOptAdjWithConfig(target.format, absCase, absCont, absResults, stem,
-              args && args.reload === true, optAdjType, payload))
+        const raw = applyAndSolve
+          ? await bridge.runOptAdjOnCopyAndSolve(target.format, absCase, absCont, absResults, resultStem,
+            optAdjType, payload, aclfCfg)
+          : await bridge.runOptAdjOnCopy(target.format, absCase, absCont, absResults, resultStem,
+            optAdjType, payload)
         const parsed = JSON.parse(raw)
         if (!parsed || parsed.ok !== true) {
           return fail(String((parsed && parsed.error) || 'bridge ' + method + ' failed'), source)
@@ -5098,8 +5061,8 @@ function caseOptAdjTool(ctx) {
         adoptLoadedCase(sessionId, target)
         return optAdjToolValue(parsed, {
           caseInput: target.input, source: source, format: target.format, resultDir: resultDir,
-          stem: onCopy ? resultStem : stem, optAdjType: optAdjType,
-          contingencyFile: config.contingencyFile, onCopy: onCopy,
+          stem: resultStem, optAdjType: optAdjType,
+          contingencyFile: config.contingencyFile, onCopy: true,
         })
       } catch (e) {
         return fail('InterPSS generator redispatch failed: ' + (e && e.message ? e.message : String(e)), source)
@@ -5153,6 +5116,16 @@ function signed(after, before) {
   return (delta >= 0 ? '+' : '') + delta.toFixed(2)
 }
 
+// The InterPSS ontology vocabulary — the concepts, their fields and units, and the
+// contract/vocabulary version pins — as a static module generated from
+// docs/ontology/interpss-vocabulary.schema.json. The Ontology tab renders it, and the
+// seven read-only query tools are the contract's tools. A static import, not a file
+// read through import.meta.url: the DSH Host does not resolve a package-relative
+// asset that way (tested by the tab showing "vocabulary asset is missing").
+function loadOntologyVocabulary() {
+  return ONTOLOGY_VOCABULARY !== null && typeof ONTOLOGY_VOCABULARY === 'object' ? ONTOLOGY_VOCABULARY : null
+}
+
 // The workspace root of an absolute case path. The case path is always
 // <workspace>/wspace/data/…, but the DSH home itself may live under a directory
 // also named "wspace" (e.g. ~/Documents/wspace/…), so anchor on the unique
@@ -5165,6 +5138,566 @@ function rootFor(absCase) {
     if (i >= 0) return absCase.slice(0, i)
   }
   return ''
+}
+
+const CASE_ARG = {
+  type: 'string',
+  description:
+    "Optional case selector: a workspace-relative path such as 'data/ieee/Ieee14Bus/ieee14.ieee' " +
+    "(also accepted as 'wspace/data/ieee/Ieee14Bus/ieee14.ieee'), " +
+    "an absolute path containing '/wspace/data/', or a preset label ('IEEE 118-bus', 'IEEE 14-bus', " +
+    "'Texas 2K-bus'). Omit it to use the case selected in the InterPSS tab, then the case already " +
+    'held by the bridge.',
+}
+
+async function prepareReadQuery(ctx, args, exec) {
+  const fail = (error, source) => ({ ok: false, error: error, source: source === undefined ? 'bridge' : source })
+  const sessionId = exec && exec.agent && typeof exec.agent.id === 'string' ? exec.agent.id : ''
+  const root = resolveWorkspaceRoot(ctx, sessionId)
+  if (root === '') return { fail: fail('could not resolve the session workspace root', 'none') }
+  if (!(await isIpssWorkspace(ctx, root))) {
+    return { fail: fail('InterPSS is not available in this workspace: the workspace README.md first heading must be "iPSS Agent"', 'none') }
+  }
+  const resolvedCase = resolveToolCase(sessionId, args && typeof args.case === 'string' ? args.case : '')
+  if (resolvedCase.error !== undefined) return { fail: fail(resolvedCase.error, 'argument') }
+  if (resolvedCase.target === null) {
+    return { fail: fail('no simulation case is selected: pick one in the InterPSS tab, or pass `case` (a data/... path, an absolute path containing /wspace/data/, or a preset label)', 'none') }
+  }
+  const target = resolvedCase.target
+  const source = resolvedCase.source
+  const bridge = ctx.get('javaBridge')
+  if (bridge === undefined || typeof bridge.caseInfo !== 'function') {
+    return { fail: fail('the in-process InterPSS bridge is unavailable; install java-bridge and rebuild the uber JAR (see scripts/setup-java-bridge.sh)', source) }
+  }
+  const loaded = JSON.parse(await bridge.caseInfo(target.format, root + '/wspace/' + target.input))
+  if (!loaded || loaded.ok !== true) {
+    return { fail: fail(String((loaded && loaded.error) || 'bridge case load failed'), source) }
+  }
+  adoptLoadedCase(sessionId, target)
+  return { fail: null, root: root, target: target, source: source, bridge: bridge }
+}
+
+function jsonToolResult(parsed, source, target) {
+  if (!parsed || parsed.ok !== true) {
+    const failed = {
+      ok: false,
+      error: String((parsed && parsed.error) || 'query failed'),
+      source: source,
+    }
+    if (parsed && typeof parsed.errorCode === 'string') failed.errorCode = parsed.errorCode
+    if (parsed && parsed.contractVersion !== undefined) failed.contractVersion = parsed.contractVersion
+    if (parsed && parsed.vocabularyVersion !== undefined) failed.vocabularyVersion = parsed.vocabularyVersion
+    return failed
+  }
+  // Normalize through JSON: Java may emit -0.0 (e.g. a swing-bus PTDF), which JSON.parse
+  // keeps as -0; the tool pipeline rejects -0 as not lossless JSON. JSON.stringify turns it
+  // into 0 so the canonical value accepted by the registry is the same the client sees.
+  return Object.assign({ case: target.input, source: source }, JSON.parse(JSON.stringify(parsed)))
+}
+
+function readQueryTool(ctx, spec) {
+  return {
+    name: spec.name,
+    description: spec.description,
+    parameters: spec.parameters,
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          ok: { type: 'boolean' },
+          case: { type: 'string' },
+          source: { type: 'string' },
+          error: { type: 'string' },
+        },
+      },
+      render(args, value) {
+        if (value && value.ok === true) {
+          return [{ type: 'text', text: spec.title + '\n' + JSON.stringify(value, null, 2) }]
+        }
+        return [{ type: 'text', text: spec.title + ' failed: ' + String((value && value.error) || 'unknown error') }]
+      },
+    },
+    presentCall(args) {
+      return { card: 'generic', title: spec.title, kind: 'read', rawInput: args }
+    },
+    async execute(args, exec) {
+      try {
+        const prepared = await prepareReadQuery(ctx, args, exec)
+        if (prepared.fail) return prepared.fail
+        return await spec.run(prepared, args || {})
+      } catch (e) {
+        return { ok: false, error: spec.title + ' failed: ' + (e && e.message ? e.message : String(e)), source: 'bridge' }
+      }
+    },
+  }
+}
+
+const NETWORK_ENTITY_TYPES = ['StudyCase', 'Bus', 'Branch', 'Generator', 'Load', 'Substation', 'NBNode', 'NBSwitch']
+const NEIGHBORHOOD_ENTITY_TYPES = ['Bus', 'Branch', 'Generator', 'Load', 'Substation', 'NBNode']
+
+function getNetworkEntityTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_network_entity',
+    title: 'InterPSS network entity',
+    description:
+      'Read one live-network object by entity type and InterPSS ID. IDs are unique only within an entity type, ' +
+      'so the lookup searches only objects of entityType. ' +
+      'Branch IDs are directional. A reversed ID such as Bus15->Bus16(1) is not a stored branch ID; the reply ' +
+      'returns the canonical ID Bus16->Bus15(1) with storedId false. Returns units with every numerical field, ' +
+      'whether the base or working copy was read, and the live-network source. Failures include errorCode. Read-only. ' +
+      LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['entityType', 'id'],
+      properties: {
+        entityType: {
+          type: 'string',
+          enum: NETWORK_ENTITY_TYPES,
+          description: 'Type of the object to read, for example Bus or Branch.',
+        },
+        id: { type: 'string', description: 'InterPSS object ID, for example Bus16, Bus16->Bus15(1), Bus31-G1, or Bus3-L1.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getNetworkEntity !== 'function') {
+        return { ok: false, error: 'this bridge has no getNetworkEntity entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const entityType = typeof args.entityType === 'string' ? args.entityType.trim() : ''
+      if (entityType === '') return { ok: false, error: 'entityType is required', source: 'argument' }
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      if (id === '') return { ok: false, error: 'id is required', source: 'argument' }
+      const parsed = JSON.parse(await prepared.bridge.getNetworkEntity(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, entityType, id))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getNeighborhoodTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_neighborhood',
+    title: 'InterPSS neighborhood',
+    description:
+      'Read the buses, branches, generators, and loads within N hops of the live-network object named by ' +
+      'entityType and InterPSS ID. IDs are unique only within an entity type, so the lookup searches only ' +
+      'objects of entityType. ' +
+      'hops defaults to 1 and cannot exceed 2. An optional outageBranchId removes that branch from the walk ' +
+      'without mutating the network. Branch IDs accept either endpoint order. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['entityType', 'id'],
+      properties: {
+        entityType: {
+          type: 'string',
+          enum: NEIGHBORHOOD_ENTITY_TYPES,
+          description: 'Type of the object to walk from, for example Bus or Branch.',
+        },
+        id: { type: 'string', description: 'InterPSS ID of the object to walk from, for example Bus16 or Bus16->Bus15(1).' },
+        hops: { type: 'integer', description: 'Hop limit, default 1, maximum 2.' },
+        outageBranchId: { type: 'string', description: 'Optional branch ID to treat as outaged during the walk.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getNeighborhood !== 'function') {
+        return { ok: false, error: 'this bridge has no getNeighborhood entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const entityType = typeof args.entityType === 'string' ? args.entityType.trim() : ''
+      if (entityType === '') return { ok: false, error: 'entityType is required', source: 'argument' }
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      if (id === '') return { ok: false, error: 'id is required', source: 'argument' }
+      const hops = typeof args.hops === 'number' && Number.isInteger(args.hops) ? args.hops : 1
+      const outage = typeof args.outageBranchId === 'string' ? args.outageBranchId : ''
+      const parsed = JSON.parse(await prepared.bridge.getNeighborhood(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, entityType, id, hops, outage))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getContingencyContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_contingency_context',
+    title: 'InterPSS contingency context',
+    description:
+      'Read contingency rows at or above minLoadingPct (default 100), with the outage ID, monitored branch ID, ' +
+      'DC post-contingency flow in MW, rating basis, rating provider, ' +
+      'and whether the live network fingerprint still matches the CA sidecar. When the sidecar is ' +
+      'present, the reply adds the run scanThresholdPct and the screened contingencies and monitoredBranches counts. Cite outage ID and ' +
+      'monitored branch ID; parallel CA can change CSV row order. includeHighCgsfGenerators adds highCgsfGenerators ' +
+      'to each row: every in-service generator with abs(CGSF) above cgsfThreshold (default 0.05) for that outage, strongest first. ' +
+      'A positive loadingFactor means the generator adds to the loading. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        monitoredBranchId: { type: 'string', description: 'Optional monitored branch ID. Reversed endpoint order is accepted.' },
+        outageBranchId: { type: 'string', description: 'Optional outage branch ID. Reversed endpoint order is accepted.' },
+        minLoadingPct: { type: 'number', description: 'Minimum loading percent to include. Default 100.' },
+        includeHighCgsfGenerators: {
+          type: 'boolean',
+          description: 'Add the generators with abs(CGSF) above cgsfThreshold to each row. Default false.',
+        },
+        cgsfThreshold: {
+          type: 'number',
+          description: 'Absolute CGSF a generator must exceed to be listed. Default 0.05. Supplying it turns on includeHighCgsfGenerators.',
+        },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      const hasThreshold = args.cgsfThreshold !== undefined && args.cgsfThreshold !== null
+      if (hasThreshold && !(typeof args.cgsfThreshold === 'number' && Number.isFinite(args.cgsfThreshold) && args.cgsfThreshold >= 0)) {
+        return { ok: false, error: 'cgsfThreshold must be a finite number of at least 0', source: 'argument' }
+      }
+      if (hasThreshold && args.includeHighCgsfGenerators === false) {
+        return { ok: false, error: 'cgsfThreshold needs includeHighCgsfGenerators', source: 'argument' }
+      }
+      const withCgsf = hasThreshold || args.includeHighCgsfGenerators === true
+      const entry = withCgsf ? 'getContingencyContextWithCgsf' : 'getContingencyContext'
+      if (typeof prepared.bridge[entry] !== 'function') {
+        return { ok: false, error: 'this bridge has no ' + entry + ' entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const { parent, stem } = casePartsOf(prepared.target.input)
+      const monitored = typeof args.monitoredBranchId === 'string' ? args.monitoredBranchId : ''
+      const outage = typeof args.outageBranchId === 'string' ? args.outageBranchId : ''
+      const minLoading = typeof args.minLoadingPct === 'number' && Number.isFinite(args.minLoadingPct)
+        ? args.minLoadingPct
+        : 100
+      const callArgs = [
+        prepared.target.format,
+        prepared.root + '/wspace/' + prepared.target.input,
+        prepared.root + '/wspace/' + parent + '/result',
+        stem,
+        monitored,
+        outage,
+        minLoading]
+      if (withCgsf) callArgs.push(hasThreshold ? args.cgsfThreshold : 0.05)
+      const parsed = JSON.parse(await prepared.bridge[entry](...callArgs))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getVoltageContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_voltage_context',
+    title: 'InterPSS voltage context',
+    description:
+      'Read solved bus voltage magnitude in pu against a stated band. Default band is NERC P0 0.95-1.05. ' +
+      'band may be nerc_p0, nerc_p1 (0.90-1.05), or case (the bus vLimit). Optional vMinPu/vMaxPu override the band. ' +
+      'If id is omitted, return every active bus outside the band. Requires a converged AC load flow. Read-only. ' +
+      LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', description: 'Optional bus ID. Omit to list buses outside the band.' },
+        band: { type: 'string', description: 'nerc_p0 (default), nerc_p1, or case.' },
+        vMinPu: { type: 'number', description: 'Optional custom lower voltage limit in pu.' },
+        vMaxPu: { type: 'number', description: 'Optional custom upper voltage limit in pu.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getVoltageContext !== 'function') {
+        return { ok: false, error: 'this bridge has no getVoltageContext entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      const band = typeof args.band === 'string' ? args.band : ''
+      const vMin = typeof args.vMinPu === 'number' && Number.isFinite(args.vMinPu) ? args.vMinPu : null
+      const vMax = typeof args.vMaxPu === 'number' && Number.isFinite(args.vMaxPu) ? args.vMaxPu : null
+      const parsed = JSON.parse(await prepared.bridge.getVoltageContext(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, id, band, vMin, vMax))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getSensitivityTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_sensitivity',
+    title: 'InterPSS sensitivity',
+    description:
+      'Read a linear sensitivity on the live network. type QVOLTAGE returns dV/dQ in pu/pu and needs a converged AC load flow. ' +
+      'type BRANCH_FLOW returns the DC PTDF of a monitored branch for P injection at a bus or generator. ' +
+      'Optional withdrawId makes a transfer PTDF. Swing-bus injection returns PTDF 0. ' +
+      'type CGSF returns the combined generator shift factor: the change in post-outage flow on monitorId for P injection, ' +
+      'with the required outageBranchId outaged. It is relative to the reference bus unless withdrawId is given. ' +
+      'Align its sign with the post-contingency flow before ranking generators. ' +
+      'With targetMinPu and targetMaxPu, QVOLTAGE adds a loadQSizing estimate toward the band midpoint. ' +
+      'That estimate is a B″ first cut that needs AC confirmation. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type', 'injectId', 'monitorId'],
+      properties: {
+        type: { type: 'string', enum: ['QVOLTAGE', 'BRANCH_FLOW', 'CGSF'], description: 'QVOLTAGE, BRANCH_FLOW, or CGSF.' },
+        injectId: { type: 'string', description: 'Bus, generator, or load ID of the injection.' },
+        monitorId: { type: 'string', description: 'Monitor bus ID for QVOLTAGE, or branch ID for BRANCH_FLOW and CGSF.' },
+        outageBranchId: { type: 'string', description: 'Outaged branch ID. Required for CGSF and not used by other types.' },
+        withdrawId: { type: 'string', description: 'Optional withdrawal bus or generator for a transfer PTDF or CGSF.' },
+        targetMinPu: { type: 'number', description: 'Optional lower edge of a target voltage band in pu for load-Q sizing.' },
+        targetMaxPu: { type: 'number', description: 'Optional upper edge of a target voltage band in pu for load-Q sizing.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getSensitivity !== 'function') {
+        return { ok: false, error: 'this bridge has no getSensitivity entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const type = typeof args.type === 'string' ? args.type.trim() : ''
+      const injectId = typeof args.injectId === 'string' ? args.injectId.trim() : ''
+      const monitorId = typeof args.monitorId === 'string' ? args.monitorId.trim() : ''
+      const withdrawId = typeof args.withdrawId === 'string' ? args.withdrawId.trim() : ''
+      if (type === '' || injectId === '' || monitorId === '') {
+        return { ok: false, error: 'type, injectId, and monitorId are required', source: 'argument' }
+      }
+      const absCase = prepared.root + '/wspace/' + prepared.target.input
+      const targetMin = typeof args.targetMinPu === 'number' && Number.isFinite(args.targetMinPu) ? args.targetMinPu : null
+      const targetMax = typeof args.targetMaxPu === 'number' && Number.isFinite(args.targetMaxPu) ? args.targetMaxPu : null
+      const outageBranchId = typeof args.outageBranchId === 'string' ? args.outageBranchId.trim() : ''
+      if (type.toUpperCase() === 'CGSF') {
+        if (outageBranchId === '') return { ok: false, error: 'outageBranchId is required for CGSF', source: 'argument' }
+        if (targetMin !== null || targetMax !== null) {
+          return { ok: false, error: 'a target voltage band applies only to QVOLTAGE', source: 'argument' }
+        }
+        if (typeof prepared.bridge.getCgsfSensitivity !== 'function') {
+          return { ok: false, error: 'this bridge has no getCgsfSensitivity entry point; rebuild the uber JAR', source: prepared.source }
+        }
+        const cgsf = JSON.parse(await prepared.bridge.getCgsfSensitivity(
+          prepared.target.format, absCase, injectId, monitorId, withdrawId, outageBranchId))
+        return jsonToolResult(cgsf, prepared.source, prepared.target)
+      }
+      if (outageBranchId !== '') return { ok: false, error: 'outageBranchId applies only to CGSF', source: 'argument' }
+      if (targetMin !== null || targetMax !== null) {
+        if (typeof prepared.bridge.getSensitivityWithBand !== 'function') {
+          return { ok: false, error: 'this bridge has no getSensitivityWithBand entry point; rebuild the uber JAR', source: prepared.source }
+        }
+        const sized = JSON.parse(await prepared.bridge.getSensitivityWithBand(
+          prepared.target.format, absCase, type, injectId, monitorId, withdrawId, targetMin, targetMax))
+        return jsonToolResult(sized, prepared.source, prepared.target)
+      }
+      const parsed = JSON.parse(await prepared.bridge.getSensitivity(
+        prepared.target.format, absCase, type, injectId, monitorId, withdrawId))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getRedispatchContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_redispatch_context',
+    title: 'InterPSS redispatch context',
+    description:
+      'Read contingency rows at or above minLoadingPct (default 100), each with highCgsfGenerators: the in-service ' +
+      'generators whose abs(CGSF) is above cgsfThreshold (default 0.05), strongest first. Each generator has CGSF, ' +
+      'loadingFactor, and P headroom in pu. A positive loadingFactor means it adds to the loading. ' +
+      'Does not run OptAdj. Reports whether the CA sidecar fingerprint still matches the live network. Read-only. ' +
+      LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        monitoredBranchId: { type: 'string', description: 'Optional monitored branch ID. Reversed endpoint order is accepted.' },
+        outageBranchId: { type: 'string', description: 'Optional outage branch ID. Reversed endpoint order is accepted.' },
+        minLoadingPct: { type: 'number', description: 'Minimum loading percent to include. Default 100.' },
+        cgsfThreshold: { type: 'number', description: 'Absolute CGSF a generator must exceed to be listed. Default 0.05.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getRedispatchContext !== 'function') {
+        return { ok: false, error: 'this bridge has no getRedispatchContext entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const cgsfThreshold = args.cgsfThreshold === undefined || args.cgsfThreshold === null ? 0.05 : args.cgsfThreshold
+      if (!(typeof cgsfThreshold === 'number' && Number.isFinite(cgsfThreshold) && cgsfThreshold >= 0)) {
+        return { ok: false, error: 'cgsfThreshold must be a finite number of at least 0', source: 'argument' }
+      }
+      const { parent, stem } = casePartsOf(prepared.target.input)
+      const monitored = typeof args.monitoredBranchId === 'string' ? args.monitoredBranchId : ''
+      const outage = typeof args.outageBranchId === 'string' ? args.outageBranchId : ''
+      const minLoading = typeof args.minLoadingPct === 'number' && Number.isFinite(args.minLoadingPct)
+        ? args.minLoadingPct
+        : 100
+      const parsed = JSON.parse(await prepared.bridge.getRedispatchContext(
+        prepared.target.format,
+        prepared.root + '/wspace/' + prepared.target.input,
+        prepared.root + '/wspace/' + parent + '/result',
+        stem,
+        monitored,
+        outage,
+        minLoading,
+        cgsfThreshold))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getSubstationTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_substation',
+    title: 'InterPSS substation',
+    description:
+      'Read node-breaker substation connectivity: nodes, switches, equipment terminals, and planning buses. ' +
+      'Accepts a substation ID or unique name. Omit id to list substations. Fails when the case is not a node-breaker model. ' +
+      'Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', description: 'Substation ID or unique name, for example 1 or STATION 1. Omit to list all.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getSubstation !== 'function') {
+        return { ok: false, error: 'this bridge has no getSubstation entry point; rebuild the uber JAR', source: prepared.source }
+      }
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      const parsed = JSON.parse(await prepared.bridge.getSubstation(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, id))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+// The settings the next ACLF, CA, and OptAdj runs would use, resolved by the same
+// helpers those runs call.
+async function studyRunConfigs(ctx, root, caseInput) {
+  const { parent } = casePartsOf(caseInput)
+  const fs = ctx.get('fs')
+  const aclfPath = await resolveAclfConfigPath(ctx, root, caseInput)
+  const projectAclf = root + '/config/aclf_run.json'
+  const aclf = { kind: 'aclf', source: 'default', settings: DEFAULT_ACLF_CONFIG }
+  if (fs !== undefined) {
+    let text = null
+    try {
+      text = await fs.readText(await fs.resolve(aclfPath))
+    } catch (e) {}
+    if (text !== null) {
+      aclf.source = aclfPath === projectAclf ? 'project' : 'case'
+      aclf.path = aclfPath
+      try {
+        const parsed = JSON.parse(text)
+        aclf.settings = parsed && typeof parsed === 'object' ? parsed : {}
+      } catch (e) {
+        aclf.settings = {}
+        aclf.error = aclfPath + ' is not valid JSON'
+      }
+    }
+  }
+  const entry = (kind, resolved, path) => {
+    if (!resolved.ok) return { kind: kind, source: 'case', path: path, settings: {}, error: resolved.error }
+    const out = { kind: kind, source: resolved.source, settings: resolved.config }
+    if (resolved.source === 'case') out.path = path
+    return out
+  }
+  const ca = entry('ca', await resolveCaRunConfig(ctx, root, parent, undefined), caConfigPath(root, parent))
+  const optadj = entry('optadj', await resolveOptAdjRunConfig(ctx, root, parent, undefined), optAdjConfigPath(root, parent))
+  if (optadj.error === undefined) {
+    const type = resolveOptAdjType(optadj.settings[OPTADJ_MODE_KEY], optadj.settings.contingencyFile)
+    optadj.defaultOptAdjType = type
+    optadj.settings = optAdjConfigPayload(optadj.settings, type)
+  }
+  return { aclf: aclf, ca: ca, optadj: optadj }
+}
+
+function missingBridgeEntry(prepared, method) {
+  return { ok: false, error: 'this bridge has no ' + method + ' entry point; rebuild the uber JAR', source: prepared.source }
+}
+
+function getStudyContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_study_context',
+    title: 'InterPSS study context',
+    description:
+      'Read the state of a study: the active network, whether a working copy exists, the effective ACLF, CA, and ' +
+      'OptAdj settings and where each came from, the result, report, and diagram files present, the thresholds each ' +
+      'process applies, and readiness for CA and OptAdj. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared) {
+      if (typeof prepared.bridge.getStudyContext !== 'function') return missingBridgeEntry(prepared, 'getStudyContext')
+      const { parent, stem } = casePartsOf(prepared.target.input)
+      const configs = await studyRunConfigs(ctx, prepared.root, prepared.target.input)
+      const parsed = JSON.parse(await prepared.bridge.getStudyContext(
+        prepared.target.format,
+        prepared.root + '/wspace/' + prepared.target.input,
+        prepared.root,
+        prepared.root + '/wspace/' + parent + '/result',
+        stem,
+        JSON.stringify(configs)))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getAclfContextTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_aclf_context',
+    title: 'InterPSS ACLF context',
+    description:
+      'Read evidence about the present AC state: convergence and mismatch, reactive balance in MVAr, generators at ' +
+      'Q limits, loads served below their specified value, and angle spread. An optional bus id adds the connected ' +
+      'branches with their solved and approximate voltage drop. Reports evidence and leaves the diagnosis to the caller. ' +
+      'Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', description: 'Optional bus ID whose connected branches are reported.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getAclfContext !== 'function') return missingBridgeEntry(prepared, 'getAclfContext')
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      const parsed = JSON.parse(await prepared.bridge.getAclfContext(
+        prepared.target.format, prepared.root + '/wspace/' + prepared.target.input, prepared.root, id))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
+}
+
+function getOptAdjResultTool(ctx) {
+  return readQueryTool(ctx, {
+    name: 'ipss_onto_get_optadj_result',
+    title: 'InterPSS OptAdj result',
+    description:
+      'Read the last OptAdj generator and branch tables in MW on rating A, split by loadingType. Reports whether the ' +
+      'live dispatch matches genP + adjP. The mode and thresholds of that run are unknown because the CSVs do not ' +
+      'record them. Reads the working copy results when a copy exists. Does not run OptAdj. Read-only. ' + LOAD_FIRST_HINT,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        loadingType: { type: 'string', description: 'Optional branch family: Basecase or N-1. Omit for both.' },
+        case: CASE_ARG,
+      },
+    },
+    async run(prepared, args) {
+      if (typeof prepared.bridge.getOptAdjResult !== 'function') return missingBridgeEntry(prepared, 'getOptAdjResult')
+      const { parent, stem } = casePartsOf(prepared.target.input)
+      const loadingType = typeof args.loadingType === 'string' ? args.loadingType.trim() : ''
+      const parsed = JSON.parse(await prepared.bridge.getOptAdjResult(
+        prepared.target.format,
+        prepared.root + '/wspace/' + prepared.target.input,
+        prepared.root + '/wspace/' + parent + '/result',
+        stem,
+        loadingType))
+      return jsonToolResult(parsed, prepared.source, prepared.target)
+    },
+  })
 }
 
 // The chat tool definitions, in registration order. `apply` registers them on
@@ -5181,6 +5714,16 @@ export function createChatToolDefinitions(ctx) {
     runGvyTool(ctx),
     runCaTool(ctx),
     caseOptAdjTool(ctx),
+    getNetworkEntityTool(ctx),
+    getNeighborhoodTool(ctx),
+    getContingencyContextTool(ctx),
+    getVoltageContextTool(ctx),
+    getSensitivityTool(ctx),
+    getRedispatchContextTool(ctx),
+    getSubstationTool(ctx),
+    getStudyContextTool(ctx),
+    getAclfContextTool(ctx),
+    getOptAdjResultTool(ctx),
   ]
 }
 
@@ -5272,6 +5815,100 @@ export function createJavaBridgeProvider() {
     async summarize(scope, sortRule, numRec, root) {
       const bridge = await ensureBridge(root || rootFor(''))
       return bridge.summarize(scope, sortRule, numRec)
+    },
+    async getNetworkEntity(format, absCase, entityType, id) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getNetworkEntity !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getNetworkEntity entry point; rebuild the uber JAR' })
+      }
+      return bridge.getNetworkEntity(format, absCase, entityType, id)
+    },
+    async getNeighborhood(format, absCase, entityType, id, hops, outageBranchId) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getNeighborhood !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getNeighborhood entry point; rebuild the uber JAR' })
+      }
+      return bridge.getNeighborhood(format, absCase, entityType, id, hops, outageBranchId || '')
+    },
+    async getContingencyContext(format, absCase, absResults, stem, monitoredBranchId, outageBranchId, minLoadingPct) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getContingencyContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getContingencyContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getContingencyContext(format, absCase, absResults, stem,
+        monitoredBranchId || '', outageBranchId || '', minLoadingPct)
+    },
+    async getContingencyContextWithCgsf(format, absCase, absResults, stem, monitoredBranchId, outageBranchId, minLoadingPct, cgsfThreshold) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getContingencyContextWithCgsf !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getContingencyContextWithCgsf entry point; rebuild the uber JAR' })
+      }
+      return bridge.getContingencyContextWithCgsf(format, absCase, absResults, stem,
+        monitoredBranchId || '', outageBranchId || '', minLoadingPct, cgsfThreshold)
+    },
+    async getVoltageContext(format, absCase, busId, band, vMinPu, vMaxPu) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getVoltageContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getVoltageContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getVoltageContext(format, absCase, busId || '', band || '', vMinPu, vMaxPu)
+    },
+    async getSensitivity(format, absCase, type, injectId, monitorId, withdrawId) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getSensitivity !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getSensitivity entry point; rebuild the uber JAR' })
+      }
+      return bridge.getSensitivity(format, absCase, type, injectId, monitorId, withdrawId || '')
+    },
+    async getRedispatchContext(format, absCase, absResults, stem, monitoredBranchId, outageBranchId, minLoadingPct, cgsfThreshold) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getRedispatchContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getRedispatchContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getRedispatchContext(format, absCase, absResults, stem,
+        monitoredBranchId || '', outageBranchId || '', minLoadingPct, cgsfThreshold)
+    },
+    async getSubstation(format, absCase, id) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getSubstation !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getSubstation entry point; rebuild the uber JAR' })
+      }
+      return bridge.getSubstation(format, absCase, id || '')
+    },
+    async getSensitivityWithBand(format, absCase, type, injectId, monitorId, withdrawId, targetMinPu, targetMaxPu) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getSensitivityWithBand !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getSensitivityWithBand entry point; rebuild the uber JAR' })
+      }
+      return bridge.getSensitivityWithBand(format, absCase, type, injectId, monitorId, withdrawId || '', targetMinPu, targetMaxPu)
+    },
+    async getCgsfSensitivity(format, absCase, injectId, monitorId, withdrawId, outageBranchId) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getCgsfSensitivity !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getCgsfSensitivity entry point; rebuild the uber JAR' })
+      }
+      return bridge.getCgsfSensitivity(format, absCase, injectId, monitorId, withdrawId || '', outageBranchId)
+    },
+    async getStudyContext(format, absCase, absRoot, absResults, stem, runConfigsJson) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getStudyContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getStudyContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getStudyContext(format, absCase, absRoot, absResults, stem, runConfigsJson || '')
+    },
+    async getAclfContext(format, absCase, absRoot, busId) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getAclfContext !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getAclfContext entry point; rebuild the uber JAR' })
+      }
+      return bridge.getAclfContext(format, absCase, absRoot, busId || '')
+    },
+    async getOptAdjResult(format, absCase, absResults, stem, loadingType) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getOptAdjResult !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getOptAdjResult entry point; rebuild the uber JAR' })
+      }
+      return bridge.getOptAdjResult(format, absCase, absResults, stem, loadingType || '')
     },
     // Deep-copy the held base case into the working-copy slot (jsonCopy). Later
     // bridge reads/mutations prefer that copy until a load/reload clears it.

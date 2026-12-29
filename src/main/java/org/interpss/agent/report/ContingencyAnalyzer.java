@@ -106,12 +106,15 @@ public final class ContingencyAnalyzer {
     }
 
     public static ContingencyResults analyzeResults(List<Map<String, String>> contingencyData, ReportConfig cfg) {
-        if (contingencyData == null || contingencyData.isEmpty()) {
+        if (contingencyData == null) {
             return null;
         }
 
         double overloadPct = cfg.dbl("thermal", "overload_pct", 100);
         double severePct = cfg.dbl("thermal", "severe_pct", 120);
+        if (contingencyData.isEmpty()) {
+            return new ContingencyResults(List.of(), List.of(), 0, 0, 0, true, List.of());
+        }
 
         List<ContingencyOverload> overloads = new ArrayList<>();
         List<ContingencyOverload> severeOverloads = new ArrayList<>();

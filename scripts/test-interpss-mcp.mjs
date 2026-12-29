@@ -10,8 +10,8 @@
 //   1. the tarball actually contains lib/mcp.js and lib/headless.js — a missing
 //      `files` entry ships a plugin whose server cannot start, and no static
 //      read of the source can catch that;
-//   2. the server completes an MCP handshake over stdio and lists the same 8
-//      tools the DSH agent gets, with their JSON Schemas;
+//   2. the server completes an MCP handshake over stdio and lists the same
+//      chat tools the DSH agent gets, with their JSON Schemas;
 //   3. a real simulation round trip runs through the MCP layer: load IEEE 14,
 //      copy it, solve the copy, read the network info;
 //   4. bad calls come back as isError without killing the server;
@@ -63,7 +63,7 @@ try {
 
   const installed = join(installDir, 'node_modules', '@deepseek-ai', 'dsh-interpss');
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
-  check('the installed package is 1.1.0', manifest.version === '1.1.0', manifest.version);
+  check('the installed package is 1.2.0', manifest.version === '1.2.0', manifest.version);
   check('the tarball ships the MCP entry', existsSync(join(installed, 'lib', 'mcp.js')));
   check('the tarball ships the headless context', existsSync(join(installed, 'lib', 'headless.js')));
   check('the tarball declares the interpss-mcp bin',
@@ -157,8 +157,18 @@ async function drive() {
     'interpss_run_gvy',
     'interpss_run_ca',
     'interpss_case_optadj',
+    'ipss_onto_get_network_entity',
+    'ipss_onto_get_neighborhood',
+    'ipss_onto_get_contingency_context',
+    'ipss_onto_get_voltage_context',
+    'ipss_onto_get_sensitivity',
+    'ipss_onto_get_redispatch_context',
+    'ipss_onto_get_substation',
+    'ipss_onto_get_study_context',
+    'ipss_onto_get_aclf_context',
+    'ipss_onto_get_optadj_result',
   ];
-  check('tools/list serves the 8 chat tools in order',
+  check('tools/list serves the chat tools in order',
     tools.length === expected.length && tools.every((tool, index) => tool.name === expected[index]),
     tools.map((tool) => tool.name).join(', '));
   check('every tool carries a description and a JSON Schema',
@@ -206,6 +216,84 @@ async function drive() {
   check('network_info answers from the held case', /14/.test(infoText) && /bus/i.test(infoText),
     infoText.slice(0, 120));
 
+  const query = async (name, args) => {
+    const reply = await callTool(name, args);
+    return (reply && reply.structuredContent) || {};
+  };
+  const entity = await query('ipss_onto_get_network_entity', { entityType: 'Bus', id: 'Bus1' });
+  check('get_network_entity reads an object of the requested entityType',
+    entity.ok === true && entity.type === 'Bus' && entity.id === 'Bus1' && entity.contractVersion === 5,
+    JSON.stringify(entity).slice(0, 300));
+  const untyped = await callTool('ipss_onto_get_network_entity', { id: 'Bus1' });
+  check('get_network_entity requires entityType',
+    Boolean(untyped) && untyped.isError === true && /missing required argument: entityType/.test(String(untyped.content[0].text)),
+    untyped && untyped.content ? String(untyped.content[0].text).slice(0, 120) : 'no result');
+  const neighborhood = await query('ipss_onto_get_neighborhood', { entityType: 'Bus', id: 'Bus1', hops: 1 });
+  check('get_neighborhood walks from an object of the requested entityType',
+    neighborhood.ok === true && neighborhood.type === 'Bus' && neighborhood.id === 'Bus1' && neighborhood.buses.length > 1,
+    JSON.stringify(neighborhood).slice(0, 300));
+  const untypedNeighborhood = await callTool('ipss_onto_get_neighborhood', { id: 'Bus1' });
+  check('get_neighborhood requires entityType',
+    Boolean(untypedNeighborhood) && untypedNeighborhood.isError === true
+      && /missing required argument: entityType/.test(String(untypedNeighborhood.content[0].text)),
+    untypedNeighborhood && untypedNeighborhood.content ? String(untypedNeighborhood.content[0].text).slice(0, 120) : 'no result');
+  const study = await query('ipss_onto_get_study_context', {});
+  check('get_study_context reports the copy and the resolved run settings',
+    study.ok === true && study.workingCopyExists === true && study.vocabularyVersion === 2
+    && ['case', 'project'].indexOf(study.runConfigs.aclf.source) >= 0
+    && ['case', 'suggested'].indexOf(study.runConfigs.ca.source) >= 0
+    && typeof study.runConfigs.optadj.defaultOptAdjType === 'string'
+    && study.resultSets.some((set) => set.net === 'copy' && set.files.indexOf('ieee14_copy_DF_bus.csv') >= 0),
+    JSON.stringify(study).slice(0, 300));
+  const aclfContext = await query('ipss_onto_get_aclf_context', { id: 'Bus14' });
+  check('get_aclf_context reports the reactive balance and the bus branches',
+    aclfContext.ok === true && aclfContext.converged === true
+    && Math.abs(aclfContext.reactiveBalance.residualMvar) < 0.1 && aclfContext.bus.branches.length === 2,
+    JSON.stringify(aclfContext).slice(0, 300));
+  const sized = await query('ipss_onto_get_sensitivity',
+    { type: 'QVOLTAGE', injectId: 'Bus14', monitorId: 'Bus14', targetMinPu: 0.95, targetMaxPu: 1.05 });
+  check('get_sensitivity adds a load-Q sizing estimate for a target band',
+    sized.ok === true && sized.loadQSizing && sized.loadQSizing.needsAcConfirmation === true,
+    JSON.stringify(sized).slice(0, 300));
+  const cgsf = await query('ipss_onto_get_sensitivity',
+    { type: 'CGSF', injectId: 'Bus3', monitorId: 'Bus2->Bus3(1)', outageBranchId: 'Bus2->Bus4(1)' });
+  check('get_sensitivity returns CGSF for an outage branch',
+    cgsf.ok === true && cgsf.type === 'CGSF' && cgsf.outageBranchId === 'Bus2->Bus4(1)'
+    && Math.abs(cgsf.value - (cgsf.gsfMonitor + cgsf.gsfOutage * cgsf.lodf)) < 1e-9,
+    JSON.stringify(cgsf).slice(0, 300));
+  const misplaced = await query('ipss_onto_get_sensitivity',
+    { type: 'BRANCH_FLOW', injectId: 'Bus3', monitorId: 'Bus2->Bus3(1)', outageBranchId: 'Bus2->Bus4(1)' });
+  check('get_sensitivity rejects outageBranchId outside CGSF',
+    misplaced.ok === false && /outageBranchId applies only to CGSF/.test(String(misplaced.error)),
+    JSON.stringify(misplaced).slice(0, 300));
+  const contingencyTool = tools.find((tool) => tool.name === 'ipss_onto_get_contingency_context');
+  check('get_contingency_context offers the includeHighCgsfGenerators flag',
+    Boolean(contingencyTool) && contingencyTool.inputSchema.properties.includeHighCgsfGenerators.type === 'boolean');
+  const highCgsf = await query('ipss_onto_get_contingency_context', { includeHighCgsfGenerators: true, minLoadingPct: 0 });
+  check('get_contingency_context accepts includeHighCgsfGenerators',
+    highCgsf.errorCode === 'MISSING_RESULTS'
+      || (highCgsf.ok === true && highCgsf.cgsfThreshold === 0.05
+        && highCgsf.rows.every((row) => row.highCgsfGenerators || row.cgsfError)),
+    JSON.stringify(highCgsf).slice(0, 300));
+  const thresholded = await query('ipss_onto_get_contingency_context', { cgsfThreshold: 0.2, minLoadingPct: 0 });
+  check('get_contingency_context uses the given cgsfThreshold',
+    thresholded.errorCode === 'MISSING_RESULTS' || (thresholded.ok === true && thresholded.cgsfThreshold === 0.2),
+    JSON.stringify(thresholded).slice(0, 300));
+  const badThreshold = await query('ipss_onto_get_contingency_context', { cgsfThreshold: -1 });
+  check('get_contingency_context rejects a negative cgsfThreshold',
+    badThreshold.ok === false && /cgsfThreshold/.test(String(badThreshold.error)),
+    JSON.stringify(badThreshold).slice(0, 300));
+  const redispatch = await query('ipss_onto_get_redispatch_context', { minLoadingPct: 0 });
+  check('get_redispatch_context lists high CGSF generators',
+    redispatch.errorCode === 'MISSING_RESULTS'
+      || (redispatch.ok === true && redispatch.sensitivity === 'CGSF' && redispatch.cgsfThreshold === 0.05
+        && redispatch.rows.every((row) => row.highCgsfGenerators || row.cgsfError)),
+    JSON.stringify(redispatch).slice(0, 300));
+  const optadjResult = await query('ipss_onto_get_optadj_result', {});
+  check('get_optadj_result answers with the query contract',
+    optadjResult.contractVersion === 5 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
+    JSON.stringify(optadjResult).slice(0, 300));
+
   const unknown = await callTool('interpss_no_such_tool', {});
   check('an unknown tool is an error result, not a crash',
     Boolean(unknown) && unknown.isError === true && /Unknown tool/.test(String(unknown.content[0].text)));
@@ -217,7 +305,7 @@ async function drive() {
 
   const stillAlive = await client.request('tools/list', {});
   check('the server survives the error calls',
-    Boolean(stillAlive.result) && Array.isArray(stillAlive.result.tools) && stillAlive.result.tools.length === 8);
+    Boolean(stillAlive.result) && Array.isArray(stillAlive.result.tools) && stillAlive.result.tools.length === expected.length);
 
   check('stdout carried nothing but JSON-RPC frames', client.noise().length === 0,
     client.noise().slice(0, 3).join(' | ').slice(0, 300));

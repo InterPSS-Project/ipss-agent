@@ -7,6 +7,11 @@ import java.nio.file.Paths;
 
 import org.interpss.agent.input.NetworkLoader;
 import org.interpss.agent.model.SimuModelRepository;
+import org.interpss.agent.query.NetworkQuery;
+import org.interpss.agent.query.ProcessQuery;
+import org.interpss.agent.query.QueryContract;
+import org.interpss.agent.query.QueryException;
+import org.interpss.agent.query.StudyQuery;
 import org.interpss.agent.report.ReportRunner;
 import org.interpss.agent.report.ReportType;
 import org.interpss.agent.runner.AclfRunner;
@@ -436,6 +441,230 @@ public final class IpssAgentBridge {
         } catch (Exception e) {
             return error(e);
         }
+    }
+
+    /**
+     * Read-only lookup of one live-network object by entity type and InterPSS ID.
+     * Branch IDs accept either endpoint order and return the canonical directional ID.
+     */
+    public synchronized String getNetworkEntity(String format, String absoluteCasePath,
+            String entityType, String id) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(NetworkQuery.entity(net, queryContext(), entityType, id));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    /**
+     * Read-only neighborhood of the object named by entity type and InterPSS ID:
+     * a bus, branch, generator, load, substation, or node. {@code hops} is limited
+     * to {@link NetworkQuery#MAX_HOPS}. An optional outage branch is removed from
+     * the topology walk without mutating the network.
+     */
+    public synchronized String getNeighborhood(String format, String absoluteCasePath, String entityType,
+            String id, int hops, String outageBranchId) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(NetworkQuery.neighborhood(net, queryContext(), entityType, id, hops,
+                    outageBranchId));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    /**
+     * Contingency rows at or above {@code minLoadingPct}, with rating basis
+     * and a stale-result check against the live network.
+     */
+    public synchronized String getContingencyContext(String format, String absoluteCasePath,
+            String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct) {
+        return contingencyContext(format, absoluteCasePath, absoluteResultsDir, stem, monitoredBranchId,
+                outageBranchId, minLoadingPct, null);
+    }
+
+    /** As {@link #getContingencyContext}, with each row's generators above {@code cgsfThreshold}. */
+    public synchronized String getContingencyContextWithCgsf(String format, String absoluteCasePath,
+            String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct, double cgsfThreshold) {
+        return contingencyContext(format, absoluteCasePath, absoluteResultsDir, stem, monitoredBranchId,
+                outageBranchId, minLoadingPct, cgsfThreshold);
+    }
+
+    private String contingencyContext(String format, String absoluteCasePath,
+            String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct, Double cgsfThreshold) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            boolean onCopy = repo.getAclfNetCopy() != null;
+            Path baseDir = Paths.get(absoluteResultsDir);
+            Path copyDir = baseDir.resolve("copied");
+            String copyStem = stem + "_copy";
+            // Prefer the copy's own CA table; fall back to the base case's table when the copy
+            // has none (the table's fingerprint still decides mayBeStale against the live net).
+            Path resultsDir;
+            String outputStem;
+            if (onCopy && Files.isRegularFile(copyDir.resolve(copyStem + "_DF_contingency.csv"))) {
+                resultsDir = copyDir;
+                outputStem = copyStem;
+            } else {
+                resultsDir = baseDir;
+                outputStem = stem;
+            }
+            if (cgsfThreshold != null) {
+                return GSON.toJson(StudyQuery.contingencyContextWithCgsf(net, queryContext(), resultsDir,
+                        outputStem, monitoredBranchId, outageBranchId, minLoadingPct, cgsfThreshold));
+            }
+            return GSON.toJson(NetworkQuery.contingencyContext(net, queryContext(), resultsDir,
+                    outputStem, monitoredBranchId, outageBranchId, minLoadingPct));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getVoltageContext(String format, String absoluteCasePath, String busId,
+            String band, Double vMinPu, Double vMaxPu) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(StudyQuery.voltageContext(net, queryContext(), busId, band, vMinPu, vMaxPu));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getSensitivity(String format, String absoluteCasePath, String type,
+            String injectId, String monitorId, String withdrawId) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(StudyQuery.sensitivity(net, queryContext(), type, injectId, monitorId, withdrawId));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getRedispatchContext(String format, String absoluteCasePath,
+            String absoluteResultsDir, String stem, String monitoredBranchId, String outageBranchId,
+            double minLoadingPct, double cgsfThreshold) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            boolean onCopy = repo.getAclfNetCopy() != null;
+            Path baseDir = Paths.get(absoluteResultsDir);
+            Path copyDir = baseDir.resolve("copied");
+            String copyStem = stem + "_copy";
+            // Prefer the copy's own CA table; fall back to the base case's table when the copy
+            // has none (the table's fingerprint still decides mayBeStale against the live net).
+            Path resultsDir;
+            String outputStem;
+            if (onCopy && Files.isRegularFile(copyDir.resolve(copyStem + "_DF_contingency.csv"))) {
+                resultsDir = copyDir;
+                outputStem = copyStem;
+            } else {
+                resultsDir = baseDir;
+                outputStem = stem;
+            }
+            return GSON.toJson(StudyQuery.redispatchContext(net, queryContext(), resultsDir,
+                    outputStem, monitoredBranchId, outageBranchId, minLoadingPct, cgsfThreshold));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getSubstation(String format, String absoluteCasePath, String id) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(StudyQuery.substation(net, queryContext(), id));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getSensitivityWithBand(String format, String absoluteCasePath, String type,
+            String injectId, String monitorId, String withdrawId, Double targetMinPu, Double targetMaxPu) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(StudyQuery.sensitivity(net, queryContext(), type, injectId, monitorId,
+                    withdrawId, targetMinPu, targetMaxPu));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    /** Combined generator shift factor of {@code monitorId} with {@code outageBranchId} outaged. */
+    public synchronized String getCgsfSensitivity(String format, String absoluteCasePath, String injectId,
+            String monitorId, String withdrawId, String outageBranchId) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(StudyQuery.sensitivity(net, queryContext(), "CGSF", injectId, monitorId,
+                    withdrawId, null, null, outageBranchId));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    /** {@code runConfigsJson} is the Host's resolved ACLF, CA, and OptAdj settings, or empty. */
+    public synchronized String getStudyContext(String format, String absoluteCasePath,
+            String absoluteProjectRoot, String absoluteResultsDir, String stem, String runConfigsJson) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            JsonObject configs = runConfigsJson == null || runConfigsJson.isBlank()
+                    ? null : GSON.fromJson(runConfigsJson, JsonObject.class);
+            return GSON.toJson(ProcessQuery.studyContext(net, repo.getAclfNetBase(), queryContext(),
+                    Paths.get(absoluteProjectRoot), Paths.get(absoluteResultsDir), stem, configs));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getAclfContext(String format, String absoluteCasePath,
+            String absoluteProjectRoot, String busId) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(ProcessQuery.aclfContext(net, queryContext(), Paths.get(absoluteProjectRoot), busId));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    public synchronized String getOptAdjResult(String format, String absoluteCasePath,
+            String absoluteResultsDir, String stem, String loadingType) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            boolean onCopy = repo.getAclfNetCopy() != null;
+            Path resultsDir = onCopy
+                    ? Paths.get(absoluteResultsDir).resolve("copied")
+                    : Paths.get(absoluteResultsDir);
+            String outputStem = onCopy ? stem + "_copy" : stem;
+            return GSON.toJson(ProcessQuery.optAdjResult(net, queryContext(), resultsDir, outputStem, loadingType));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    private AclfNetwork queryNet(String format, String absoluteCasePath) throws Exception {
+        if (absoluteCasePath == null || absoluteCasePath.isBlank()) {
+            AclfNetwork net = activeNet();
+            if (net == null) {
+                throw QueryException.noCase();
+            }
+            return net;
+        }
+        try {
+            return cachedOrLoad(format, absoluteCasePath);
+        } catch (QueryException e) {
+            throw e;
+        } catch (Exception e) {
+            throw QueryException.loadFailed(e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
+    private String queryError(Exception e) {
+        return GSON.toJson(QueryContract.error(e));
+    }
+
+    private NetworkQuery.QueryContext queryContext() {
+        return new NetworkQuery.QueryContext(loadedInput, repo.getAclfNetCopy() != null);
     }
 
     /** {@link IpssNetworkInfo#format(AclfNetwork)} on the active cached net. */

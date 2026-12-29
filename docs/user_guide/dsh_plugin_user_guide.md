@@ -87,7 +87,7 @@ You can then run the power system simulation workflow or chat following the proc
 
 The tab bar reads **Chat · InterPSS · Diagram · Trajectory**. The **Diagram** tab draws the
 one-line diagram of whichever case the InterPSS tab has selected (from that case’s `diagram/`
-folder). Plugin **1.1.0** is the recommended install (Diagram line through 0.6.37; BPA Dat
+folder). Plugin **1.2.0** is the recommended install (Diagram line through 0.6.37; BPA Dat
 0.7.1+; CA solver knobs 0.7.2+ / `woodburyMonitorBatchSize` 0.8.8+; OptAdj chat tool 0.7.4+ /
 `onCopy` + `applyAndSolve` 0.8.46–0.8.47 / `genAdjBoth` 0.9.1+; OptAdj Diagram loadings on
 **CopiedCase** 0.9.5+; click-to-select 0.7.13+; gen/load symbols 0.7.14+; free-end edge preview
@@ -339,7 +339,7 @@ On success:
   comparing CA % with OptAdj Before if a redispatch already sits on the copy
 - Contingency result file name — base: `<stem>_DF_contingency.csv` under `result/`; copy-screened:
   `<stem>_copy_DF_contingency.csv` under `result/copied/` (**0.9.26+**)
-- Explorer row: **Contingency** to open that CSV, and **Report** (**0.8.11+**) for the NERC TPL-001-5 Markdown under `result/` (`NERC_TPL_001_5_Report.md`). A failed report names this card (`NERC TPL-001-5 report failed: …` — **0.8.12+**)
+- Explorer row: **Contingency** to open that CSV, and **Report** (**0.8.11+**) for the NERC TPL-001-5 Markdown under `result/` (`NERC_TPL_001_5_Report.md`). A failed report names this card (`NERC TPL-001-5 report failed: …` — **0.8.12+**). The CSV lists only flagged rows; the runner also writes `<stem>_DF_contingency_summary.json` with the screened-contingency, monitored-branch, threshold and row counts. The NERC report uses that summary, so a successful zero-overload scan is reported as such (not as missing data); older results without the sidecar show their overload rows but mark screening totals inconclusive until CA is rerun.
 
 When both ACLF and CA results are present, the result panel carries **Show ACLF Log** (left) and
 **Show CA Log** (right) — each opens its own log block (**0.7.26+**; labels since **0.7.28**). The
@@ -569,9 +569,9 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 - OptAdj method and IEEE39 anchors — [gen_opt_adjustment.md](../gen_opt_adjustment.md)
 - Load-Q / OptAdj user workflows — [loadflow-adjustment-user-guide.md](loadflow-adjustment-user-guide.md)
 - InterPSS DSH Chat tools (developer reference) — [interpss-tools.md](../interpss-tools.md)
-- Current package **1.1.0** (Codex Desktop plugin on the same MCP surface; 1.0.1 added standalone `interpss-mcp`) — [Release-V1.1.0.md](../release_note/Release-V1.1.0.md)
+- Current package **1.2.0** (ontology expansion: processes and ten `ipss_onto_get_*` queries, CGSF, copy-consistent results; 1.1.1 added the Ontology tab; 1.1.0 added the Codex Desktop plugin; 1.0.1 added standalone `interpss-mcp`) — [Release-V1.2.0.md](../release_note/Release-V1.2.0.md)
 - Codex Desktop — [codex_plugin_user_guide.md](../codex/user_guide/codex_plugin_user_guide.md) / [codex-desktop-plugin.md](../codex/codex-desktop-plugin.md)
 - Batch Chat / `/ipss-sim` — [batch_chat_user_guide.md](batch_chat_user_guide.md)
 - Interactive HTML dashboards and NERC slide decks — see the README Reference table (nerc-report-html / nerc-report-slides skills)
-- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `1.1.0` tarball)
+- Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `1.2.0` tarball)
 

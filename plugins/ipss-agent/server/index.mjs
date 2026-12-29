@@ -40,6 +40,16 @@ const TITLES = {
   interpss_run_gvy: 'Apply InterPSS Groovy script',
   interpss_run_ca: 'Run InterPSS contingency analysis',
   interpss_case_optadj: 'Run InterPSS generator redispatch',
+  ipss_onto_get_network_entity: 'Read InterPSS network entity',
+  ipss_onto_get_neighborhood: 'Read InterPSS neighborhood',
+  ipss_onto_get_contingency_context: 'Read InterPSS contingency context',
+  ipss_onto_get_voltage_context: 'Read InterPSS voltage context',
+  ipss_onto_get_sensitivity: 'Read InterPSS sensitivity',
+  ipss_onto_get_redispatch_context: 'Read InterPSS redispatch context',
+  ipss_onto_get_substation: 'Read InterPSS substation',
+  ipss_onto_get_study_context: 'Read InterPSS study context',
+  ipss_onto_get_aclf_context: 'Read InterPSS ACLF context',
+  ipss_onto_get_optadj_result: 'Read InterPSS OptAdj result',
 }
 const DESCRIPTIVE_SUFFIX =
   ' In the Codex adapter, JVM-intensive operations may return a jobId; '

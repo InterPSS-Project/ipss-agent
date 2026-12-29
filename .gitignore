@@ -29,6 +29,7 @@ src/assembly/uber.xml
 build/interpss-profile-patch.yml
 build/*
 plugins/ipss-agent/shared/
+plugins/ipss-agent/ontology/
 plugins/ipss-agent/node_modules/
 plugins/ipss-agent/runtime/*.jar
 plugins/ipss-agent/runtime/checksum.txt
@@ -40,3 +41,4 @@ wspace/data/**/diagram/*.png
 wspace/data/**/diagram/*.bkp
 src/main/java/org/interpss/sample/optadj/notes.txt
 wspace/logs/ipss/jobs/*.json
+wspace/data/**/uat_contingencies_*.json

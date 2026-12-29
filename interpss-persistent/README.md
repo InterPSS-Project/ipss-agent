@@ -1,7 +1,7 @@
 # InterPSS — persistent Cordis plugin for DeepSeek Harness
 
 A persistent, installable dual-face Cordis plugin for the DeepSeek Harness web
-GUI (**1.1.0**). It adds an **InterPSS** tab (next to Chat) for running power-system AC load
+GUI (**1.2.0**). It adds an **InterPSS** tab (next to Chat) for running power-system AC load
 flow on IEEE CDF / PSS/E RAW / BPA Dat cases, exploring the bus/branch/gen/load results,
 and generating a **NERC TPL-001-5** contingency report — plus a **Diagram** tab
 (0.6.8; search / filter / gear / green centre-on-OK through 0.6.37, packaged as **1.0.0**) that draws the selected case's draw.io one-line diagram full-size. The Start page also gains an **InterPSS Workspace** card that browses only the workspace's `wspace/` folder (0.7.18).
@@ -52,13 +52,12 @@ parameters and results, no build-time Typert compiler required.
   MVA 2 is zero) — so a case whose branch tables carry no ratings reports no overloads at any
   threshold.
 - **Generator redispatch (OptAdj)** — `interpss_case_optadj` (0.7.4) relieves basecase or N-1
-  branch overloads by redispatching control generators (SSA scan → linear program → re-scan),
-  writing `<stem>_DF_optadj_gen.csv` + `<stem>_DF_optadj_branch.csv` for the basecase and
-  `<stem>_DF_optadj_N1_gen.csv` + `<stem>_DF_optadj_N1_branch.csv` for the N-1 mode (0.7.5), so
-  the two runs keep separate result files; its card pages both from an
-  **Explore results** row. It **mutates the held model's generator P** (`reload: true` starts from
-  the case file again) and needs a P gen limit per generator plus a rating MVA 1 per branch — see
-  [docs/gen_opt_adjustment.md](../docs/gen_opt_adjustment.md).
+  branch overloads by redispatching control generators (SSA scan → linear program → re-scan). It
+  **always runs on the working copy** created by `interpss_case_copy` and writes
+  `<stem>_copy_DF_optadj_gen.csv` + `<stem>_copy_DF_optadj_branch.csv` under `result/copied`
+  (the base `result/` is untouched); its card pages both from an **Explore results** row. It
+  mutates the working copy's generator P and needs a P gen limit per generator plus a rating MVA 1
+  per branch — see [docs/gen_opt_adjustment.md](../docs/gen_opt_adjustment.md).
 - **NERC TPL-001-5 Report** button (enabled once a converged result's CSV files are present) with a rendered/source viewer.
 - "Show log info" toggle for the raw run output (hidden for auto-loaded results).
 - **Diagram tab** (0.6.8; the only preview surface since 0.6.9) — a second conversation view
@@ -103,6 +102,8 @@ parameters and results, no build-time Typert compiler required.
 - **ACLF result explorer in chat** — the `interpss_run_aclf` card offers Bus / Branch / Gen / Load tables, paged through the same `readCsv` RPC as the tab, plus a **Report** button that generates the AC Loadflow report.
 - **Network-info card in chat** — the `interpss_network_info` card shows the network summary directly, instead of behind the generic row's expand toggle.
 
+- **Ontology tab (1.1.1)** — a conversation view next to Diagram showing the InterPSS vocabulary (27 network and process concepts with their fields and units), a descriptive catalog of eleven business processes, and a read-only query console for the ten `ipss_onto_get_*` tools: pick a tool, fill its form (generated from the tool's own JSON Schema), run it against the case selected in the InterPSS tab and read the JSON result. Each panel header has a `▶` / `◀` hide/show toggle. Backed by the Host RPCs `ontologyManifest` and `runOntologyQuery`; the vocabulary and catalog are the static modules `lib/ontology-vocabulary.js` and `lib/ontology-processes.js` (generated from `docs/ontology/` by `node scripts/sync-ontology-assets.mjs`).
+
 ## Host RPC methods
 
 `isActivated`, `checkResult`, `checkResultFiles`, `listCases`, `readCsv`,
@@ -125,7 +126,7 @@ iPSS Agent workspace activation check.
 | `interpss_run_aclf` | Run an AC load flow (ACLF) on a simulation case and report convergence plus the resulting network information. |
 | `interpss_case_summary` | Summarize the bridge-held case: net totals (convergence, counts, generation, load, max mismatch), or a top-N ranking by `bus` / `gen` / `load` / `branch`. |
 | `interpss_run_ca` | Run a DC contingency analysis (N-1 screening) on the held case without the CA dialog: inputs come from `contingencyFile`/`monitorFile`, else the case-folder `config/ca_run.json`, else case-folder discovery, else the Java N-1 defaults; `overloadThreshold` (0.4.6+) sets the over loading threshold the run reports against (argument → `ca_run.json` → 90) and `caConfig` (0.7.2+) the solver knobs (partial object, merged per key over `ca_run.json`; the defaults are the values every earlier run used). Writes `<stem>_DF_contingency.csv`, browsable from the card's **Explore result → Contingency** row (0.4.2+), which opens sorted by `LoadingPercent` with clickable headers (0.4.3+). |
-| `interpss_case_optadj` | Redispatch generation to relieve thermal overloads (OptAdj) on the held case: `optAdjType` selects `genAdjBaseCase` (pre-contingency, scan default 50 %) or `genAdjCA_N-1` (post-contingency for single branch outages, scan default 90 %; the retired 0.7.4–0.7.7 spelling `genAdjCaN_1` is still accepted and normalised). The mode is not a file key (the record reads six since 0.7.11) and travels as its own bridge argument: the Host takes it from this argument, else from an `optAdjType` in `optAdjConfig` or the case's `config/opt_adj_run.json`, else infers it (a contingency file means N-1). `scanLoadingThreshold`/`optAdjLoadingThreshold` override the thresholds, `contingencyFile` names the N-1 input (N-1 only), `optAdjConfig` carries the six file keys as an object — including `sparseSenMatrix` (`true` = sparse sensitivities, the default) and `threads` — and `reload` re-parses the case first. **Mutates the held model's generator P**; refuses a case whose generators carry no P limit or whose branches carry no rating MVA 1. Writes `<stem>_DF_optadj_gen.csv` + `<stem>_DF_optadj_branch.csv`, both browsable from the card's **Explore results** row. |
+| `interpss_case_optadj` | Redispatch generation to relieve thermal overloads (OptAdj) on the working copy: `optAdjType` selects `genAdjBaseCase` (pre-contingency, scan default 50 %), `genAdjCA_N-1` (post-contingency for single branch outages, scan default 90 %) or `genAdjBoth` (both scans, optimized together). The mode is not a file key and travels as its own bridge argument: the Host takes it from this argument, else from an `optAdjType` in `optAdjConfig` or the case's `config/opt_adj_run.json`, else infers it (a contingency file means N-1). `scanLoadingThreshold`/`optAdjLoadingThreshold` override the thresholds, `contingencyFile` names the N-1 input (N-1 only), `optAdjConfig` carries the file keys as an object — including `sparseSenMatrix` (default `true`) and `threads` (the monitor pair too). **The run always uses the working copy created by `interpss_case_copy`** (call it first; `onCopy` is accepted but always true, `reload` is refused) and mutates that copy's generator P; it refuses a case whose generators carry no P limit or whose branches carry no rating MVA 1. Writes `<stem>_copy_DF_optadj_gen.csv` + `<stem>_copy_DF_optadj_branch.csv` under `result/copied`, both browsable from the card's **Explore results** row. |
 | `interpss_run_gvy` | Apply Groovy to the bridge-held case (binding `aclfnet`), reporting the script's return value and a before/after model digest. `script` takes a `.gvy` file from the case folder's `scripts/` directory, the source itself (0.4.9+), or an array of those applied in order (0.4.11+ — stops at the first failure, `steps` reports each one). Whitespace or statement punctuation marks source, a single bare word is a file name. |
 
 The first three tools resolve the target case through one shared helper, in this order:

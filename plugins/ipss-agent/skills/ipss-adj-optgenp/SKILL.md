@@ -48,9 +48,9 @@ interpss_case_optadj({ case?, optAdjType?, scanLoadingThreshold?, optAdjLoadingT
 | `optAdjLoadingThreshold` | `100`            | The percentage the LP enforces (`0 < t <= 1000`)                                                                                                                                                                                                                                          |
 | `contingencyFile`        | all N-1 outages  | `genAdjCA_N-1` only: the contingency JSON, addressed exactly like the CA tool's argument; the basecase mode **rejects** it                                                                                                                                                                |
 | `optAdjConfig`           | —                | The same keys as one partial object; an unknown key is rejected with the list of known ones. The scalar arguments win per key                                                                                                                                                             |
-| `reload`                 | `false`          | Re-parse the case file before running                                                                                                                                                                                                                                                     |
-| `onCopy`                 | `true`           | Redispatch the working copy created by `interpss_case_copy` instead of the base; the pair lands under `result/copied` as `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` .**Every call with `onCopy: true` must be preceded by `interpss_case_copy`** (Step 2 below) — no exception, including a second redispatch; cannot be combined with `reload` |
-| `applyAndSolve`          | `true`           | After the redispatch, set every reported generator to `genP + adjP` on the redispatch target (the base, or the copy with `onCopy`) and run an AC load flow on it into the same result folder. The reply adds `aclfRan` / `aclfConverged`                                                  |
+| `reload`                 | —                | Not supported: OptAdj always runs on the working copy, and reload replaces the base and clears that copy — reload, call `interpss_case_copy`, then run                                                                                                                                     |
+| `onCopy`                 | —                | Accepted for compatibility only: OptAdj always runs on the working copy created by `interpss_case_copy`, and the pair lands under `result/copied` as `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` .**Every call must be preceded by `interpss_case_copy`** (Step 2 below) — no exception, including a second redispatch |
+| `applyAndSolve`          | `true`           | After the redispatch, set every reported generator to `genP + adjP` on the working copy and run an AC load flow on it into `result/copied`. The reply adds `aclfRan` / `aclfConverged`                                                                                                         |
 
 Resolution is most-specific-first: `optAdjConfig` → the scalar file-key arguments → the case folder's
 `config/opt_adj_run.json` → the built-in defaults. `optAdjType` is **not** one of the six keys the Java
@@ -73,21 +73,19 @@ the mode — the argument, `optAdjConfig` or the file — so `optAdjType: 'genAd
 still runs the N-1 scan (and, since 0.9.4, writes the same single result pair); the tool advertises the canonical token, and a bad token
 reports `expected genAdjBaseCase|genAdjCA_N-1`.
 
-The skill's default mode is **`genAdjBoth`**; the tool's own default is `genAdjBaseCase`, so always pass `optAdjType: 'genAdjBoth'` explicitly on a normal run. The tool's built-in defaults for `onCopy` and `applyAndSolve` are both `false`. This skill always **passes them explicitly** — the copy is the what-if surface and the applied solve is what proves the dispatch — so never rely on the default and never omit `onCopy: true` on a copy run. Whenever `onCopy: true` is passed, **call `interpss_case_copy` first, on that same call** — one copy per OptAdj call.
+The skill's default mode is **`genAdjBoth`**; the tool's own default is `genAdjBaseCase`, so always pass `optAdjType: 'genAdjBoth'` explicitly on a normal run. The tool's built-in default for `applyAndSolve` is `false`. OptAdj **always runs on the working copy** (`onCopy` is accepted for compatibility and is always true). This skill always **passes `applyAndSolve: true` explicitly** — the applied solve is what proves the dispatch. **Call `interpss_case_copy` first, on that same call** — one copy per OptAdj call.
 
 The call returns the mode, both resolved thresholds, `contingencies`, `scanned`,
 `overLimitBefore` / `overLimitAfter`, `controlGens`, `gensAdjusted`, the two result file names and
 the runner's raw `OptAdjSummary` — field by field below under [Reading the result](#reading-the-result).
 
-**Base or working copy (0.8.46).** A plain call is the *base* run: it redispatches the cached base case even when a working copy exists and leaves that copy untouched. `onCopy: true` redispatches `aclfNetCopy` and writes beside the copy's ACLF tables under `result/copied` with the `<stem>_copy` stem, so a what-if redispatch never touches the stored case's `result/` files:
+**Always the working copy.** OptAdj always redispatches `aclfNetCopy`: it writes beside the copy's ACLF tables under `result/copied` with the `<stem>_copy` stem, so a what-if redispatch never touches the stored case's `result/` files. The copy must exist — call `interpss_case_copy` first, otherwise the run is refused with `no working copy; run interpss_case_copy first`. `onCopy` is accepted for compatibility and always true; `reload` is refused (a reload replaces the base and clears the copy), and there is no CLI path — `IpssCmd optadj` holds no working copy:
 
 ```
 interpss_case_load({ case: '…' })
-interpss_case_copy({ case: '…' })                                       // onCopy ⇒ copy first
-interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true })       // result/copied
+interpss_case_copy({ case: '…' })                                       // required before every OptAdj call
+interpss_case_optadj({ optAdjType: 'genAdjBoth', applyAndSolve: true }) // result/copied
 ```
-
-`onCopy` with `reload: true` is refused (a reload replaces the base and clears the copy), and the copy variant has no CLI path — `IpssCmd optadj` holds no working copy.
 
 **Applying the redispatch (0.8.47).** By default the LP's `adjP` lives only in the two CSVs — the
 model keeps its schedule. `applyAndSolve: true` writes `genP + adjP` back onto the redispatch target
@@ -123,11 +121,11 @@ interpss_run_gvy({ script: 'ieee39_limit_setup.gvy', reload: true })
 Check the script's return value for the gen and branch counts. Skip this step when the case file
 itself carries the limits and ratings.
 
-### Step 2 — the copy rule (`onCopy` needs a copy, every time)
+### Step 2 — the copy rule (a copy before every OptAdj call)
 
-**Rule: every `interpss_case_optadj` call with `onCopy: true` is immediately preceded by
+**Rule: every `interpss_case_optadj` call is immediately preceded by
 `interpss_case_copy`.** Not once per session, not once per study — per call.
-`onCopy: true` redispatches `aclfNetCopy`, and that copy exists only after `interpss_case_copy`;
+`interpss_case_optadj` always redispatches `aclfNetCopy`, and that copy exists only after `interpss_case_copy`;
 without it the run is refused with `no working copy; run interpss_case_copy first`, and it never
 falls back to the base silently.
 
@@ -383,6 +381,8 @@ or `$ipss-case-ca` to re-screen it, or the NERC report.
 | Solve the case in AC and write the DF CSVs | `interpss_run_aclf` (`$ipss-case-aclf`) |
 | Set the limits/ratings the redispatch needs | `interpss_run_gvy` (`$ipss-case-script`) |
 | Summarize the case | `interpss_case_summary` |
+| Explain which adjustment contributed to which overload (relief contribution) | Option 1 below (ontology query based) |
+| Explain why residual overloads cannot be cleared (overloading limit) | Option 2 below (ontology query based) |
 
 Typical order: `$ipss-case-load` → `$ipss-case-script` (limits/ratings, scenario edits) →
 `$ipss-case-ca` (see what overloads) → `$ipss-case-copy` (the `onCopy` surface) →
@@ -390,6 +390,91 @@ Typical order: `$ipss-case-load` → `$ipss-case-script` (limits/ratings, scenar
 the NERC report. With `applyAndSolve` the
 OptAdj call already solves the redispatch, so the separate `$ipss-case-aclf` step is only needed when
 you want the base case solved too.
+
+## Optional follow-ups — ontology-query based
+
+Two read-only analyses after a redispatch, run only when the caller asks for them. Both use the
+`ipss_onto_*` ontology query tools (the InterPSS ontology toolset must be loaded); neither changes
+the model or the CSVs.
+
+### Option 1 — Relief contribution analysis (ontology query based)
+
+Decompose the before→after change into per-generator contributions — "which adjustment relieved
+which overload, by how much, and which ones worked against it".
+
+1. **Applied adjustments** — `<stem>_copy_DF_optadj_gen.csv` under
+   `wspace/<case dir>/result/copied/`: `genName`, `genP`, `adjP` (MW), `limitMax`, `limitMin`. Or
+   `ipss_onto_get_optadj_result` (it also reports whether the live dispatch matches `genP + adjP`).
+2. **Sensitivities at the redispatch point** —
+
+       ipss_onto_get_redispatch_context({ minLoadingPct: <the run's resolved optAdjLoadingThreshold> })
+
+   Each row is a monitored branch + outage with `postFlowMw` (signed), `ratingMw`, `loadingPct`
+   and `highCgsfGenerators.rows`: `id`, `cgsf` (pu/pu), `loadingFactor` (= `sign(postFlowMw) × cgsf`),
+   `pGenPu`, `upHeadroomPu`, `downHeadroomPu`, `swing`. Check `mayBeStale`; when true, run CA on the
+   same copy first (`interpss_run_ca`) so the sidecar matches the post-redispatch dispatch. For one
+   generator/branch pair use
+   `ipss_onto_get_sensitivity({ type: 'CGSF', injectId: '<gen or bus id>', monitorId: '<branchId>', outageBranchId: '<outageId>' })`
+   and apply the `sign(postFlowMw)` yourself.
+3. **Contribution of adjustment `g` to constraint `r`** —
+
+       ΔP_pu     = adjP(g) / 100                  // MW on the 100 MVA base — scale if the case base differs
+       Δloading% = loadingFactor(g, r) × ΔP_pu × 100 / ratingMw(r) × 100
+
+   - negative → **relief**, positive → **worsening** (percentage points of the branch rating);
+   - sum over the adjusted generators and compare with the observed
+     `loadingAfterPct − loadingBeforePct` from `<stem>_copy_DF_optadj_branch.csv`;
+   - `loadingFactor` is evaluated at the post-redispatch operating point. DCLF with losses is only
+     approximately linear for large moves (4–5 pu), so the sum gives the direction and ranking;
+     the OptAdj branch CSV's before→after is the realized change.
+4. **Reply** — per residual constraint (worst first), list the largest relief and worsening
+   contributions, or one row per constraint with its top-N contributors. Call out the balance rule
+   (the `adjP` column sums to ≈0, so increases are paid for by back-downs) and any unit pinned at
+   its P limit (`upHeadroomPu`/`downHeadroomPu` = 0).
+
+   IEEE 39 example (combined 90 %/100 % run, Bus6→Bus5(1) under outage Bus7→Bus6(1), 127.21 % →
+   107.94 %): +4.5 pu on Bus30-G1 with loadingFactor −0.704 contributes ≈ −45.9 %-pts; +1.6 pu on
+   Bus37-G1 ≈ −16.2 %-pts; the back-downs −2.68 pu on Bus35-G1 (+23.8 %-pts), −3.58 pu on Bus32-G1
+   (+12.3 %-pts) and −0.27 pu on Bus38-G1 (+2.6 %-pts) are the counter-moves that also buy the
+   relief on the Bus22→Bus21 / Bus24→Bus23 outage pair.
+
+### Option 2 — Overloading limit analysis (ontology query based)
+
+Explain whether and why the residual overloads above the enforce threshold cannot be cleared by P
+redispatch — from the sensitivity and headroom data, not from iteration counts.
+
+1. **Rows at/above the limit** — use the run's resolved `optAdjLoadingThreshold` (default 100;
+   never hardcode it):
+
+       ipss_onto_get_redispatch_context({ minLoadingPct: <optAdjLoadingThreshold> })
+
+   The reply carries `mayBeStale`, `scanThresholdPct`, `contingencies`, `monitoredBranches`,
+   `resultRows`, and per row `postFlowMw`, `ratingMw`, `loadingPct` and `highCgsfGenerators`.
+   `loadingPct` is the screening state; the post-run percentage is the OptAdj branch CSV's
+   `loadingAfterPct`.
+2. **Needed relief** per row: `(loadingPct − T) / 100 × ratingMw` MW. A generator's relief
+   direction follows the sign of its `loadingFactor` — increase output when negative, back it down
+   when positive. Available relief in that direction ≈ `headroom × |loadingFactor| × 100 MVA`, capped
+   by `upHeadroomPu` or `downHeadroomPu` (swap with pGenPu when one side is 0). Sum the candidates and
+   compare with the needed MW — a screen, not a proof; the LP also holds the bus balance and every
+   other monitored constraint.
+3. **Which limit pattern applies** —
+   - **P-limit-limited** — the strongest relievers are pinned: `pGenPu == pMaxPu` (upHeadroom 0) or at
+     `pMinPu` (downHeadroom 0). Name them (IEEE 39: Bus39-G1 10/10 pu, Bus30-G1 7/7, Bus37-G1 7/7).
+   - **Conflicting constraints** — the same generator shows opposite-sign `loadingFactor` on two
+     residual rows, so one direction relieves one outage and adds to the other (IEEE 39: Bus35-G1 /
+     Bus36-G1 are +1.0 on the Bus22→Bus21 / Bus24→Bus23 pair and −0.61 on Bus6→Bus5 under
+     Bus7→Bus6, so backing them down for the pair raises the corridor).
+   - **Balance-limited** — spare headroom is on weak-sensitivity units or is needed to make up a
+     back-down elsewhere: every backed-down MW has to be picked up by another unit (`Σ ΔP = 0`).
+4. **Verdict and reply** — per row: needed MW, top relievers with loadingFactor and headroom, the
+   pinned units and any conflict pair. A residual on the threshold (e.g. 100.02 %) is the LP
+   boundary, not a violation — say so. A row that stays above the limit with relief headroom still
+   on the table is not proven infeasible — check for a missed input or a configuration issue before
+   attributing it to the P limits. To actually clear the overloads: raise Pmax on the pinned units,
+   add dispatchable generation/transfer, or use non-P controls (topology switching, phase shifters,
+   demand response), then re-run OptAdj and re-screen in CA/ACLF. This analysis changes nothing on
+   the copy.
 
 ## Caveats
 

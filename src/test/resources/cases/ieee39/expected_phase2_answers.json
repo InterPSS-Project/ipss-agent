@@ -1,0 +1,10 @@
+{
+  "redispatchExample": {
+    "monitoredBranchId": "Bus8->Bus5(1)",
+    "outageBranchId": "Bus7->Bus6(1)",
+    "nearbyGenerators": ["Bus31-G1", "Bus39-G1"],
+    "bus39Ptdf": 0.278041,
+    "bus39PmaxPu": 10.0,
+    "bus31Swing": true
+  }
+}
