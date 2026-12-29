@@ -412,10 +412,10 @@ the monitored loadings stay under an enforce percentage, and the same set is re-
 chosen by `optAdjType`:
 
 - `genAdjBaseCase` (tool default) — pre-contingency loading, scan default 50 %;
-- `genAdjCA_N-1` — post-contingency loading for single branch outages, scan default 90 %; pass a
+- `genAdjCA_N-1` — post-contingency loading for single branch outages, scan default 80 %; pass a
   `contingencyFile` to use a listed contingency set instead of all N-1 outages;
 - `genAdjBoth` (**0.9.1+**; Chat skill `$ipss-adj-optgenp` default) — one basecase scan + one N-1
-  scan at the **same** threshold (default 90 %), optimized together.
+  scan at the **same** threshold (default 80 %), optimized together.
 
 **Preferred Chat path (working copy + apply).** Tool defaults for `onCopy` and `applyAndSolve` are
 both `false`. The skill always passes them explicitly after `interpss_case_copy`:
@@ -574,4 +574,3 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 - Batch Chat / `/ipss-sim` — [batch_chat_user_guide.md](batch_chat_user_guide.md)
 - Interactive HTML dashboards and NERC slide decks — see the README Reference table (nerc-report-html / nerc-report-slides skills)
 - Install or update the plugin — [InstallDSHPlugin.md](../../InstallDSHPlugin.md) (install the `1.2.0` tarball)
-

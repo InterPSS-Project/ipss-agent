@@ -131,7 +131,7 @@ built-in defaults:
 
 | Key | Values | Meaning |
 | --- | --- | --- |
-| `scanLoadingThreshold` | `0 < t <= 1000`; unset = 50 basecase / 90 N-1 | Candidate-collection percentage |
+| `scanLoadingThreshold` | `0 < t <= 1000`; unset = 50 basecase / 80 N-1 | Candidate-collection percentage |
 | `optAdjLoadingThreshold` | `0 < t <= 1000` (default `100`) | Percentage the optimizer enforces |
 | `contingencyMode` | `all` (default) \| `custom` | All N-1 outages, or the listed contingencies (`genAdjCA_N-1` only) |
 | `contingencyFile` | path under `wspace/` | The contingency JSON; required when the mode is `custom` |

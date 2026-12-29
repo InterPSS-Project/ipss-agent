@@ -169,9 +169,7 @@ public final class OptAdjRunner {
 
         List<DclfBranchOutage> contList = null;
         if (caN1 || both) {
-            contList = contPath != null
-                    ? dclfContList(algo, contPath)
-                    : ContingencyRunner.n1BranchOutageList(algo);
+            contList = contingencyList(algo, contPath);
         }
 
         // Which branches the scan and the LP watch (the CA table's monitor pair). `custom` narrows
@@ -228,22 +226,42 @@ public final class OptAdjRunner {
                     ? optimized
                     : (optAdjResult.getOptAdjResults() == null ? Map.of() : optAdjResult.getOptAdjResults());
 
-            // Re-evaluate the SAME monitored set after the redispatch (the doc's post-opt anchors).
-            algo.calculateDclf(DclfMethod.INC_LOSS);
-            SsaResultContainer rescanned;
-            if (both) {
-                // Each family is re-checked against its own entry set: the basecase loading for the
-                // base entries, a fresh contingency scan for the outage pairs.
-                SsaResultContainer baseAfter = ssaHelper.calBaseCaseLoading(scanned.getBaseOverLimitInfo());
-                SsaResultContainer n1After = ssaHelper.contingencyScan(contList, scanned.getCaOverLimitInfo());
-                rescanned = new SsaResultContainer(baseAfter, n1After);
-            } else {
-                rescanned = caN1
-                        ? ssaHelper.contingencyScan(contList, before)
-                        : ssaHelper.calBaseCaseLoading(before);
-            }
-            for (SsaBranchOverLimitInfo entry : overLimitInfo(rescanned, caN1, both)) {
-                after.put(entryKey(entry), entry);
+            // Apply the redispatch to the network first, so the post-opt check describes the
+            // dispatch this run reports. It is rolled back below when the caller did not ask
+            // for the model to change.
+            Map<AclfGen, Complex> previousGenP = applyAdjustments(net, adjustments);
+            try {
+                // Re-evaluate the SAME monitored set after the redispatch. This must start from
+                // a FRESH contingency algorithm built on the adjusted network: the pre-run
+                // algorithm and its SSA helper keep the outage term (the contingency shift of
+                // the old dispatch), so re-scanning them after calculateDclf() moved only the
+                // base-flow part of the result. A fresh algorithm recomputes base flow AND
+                // outage redistribution, the same way ContingencyRunner does.
+                ContingencyAnalysisAlgorithm postAlgo = createContingencyAnalysisAlgorithm(net,
+                        IDclfSolver.CacheType.SenNotCached, true);
+                postAlgo.calculateDclf(DclfMethod.INC_LOSS);
+                AclfNetSsaHelper postHelper = new AclfNetSsaHelper(postAlgo, cfg.threadsOrDefault());
+                SsaResultContainer rescanned;
+                if (both) {
+                    // Each family is re-checked against its own entry set: the basecase loading
+                    // for the base entries, a fresh contingency scan for the outage pairs.
+                    List<DclfBranchOutage> postContList = contingencyList(postAlgo, contPath);
+                    SsaResultContainer baseAfter = postHelper.calBaseCaseLoading(scanned.getBaseOverLimitInfo());
+                    SsaResultContainer n1After = postHelper.contingencyScan(postContList,
+                            scanned.getCaOverLimitInfo());
+                    rescanned = new SsaResultContainer(baseAfter, n1After);
+                } else if (caN1) {
+                    rescanned = postHelper.contingencyScan(contingencyList(postAlgo, contPath), before);
+                } else {
+                    rescanned = postHelper.calBaseCaseLoading(before);
+                }
+                for (SsaBranchOverLimitInfo entry : overLimitInfo(rescanned, caN1, both)) {
+                    after.put(entryKey(entry), entry);
+                }
+            } finally {
+                if (!applyToNet) {
+                    restoreAdjustments(previousGenP);
+                }
             }
         }
 
@@ -257,10 +275,6 @@ public final class OptAdjRunner {
         String branchCsv = stem + suffix + "_branch.csv";
         Csv.saver().save(genFrame(adjustments), resultsDir.resolve(genCsv).toString());
         Csv.saver().save(branchFrame(before, after, caN1 || both), resultsDir.resolve(branchCsv).toString());
-
-        if (applyToNet) {
-            applyAdjustments(net, adjustments);
-        }
 
         int gensAdjusted = 0;
         for (GenAdjustResult result : adjustments.values()) {
@@ -331,6 +345,19 @@ public final class OptAdjRunner {
         List<BranchContingencyRecord> records =
                 ContingencyFileUtil.importContingenciesFromJson(contPath.toFile());
         return new DclfContingencyHelper(algo).createDclfContList(records);
+    }
+
+    /**
+     * The outage list for this run: the named contingency JSON when there is one, otherwise
+     * every branch not connected to the reference bus. The helper that creates it is bound to
+     * {@code algo}, so build it once per algorithm — including the fresh one the post-opt
+     * re-check uses after the redispatch.
+     */
+    private static List<DclfBranchOutage> contingencyList(ContingencyAnalysisAlgorithm algo, Path contPath)
+            throws Exception {
+        return contPath != null
+                ? dclfContList(algo, contPath)
+                : ContingencyRunner.n1BranchOutageList(algo);
     }
 
     /**
@@ -467,9 +494,11 @@ public final class OptAdjRunner {
      * A reported generator that is not in the network is a real inconsistency (the model changed
      * under the run), so it is named instead of being skipped silently.
      */
-    private static void applyAdjustments(AclfNetwork net, Map<String, GenAdjustResult> adjustments) {
+    private static Map<AclfGen, Complex> applyAdjustments(AclfNetwork net,
+            Map<String, GenAdjustResult> adjustments) {
+        Map<AclfGen, Complex> previous = new LinkedHashMap<>();
         if (adjustments.isEmpty()) {
-            return;
+            return previous;
         }
         Map<String, AclfGen> byName = new LinkedHashMap<>();
         net.createAclfGenUIDLookupTable(true).values().forEach(gen -> {
@@ -480,27 +509,40 @@ public final class OptAdjRunner {
         });
         double baseMva = net.getBaseMva();
         List<String> missing = new ArrayList<>();
+        Map<AclfGen, GenAdjustResult> targets = new LinkedHashMap<>();
         for (Map.Entry<String, GenAdjustResult> entry : adjustments.entrySet()) {
             GenAdjustResult result = entry.getValue();
-            AclfGen gen = byName.get(entry.getKey());
             if (result == null) {
-                continue;
-            }
-            if (gen == null) {
-                missing.add(entry.getKey());
                 continue;
             }
             if (Math.abs(result.adjP()) <= 1e-9) {
                 continue;
             }
-            Complex scheduled = gen.getGen();
-            double q = scheduled == null ? 0.0 : scheduled.getImaginary();
-            gen.setGen(new Complex((result.genP() + result.adjP()) / baseMva, q));
+            AclfGen gen = byName.get(entry.getKey());
+            if (gen == null) {
+                missing.add(entry.getKey());
+                continue;
+            }
+            targets.put(gen, result);
         }
         if (!missing.isEmpty()) {
             throw new IllegalStateException(missing.size() + " adjusted generator(s) are not in the network: "
                     + String.join(", ", missing.subList(0, Math.min(5, missing.size()))));
         }
+        for (Map.Entry<AclfGen, GenAdjustResult> entry : targets.entrySet()) {
+            AclfGen gen = entry.getKey();
+            GenAdjustResult result = entry.getValue();
+            Complex scheduled = gen.getGen();
+            previous.put(gen, scheduled);
+            double q = scheduled == null ? 0.0 : scheduled.getImaginary();
+            gen.setGen(new Complex((result.genP() + result.adjP()) / baseMva, q));
+        }
+        return previous;
+    }
+
+    /** Undo {@link #applyAdjustments} when the caller wanted the model left untouched. */
+    private static void restoreAdjustments(Map<AclfGen, Complex> previous) {
+        previous.forEach(AclfGen::setGen);
     }
 
     /** One row per generator the optimizer reported on, largest adjustment first. */

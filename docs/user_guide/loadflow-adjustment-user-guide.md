@@ -316,7 +316,7 @@ regression anchors: [gen_opt_adjustment.md](../gen_opt_adjustment.md).
 | ----------------------------- | -------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------- |
 | When                          | Pre-contingency loading above rating         | Post-contingency (branch outage) loading above rating | Both families in one LP                               |
 | `optAdjType`                  | `genAdjBaseCase` (tool default)              | `genAdjCA_N-1`                                         | `genAdjBoth` (Chat skill `$ipss-adj-optgenp` default) |
-| Typical scan / opt thresholds | 50% scan → 100% opt                          | 90% scan → 100% opt                                   | 90% for **both** scans → 100% opt                     |
+| Typical scan / opt thresholds | 50% scan → 100% opt                          | 80% scan → 100% opt                                   | 80% for **both** scans → 100% opt                     |
 | Contingency input             | None (rejects a contingency file)            | All N-1, or a listed `contingencyFile`                | Same as N-1 for the contingency half                  |
 | Sensitivity path              | `sparseSenMatrix: true` (default)            | same                                                  | same                                                  |
 | IEEE39 sample                 | `IEEE39_OptBasecase_SsaResult_Sparse_Sample` | `IEEE39_OptN1Scan_SsaResult_Sparse_Sample`            | `IEEE39_OptBoth_SsaResult_Sparse_Sample`              |
@@ -391,7 +391,7 @@ CLI alternative (no Chat / no working copy): `IpssCmd optadj` — see [IpssCmd.m
 
 ## Core ideas (short)
 
-1. **Scan threshold vs OptAdj threshold.** The scan uses a *lower* percent (50% basecase / 90%
+1. **Scan threshold vs OptAdj threshold.** The scan uses a *lower* percent (50% basecase / 80%
   N-1) so near-limit branches enter the sparse sensitivity set. The LP enforces a *higher*
    limit (typically **100%** of rating).
 2. **Sparse SSA path.** The runner wraps the scan in `OptAdjResultContainer` and uses the sparse
@@ -518,7 +518,7 @@ library build; see [gen_opt_adjustment.md](../gen_opt_adjustment.md) for regress
 |               |                                                               |
 | ------------- | ------------------------------------------------------------- |
 | Case          | `wspace/data/ieee/ieee39/ieee39.ieee`                         |
-| Config        | `optAdjType: genAdjCA_N-1`, scan **90%**, enforce **100%**     |
+| Config        | `optAdjType: genAdjCA_N-1`, scan **80%**, enforce **100%**     |
 | Contingencies | All N-1 (branches not on the reference bus), or a listed JSON |
 
 
@@ -543,7 +543,7 @@ interpss_case_optadj({ optAdjType: 'genAdjCA_N-1', onCopy: true, applyAndSolve: 
 # interpss_case_optadj({ optAdjType: 'genAdjCA_N-1', onCopy: true, contingencyFile: 'sub_115kV.json' })
 ```
 
-Defaults when thresholds are omitted: scan **90%**, OptAdj **100%**.
+Defaults when thresholds are omitted: scan **80%**, OptAdj **100%**.
 `contingencyFile` is rejected in basecase mode. Refreshing the copy before N-1 means the scan
 starts from the pristine base (not from a prior basecase OptAdj dispatch) unless you deliberately
 chain without a new copy.
@@ -567,7 +567,7 @@ above 100% when gen limits bind — that is normal for the LP.
 |               |                                                                                                                          |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Case          | `wspace/data/ieee/ieee39/ieee39.ieee`                                                                                    |
-| Config        | `optAdjType: genAdjBoth`, scan **90%** (both families), enforce **100%**                                                 |
+| Config        | `optAdjType: genAdjBoth`, scan **80%** (both families), enforce **100%**                                                 |
 | Sample        | `IEEE39_OptBoth_SsaResult_Sparse_Sample`                                                                                 |
 | Result files  | Same pair as C/D: `result/copied/ieee39_copy_DF_optadj_gen.csv` / `…_optadj_branch.csv` (last run wins, **0.9.4+**)      |
 

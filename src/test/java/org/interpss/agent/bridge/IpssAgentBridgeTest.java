@@ -612,7 +612,7 @@ class IpssAgentBridgeTest {
 
         assertThat(o.get("ok").getAsBoolean()).as(o.toString()).isTrue();
         assertThat(o.get("optAdjType").getAsString()).isEqualTo("genAdjBoth");
-        assertThat(o.get("scanLoadingThreshold").getAsDouble()).isEqualTo(90.0);
+        assertThat(o.get("scanLoadingThreshold").getAsDouble()).isEqualTo(80.0);
         assertThat(o.get("contingencies").getAsInt()).isPositive();
         assertThat(o.get("genFile").getAsString()).isEqualTo("ieee39_DF_optadj_gen.csv");
         assertThat(o.get("branchFile").getAsString()).isEqualTo("ieee39_DF_optadj_branch.csv");

@@ -24,6 +24,9 @@ always runs on the working copy, and the context queries read the copy's CA tabl
 - **OptAdj always on the working copy:** `ipss_onto_get_*`/tool calls write
   `<stem>_copy_DF_optadj_*.csv` under `result/copied`; `onCopy` stays accepted for compatibility
   (always true) and `reload` is refused
+- **OptAdj scan default:** N-1 and combined modes scan at **80 %** when
+  `scanLoadingThreshold` is unset (basecase stays 50 %); the `OptAdjRunConfig` and Host defaults,
+  skill, guides and ontology schema agree
 - **Contingency context consistency:** contingency/redispatch context prefer
   `result/copied/<stem>_copy_DF_contingency.csv`, falling back to the base `result/` CA table when
   the copy has none; `resultDir`/`stem` name the table read, `mayBeStale` comes from the sidecar

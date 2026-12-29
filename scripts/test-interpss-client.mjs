@@ -631,7 +631,7 @@ check('the OptAdj tool can redispatch the working copy into result/copied',
   && rd(BRIDGE_JAVA).indexOf('OptAdjRunner.runOnNet(net, resultsDir, stem,') >= 0);
 check('the OptAdj tool offers the combined basecase + N-1 mode (genAdjBoth)',
   rd(LIB_HOST).indexOf("const OPTADJ_TYPES = ['genAdjBaseCase', 'genAdjCA_N-1', 'genAdjBoth']") >= 0
-  && rd(LIB_HOST).indexOf('genAdjBoth: 90') >= 0
+  && rd(LIB_HOST).indexOf('genAdjBoth: 80') >= 0
   && rd(LIB_HOST).indexOf("return { genFile: stem + '_DF_optadj_gen.csv', branchFile: stem + '_DF_optadj_branch.csv' }") >= 0
   && rd(LIB_HOST).indexOf("|optadj_branch|optadj_gen)") >= 0
   && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'runner', 'config', 'OptAdjRunConfig.java'))
@@ -3069,7 +3069,7 @@ check('the Java OptAdj defaults and mode tokens are the Host\'s',
   && optAdjJava.indexOf('GEN_ADJ_BOTH = "genAdjBoth"') >= 0
   && optAdjJava.indexOf('List.of(GEN_ADJ_BASE_CASE, GEN_ADJ_CA_N1, GEN_ADJ_BOTH)') >= 0
   && optAdjJava.indexOf('DEFAULT_SCAN_BASE_CASE = 50.0') >= 0
-  && optAdjJava.indexOf('DEFAULT_SCAN_CA_N1 = 90.0') >= 0
+  && optAdjJava.indexOf('DEFAULT_SCAN_CA_N1 = 80.0') >= 0
   && optAdjJava.indexOf('DEFAULT_OPT_ADJ_THRESHOLD = 100.0') >= 0
   && optAdjJava.indexOf('DEFAULT_SPARSE_SEN_MATRIX = true') >= 0
   && optAdjJava.indexOf('DEFAULT_THREADS = 0') >= 0
@@ -3083,7 +3083,7 @@ check('the Java OptAdj defaults and mode tokens are the Host\'s',
     return s.indexOf("const OPTADJ_TYPES = ['genAdjBaseCase', 'genAdjCA_N-1', 'genAdjBoth']") >= 0
       && s.indexOf("const OPTADJ_DEFAULT_TYPE = 'genAdjBaseCase'") >= 0
       && s.indexOf('function resolveOptAdjType(') >= 0
-      && s.indexOf("const OPTADJ_SCAN_DEFAULTS = { genAdjBaseCase: 50, 'genAdjCA_N-1': 90, genAdjBoth: 90 }") >= 0;
+      && s.indexOf("const OPTADJ_SCAN_DEFAULTS = { genAdjBaseCase: 50, 'genAdjCA_N-1': 80, genAdjBoth: 80 }") >= 0;
   }));
 // The sparse/dense knob is one field per half plus the Java record, and the runner must actually
 // hand it to both optimizers; a half that dropped the key, or a runner that kept the old literal
@@ -3696,7 +3696,7 @@ const optAdjScopeFn = (path) => {
   try {
     return new Function('OPTADJ_TYPES', 'OPTADJ_LEGACY_TYPES', 'DEFAULT_OPTADJ_CONFIG',
       'OPTADJ_SCAN_DEFAULTS', 'OPTADJ_CONFIG_KEYS', 'OPTADJ_DEFAULT_TYPE', src)(
-      types, legacy, defaults, { genAdjBaseCase: 50, 'genAdjCA_N-1': 90, genAdjBoth: 90 },
+      types, legacy, defaults, { genAdjBaseCase: 50, 'genAdjCA_N-1': 80, genAdjBoth: 80 },
       Object.keys(defaults), 'genAdjBaseCase');
   } catch (e) { return null; }
 };
@@ -3797,8 +3797,9 @@ check('the host sends the eight Java file keys and no mode',
     return keys === 'contingencyFile,contingencyMode,monitorMode,monitoredBranchFile,'
         + 'optAdjLoadingThreshold,scanLoadingThreshold,sparseSenMatrix,threads'
       && payload.optAdjType === undefined
-      && payload.scanLoadingThreshold === 90
-      && optAdjPayloadOf(scope, { scanLoadingThreshold: null }, 'genAdjCaN_1').scanLoadingThreshold === 90
+      && payload.scanLoadingThreshold === 80
+      && optAdjPayloadOf(scope, { scanLoadingThreshold: null }, 'genAdjCaN_1').scanLoadingThreshold === 80
+      && optAdjPayloadOf(scope, { scanLoadingThreshold: null }, 'genAdjBoth').scanLoadingThreshold === 80
       && optAdjPayloadOf(scope, { scanLoadingThreshold: null }, 'genAdjBaseCase').scanLoadingThreshold === 50
       && optAdjPayloadOf(scope, { scanLoadingThreshold: 77 }, 'genAdjBaseCase').scanLoadingThreshold === 77;
   }),

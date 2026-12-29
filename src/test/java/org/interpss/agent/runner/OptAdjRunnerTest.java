@@ -3,11 +3,18 @@ package org.interpss.agent.runner;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
 import org.interpss.agent.input.NetworkLoader;
 import org.interpss.agent.runner.config.OptAdjRunConfig;
+import org.interpss.agent.runner.config.CaRunConfig;
 import org.interpss.agent.support.AgentTestSupport;
 import org.interpss.agent.util.ProjectPaths;
 import org.interpss.numeric.datatype.LimitType;
@@ -171,6 +178,63 @@ class OptAdjRunnerTest {
         System.out.println(summary);
     }
 
+    /**
+     * Regression: the post-opt re-check must describe the redispatched state. The pre-run
+     * contingency algorithm keeps the old outage shift term, so re-scanning it after
+     * {@code calculateDclf()} used to add only the base-flow change to the old post-contingency
+     * flow (a 154 % "after" where the adjusted state is really ~101 %). The after-loading must
+     * agree with a separate ContingencyRunner screen of the same adjusted network.
+     */
+    @Test
+    void runOnNet_n1AfterLoadingMatchesAFreshContingencyScreen() throws Exception {
+        AclfNetwork net = load();
+        applyFixture(net);
+
+        OptAdjRunner.OptAdjSummary summary = OptAdjRunner.runOnNet(net, resultsDir, stem, null, null,
+                OptAdjRunConfig.GEN_ADJ_CA_N1, new OptAdjRunConfig(90.0, 100.0), true);
+        assertThat(summary.gensAdjusted()).isPositive();
+
+        Path caDir = Files.createDirectories(tempDir.resolve("ca"));
+        CaRunConfig caConfig = CaRunConfig.fromJson(
+                "{\"overloadThreshold\":0.01,\"ratingProvider\":\"RATING_B\"}", "test");
+        ContingencyRunner.runOnNet(net, caDir, "ca", null, null, caConfig);
+        Map<String, Double> caLoading = readContingencyLoading(caDir.resolve("ca_DF_contingency.csv"));
+
+        int compared = 0;
+        double maxDelta = 0.0;
+        String worst = "";
+        for (Map<String, String> row : readCsv(resultsDir.resolve(summary.branchCsv()))) {
+            String outage = row.get("outageBranchId");
+            if (outage == null || outage.isBlank()) {
+                continue;
+            }
+            String key = row.get("branchId") + "|" + outage;
+            Double ca = caLoading.get(key);
+            assertThat(ca).as("CA row for " + key).isNotNull();
+            double delta = Math.abs(ca - Double.parseDouble(row.get("loadingAfterPct")));
+            if (delta > maxDelta) {
+                maxDelta = delta;
+                worst = key;
+            }
+            compared++;
+        }
+        assertThat(compared).isPositive();
+        assertThat(maxDelta).as("max after-loading difference, worst " + worst).isLessThan(0.05);
+    }
+
+    /** A run that does not apply its redispatch must leave the model's generator P untouched. */
+    @Test
+    void runOnNet_withoutApplyLeavesTheGeneratorScheduleUntouched() throws Exception {
+        AclfNetwork net = load();
+        applyFixture(net);
+        Map<String, Double> before = genP(net);
+
+        OptAdjRunner.runOnNet(net, resultsDir, stem, null, null,
+                OptAdjRunConfig.GEN_ADJ_CA_N1, new OptAdjRunConfig(90.0, 100.0), false);
+
+        assertThat(genP(net)).isEqualTo(before);
+    }
+
     @Test
     void runOnNet_rejectsAContingencyFileInBasecaseMode() throws Exception {
         AclfNetwork net = load();
@@ -204,6 +268,39 @@ class OptAdjRunnerTest {
 
     private AclfNetwork load() throws Exception {
         return NetworkLoader.loadNetwork("ieee", caseFilePath.toString());
+    }
+
+    /** Header-keyed CSV rows; the two result files carry no quoted commas in this fixture. */
+    private static java.util.List<Map<String, String>> readCsv(Path path) throws Exception {
+        java.util.List<Map<String, String>> out = new java.util.ArrayList<>();
+        try (Reader reader = Files.newBufferedReader(path);
+                CSVParser parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).build()
+                        .parse(reader)) {
+            for (CSVRecord record : parser) {
+                Map<String, String> row = new LinkedHashMap<>();
+                for (String header : parser.getHeaderNames()) {
+                    row.put(header, record.get(header));
+                }
+                out.add(row);
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, Double> readContingencyLoading(Path path) throws Exception {
+        Map<String, Double> out = new LinkedHashMap<>();
+        for (Map<String, String> row : readCsv(path)) {
+            out.put(row.get("BranchID") + "|" + row.get("OutageBranchId"),
+                    Double.parseDouble(row.get("LoadingPercent")));
+        }
+        return out;
+    }
+
+    private static Map<String, Double> genP(AclfNetwork net) {
+        Map<String, Double> out = new LinkedHashMap<>();
+        net.createAclfGenUIDLookupTable(true).values()
+                .forEach(gen -> out.put(gen.getName(), gen.getGen().getReal()));
+        return out;
     }
 
     /** The doc's fixture: gen P limits plus the branch ratings. */

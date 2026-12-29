@@ -826,9 +826,8 @@ const DEFAULT_OPTADJ_CONFIG = {
 // like the token Java accepts. Default mode when the caller names none.
 const OPTADJ_TYPES = ['genAdjBaseCase', 'genAdjCA_N-1', 'genAdjBoth']
 const OPTADJ_DEFAULT_TYPE = 'genAdjBaseCase'
-// genAdjBoth scans the basecase and the N-1 set at one threshold (the sample's 90), so it follows
-// the N-1 default.
-const OPTADJ_SCAN_DEFAULTS = { genAdjBaseCase: 50, 'genAdjCA_N-1': 90, genAdjBoth: 90 }
+// genAdjBoth scans the basecase and the N-1 set at one threshold, so it follows the N-1 default.
+const OPTADJ_SCAN_DEFAULTS = { genAdjBaseCase: 50, 'genAdjCA_N-1': 80, genAdjBoth: 80 }
 const OPTADJ_LEGACY_TYPES = { genAdjCaN_1: 'genAdjCA_N-1' }
 // The keys the Java record reads from `config/opt_adj_run.json` — exactly what the payload carries
 // (0.7.11; the monitor pair joined them in 0.9.11).
@@ -4740,9 +4739,9 @@ function caseOptAdjTool(ctx) {
       'Relieve basecase or N-1 branch thermal overloads on a power-system case in the embedded ' +
       'InterPSS bridge by redispatching generator active power (OptAdj). `optAdjType` picks the ' +
       'mode: "genAdjBaseCase" (pre-contingency loading, the default, scan default 50 %), ' +
-      '"genAdjCA_N-1" (post-contingency loading for single branch outages, scan default 90 %) or ' +
+      '"genAdjCA_N-1" (post-contingency loading for single branch outages, scan default 80 %) or ' +
       '"genAdjBoth" (both scans at one threshold, optimized together against both constraint ' +
-      'families — the IEEE39_OptBoth sample; scan default 90 %) — an ' +
+      'families — the IEEE39_OptBoth sample; scan default 80 %) — an ' +
       'explicit `scanLoadingThreshold` always wins, and the retired 0.7.4-0.7.7 spelling ' +
       '"genAdjCaN_1" is still accepted on this argument and normalised to "genAdjCA_N-1". The mode ' +
       'is not one of the six keys the Java record reads: it travels as its own argument, and when ' +
@@ -4795,7 +4794,7 @@ function caseOptAdjTool(ctx) {
           type: 'number',
           description:
             'Optional candidate-collection percentage (0 < t <= 1000; default 50 for genAdjBaseCase, ' +
-            '90 for genAdjCA_N-1).',
+            '80 for genAdjCA_N-1 and genAdjBoth).',
         },
         optAdjLoadingThreshold: {
           type: 'number',
@@ -6110,12 +6109,13 @@ export function createJavaBridgeProvider() {
 }
 
 export default {
-  // Wait for the `typert` registry before applying: loader entries activate in
-  // parallel, and without this dependency `ctx.get('typert')` can still be
-  // `undefined` here, silently skipping the Remote registration (the client
-  // tab's /api endpoints then 404). `javaBridge` is still provided
+  // Wait for the `typert` registry and the chat `tools` service before applying:
+  // loader entries activate in parallel, and without these dependencies
+  // `ctx.get('typert')` / `ctx.get('tools')` can still be `undefined` here,
+  // silently skipping the Remote registration (the client tab's /api endpoints
+  // then 404) and the InterPSS chat tools. `javaBridge` is still provided
   // unconditionally once this row applies.
-  inject: ['typert'],
+  inject: ['typert', 'tools'],
   apply(ctx) {
     diag('apply reached; ctx=' + (typeof ctx) + ' hasProvide=' + (typeof ctx.provide) + ' hasReflect=' + (typeof ctx.reflect))
     console.error('[dsh-interpss] apply reached')
@@ -6167,4 +6167,3 @@ export default {
     }
   },
 }
-

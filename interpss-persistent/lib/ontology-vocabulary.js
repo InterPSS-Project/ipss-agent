@@ -284,7 +284,7 @@ export const ONTOLOGY_VOCABULARY = {
       "required": ["optAdjType"],
       "properties": {
         "optAdjType": { "$ref": "#/$defs/optAdjType", "description": "Mode of the run." },
-        "scanThresholdPct": { "type": "number", "description": "Loading percent above which branches enter the constraint set. Default 50 for basecase and 90 otherwise." },
+        "scanThresholdPct": { "type": "number", "description": "Loading percent above which branches enter the constraint set. Default 50 for basecase and 80 otherwise." },
         "enforceThresholdPct": { "type": "number", "description": "Loading percent the linear program enforces. Default 100." },
         "ratingProvider": { "const": "RATING_A", "description": "OptAdj measures loading against rating A." },
         "net": { "$ref": "#/$defs/netTarget", "description": "Redispatch target. The base unless onCopy is true." },

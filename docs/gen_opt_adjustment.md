@@ -65,7 +65,7 @@ public record OptAdjRunConfig(
 
 | Field | Meaning |
 | --- | --- |
-| `scanLoadingThreshold` | Percent used by the SSA scan (candidate collection); unset follows the caller’s mode (50 % basecase, 90 % N-1 **and** combined) |
+| `scanLoadingThreshold` | Percent used by the SSA scan (candidate collection); unset follows the caller’s mode (50 % basecase, 80 % N-1 **and** combined) |
 | `optAdjLoadingThreshold` | Percent enforced by the LP optimizer |
 | `contingencyMode` / `contingencyFile` | N-1 input: `all` or a `custom` contingency JSON |
 | `monitorMode` / `monitoredBranchFile` | Which branches the scan and LP watch (**0.9.11+**); seeded from `ca_run.json` when unset (**0.9.12+**) |

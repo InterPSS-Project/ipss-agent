@@ -134,7 +134,7 @@ draws topology only.
   **CopiedCase only**: the Basecase source deliberately does not list the OptAdj table, so the plain
   base-case view keeps just the base and contingency loadings (whether a base-folder OptAdj pair exists
   or not). Each line also needs the file to list that branch — the table holds only the run's scan
-  candidates (90 % in the combined and N-1 modes, 50 % basecase) — so a missing OptAdj line means
+  candidates (80 % in the combined and N-1 modes, 50 % basecase) — so a missing OptAdj line means
   "no OptAdj row here", never a broken diagram.
 
 ## Flags

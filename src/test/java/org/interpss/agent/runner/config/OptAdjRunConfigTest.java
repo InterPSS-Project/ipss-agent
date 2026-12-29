@@ -19,7 +19,7 @@ class OptAdjRunConfigTest {
         OptAdjRunConfig config = OptAdjRunConfig.DEFAULT;
 
         assertThat(config.scanLoadingThresholdOrDefault(OptAdjRunConfig.GEN_ADJ_BASE_CASE)).isEqualTo(50.0);
-        assertThat(config.scanLoadingThresholdOrDefault(OptAdjRunConfig.GEN_ADJ_CA_N1)).isEqualTo(90.0);
+        assertThat(config.scanLoadingThresholdOrDefault(OptAdjRunConfig.GEN_ADJ_CA_N1)).isEqualTo(80.0);
         assertThat(config.optAdjLoadingThresholdOrDefault()).isEqualTo(100.0);
         assertThat(config.threadsOrDefault()).isZero();
         assertThat(config.sparseSenMatrixOrDefault()).isTrue();
@@ -54,7 +54,7 @@ class OptAdjRunConfigTest {
         assertThat(new OptAdjRunConfig(null, null)
                 .scanLoadingThresholdOrDefault(OptAdjRunConfig.GEN_ADJ_BASE_CASE)).isEqualTo(50.0);
         assertThat(new OptAdjRunConfig(null, null)
-                .scanLoadingThresholdOrDefault(OptAdjRunConfig.GEN_ADJ_CA_N1)).isEqualTo(90.0);
+                .scanLoadingThresholdOrDefault(OptAdjRunConfig.GEN_ADJ_CA_N1)).isEqualTo(80.0);
         assertThat(OptAdjRunConfig.isCaN1(OptAdjRunConfig.GEN_ADJ_CA_N1)).isTrue();
         assertThat(OptAdjRunConfig.isCaN1(OptAdjRunConfig.GEN_ADJ_BASE_CASE)).isFalse();
         // An explicit value wins in either mode.

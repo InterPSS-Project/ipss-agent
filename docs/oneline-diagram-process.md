@@ -205,7 +205,7 @@ for the old case is dropped, and reloads everything for the new path. A case wit
 Without ACLF CSVs the drawing still opens; tooltips say `no result data — run ACLF`, and no red /
 flow colours appear. Without a CA table, contingency lines and contingency filters stay off. Without
 an OptAdj table the OptAdj line stays off: a table exists only after a copy OptAdj run, and it lists
-that run's scan candidates (50 % basecase / 90 % N-1 by default), so a branch below the scan
+that run's scan candidates (50 % basecase / 80 % N-1 by default), so a branch below the scan
 threshold has no OptAdj line.
 
 ### Load → paint pipeline

@@ -32,7 +32,7 @@ import com.google.gson.Gson;
  * }
  * </pre>
  *
- * The SSA scan uses a <em>lower</em> percentage (basecase 50 %, N-1 90 %) so the sparse
+ * The SSA scan uses a <em>lower</em> percentage (basecase 50 %, N-1 80 %) so the sparse
  * sensitivity matrix includes the near-limit branches, and the linear program then enforces the
  * OptAdj percentage (100 % of rating in both documented samples). Both thresholds are optional:
  * the scan default follows the caller's mode via {@link #scanLoadingThresholdOrDefault(String)},
@@ -69,7 +69,7 @@ public record OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingT
     /** SSA scan threshold (%) of the basecase sample. */
     public static final double DEFAULT_SCAN_BASE_CASE = 50.0;
     /** SSA scan threshold (%) of the N-1 sample. */
-    public static final double DEFAULT_SCAN_CA_N1 = 90.0;
+    public static final double DEFAULT_SCAN_CA_N1 = 80.0;
     /** The loading (%) the optimizer enforces, in both samples. */
     public static final double DEFAULT_OPT_ADJ_THRESHOLD = 100.0;
     /** Sparse sensitivity matrix — what the documented samples and the runner used before the knob. */
@@ -142,7 +142,7 @@ public record OptAdjRunConfig(Double scanLoadingThreshold, Double optAdjLoadingT
     }
 
     /**
-     * The candidate-collection percentage; unset follows the mode (50 % basecase, 90 % N-1).
+     * The candidate-collection percentage; unset follows the mode (50 % basecase, 80 % N-1).
      * {@code genAdjBoth} uses the N-1 default for <em>both</em> scans, exactly as
      * {@code IEEE39_OptBoth_SsaResult_Sparse_Sample} builds one {@code OptAdjRunConfig(90.0, 100.0)}
      * and scans the basecase and the contingencies with it; pass an explicit

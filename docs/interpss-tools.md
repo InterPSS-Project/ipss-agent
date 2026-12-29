@@ -339,7 +339,7 @@ tool's contract.
 | --- | --- | --- |
 | `case` | tab selection | The case to run, resolved like every other tool (`data/…`, `wspace/data/…`, an absolute path under `/wspace/data/`, or a preset label) |
 | `optAdjType` | `genAdjBaseCase` | `genAdjBaseCase` relieves pre-contingency (basecase) loading; `genAdjCA_N-1` relieves post-contingency loading for single branch outages; `genAdjBoth` scans both at one threshold and optimizes them together (`IEEE39_OptBoth_SsaResult_Sparse_Sample`) |
-| `scanLoadingThreshold` | `50` / `90` | Candidate-collection percentage (`0 < t <= 1000`): 50 in the basecase mode, 90 in the N-1 **and combined** modes, when unset |
+| `scanLoadingThreshold` | `50` / `80` | Candidate-collection percentage (`0 < t <= 1000`): 50 in the basecase mode, 80 in the N-1 **and combined** modes, when unset |
 | `optAdjLoadingThreshold` | `100` | The percentage the optimizer enforces (`0 < t <= 1000`) |
 | `contingencyFile` | all N-1 outages | `genAdjCA_N-1` / `genAdjBoth`: the contingency JSON, addressable exactly like the CA tool's `contingencyFile`. The basecase mode **rejects** it |
 | `optAdjConfig` | — | The same keys as one object (partial; an unknown key is rejected with the list of known ones). The scalar arguments above win per key |
@@ -393,7 +393,7 @@ is a basecase entry, a named one an N-1 pair, a combined run carries both).
 
 **Combined basecase + N-1 (0.9.1).** `optAdjType: "genAdjBoth"` is
 `IEEE39_OptBoth_SsaResult_Sparse_Sample`: one `baseCaseScan` and one `contingencyScan` at the same
-threshold (default **90 %** for both, the sample's `OptAdjRunConfig(90.0, 100.0)`), merged with
+threshold (default **80 %** for both; the sample passes `OptAdjRunConfig(90.0, 100.0)` explicitly), merged with
 `new SsaResultContainer(base, n1)` and optimized as a single constraint set by
 `AclfNetContigencyOptimizer`, then re-checked per family (`calBaseCaseLoading` for the base entries,
 `contingencyScan` for the outage pairs). Since **0.9.4** it writes the same unified

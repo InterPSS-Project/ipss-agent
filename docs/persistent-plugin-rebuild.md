@@ -611,7 +611,7 @@ its 26 with neither `endArrow=none` nor `strokeColor` — was dropped from it):
   four layers that must agree on three things: the Java `OptAdjRunConfig`'s location and package
   (found by name, like §21), its mode tokens and default thresholds against the Host's
   `DEFAULT_OPTADJ_CONFIG` / `OPTADJ_TYPES` / `OPTADJ_SCAN_DEFAULTS` in **all three** Host halves
-  (basecase 50 %, N-1 / combined 90 %, enforce 100 %, `sparseSenMatrix` true, `threads` 0 —
+  (basecase 50 %, N-1 / combined 80 %, enforce 100 %, `sparseSenMatrix` true, `threads` 0 —
   **eight** file keys since the monitor pair landed in 0.9.11, mode as a separate runner/bridge
   argument via `resolveOptAdjType` / `OptAdjRunConfig.parseType`, including `genAdjBoth`), the
   tool + RPC + card registration
@@ -633,7 +633,7 @@ its 26 with neither `endArrow=none` nor `strokeColor` — was dropped from it):
   `String optAdjType, OptAdjRunConfig config` and `IpssAgentBridge.runOptAdjWithConfig`'s
   `String optAdjType, String optAdjConfigJson`); the payload builder is **run per half** and must
   return the file keys with no `optAdjType` and a mode-dependent scan default (50 basecase /
-  90 N-1 and combined), and every half must both pass the mode beside the payload
+  80 N-1 and combined), and every half must both pass the mode beside the payload
   and keep reading it back from a file or object — the Host honors an `optAdjType` there because the
   bridge would ignore it in the JSON and silently run the basecase. It closes with the
   runner/bridge/config entry points
