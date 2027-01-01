@@ -115,4 +115,39 @@ class QueryBridgeContractTest {
         assertThat(copied.get("workingCopyExists").getAsBoolean()).isTrue();
         assertThat(copied.get("net").getAsString()).isEqualTo("copy");
     }
+
+    @Test
+    void optAdjResultPrefersTheCopyTablePairWhenPresent() throws Exception {
+        IpssAgentBridge bridge = new IpssAgentBridge();
+        String casePath = AgentTestSupport.absoluteResourcePath(AgentTestSupport.IEEE14_CASE).toString();
+        bridge.loadCase("ieee", casePath);
+        Path results = tempDir.resolve("result");
+        Files.createDirectories(results.resolve("copied"));
+        String genHeader = "genName,genP,adjP,limitMax,limitMin\n";
+        String branchHeader = "branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,"
+                + "shiftedFlowMWAfter,loadingAfterPct\n";
+        Files.writeString(results.resolve("ieee14_DF_optadj_gen.csv"),
+                genHeader + "Bus2-G1,40.0,1.0,100.0,0.0\n");
+        Files.writeString(results.resolve("ieee14_DF_optadj_branch.csv"),
+                branchHeader + "Bus1->Bus2(1),,Basecase,100,110,110,0,100\n");
+
+        JsonObject base = JsonParser.parseString(
+                bridge.getOptAdjResult("ieee", casePath, results.toString(), "ieee14", "")).getAsJsonObject();
+        assertThat(base.get("ok").getAsBoolean()).as(base.toString()).isTrue();
+        assertThat(base.get("resultDir").getAsString()).isEqualTo(results.toString());
+        assertThat(base.get("stem").getAsString()).isEqualTo("ieee14");
+
+        Files.writeString(results.resolve("copied/ieee14_copy_DF_optadj_gen.csv"),
+                genHeader + "Bus2-G1,40.0,5.0,100.0,0.0\n");
+        Files.writeString(results.resolve("copied/ieee14_copy_DF_optadj_branch.csv"),
+                branchHeader + "Bus1->Bus2(1),,Basecase,100,110,110,0,100\n");
+
+        JsonObject copy = JsonParser.parseString(
+                bridge.getOptAdjResult("ieee", casePath, results.toString(), "ieee14", "")).getAsJsonObject();
+        assertThat(copy.get("ok").getAsBoolean()).as(copy.toString()).isTrue();
+        assertThat(copy.get("resultDir").getAsString()).isEqualTo(results.resolve("copied").toString());
+        assertThat(copy.get("stem").getAsString()).isEqualTo("ieee14_copy");
+        assertThat(copy.getAsJsonObject("generators").getAsJsonArray("rows").get(0).getAsJsonObject()
+                .get("adjPMw").getAsDouble()).isEqualTo(5.0);
+    }
 }

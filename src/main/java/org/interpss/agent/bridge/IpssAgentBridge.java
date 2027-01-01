@@ -645,11 +645,15 @@ public final class IpssAgentBridge {
             String absoluteResultsDir, String stem, String loadingType) {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
-            boolean onCopy = repo.getAclfNetCopy() != null;
-            Path resultsDir = onCopy
-                    ? Paths.get(absoluteResultsDir).resolve("copied")
-                    : Paths.get(absoluteResultsDir);
-            String outputStem = onCopy ? stem + "_copy" : stem;
+            Path baseDir = Paths.get(absoluteResultsDir);
+            Path copyDir = baseDir.resolve("copied");
+            String copyStem = stem + "_copy";
+            // Prefer the copy's OptAdj table pair when it exists on disk (the copy may not be
+            // loaded after a restart), and fall back to the base pair when the copy has none.
+            boolean copyResults = Files.isRegularFile(copyDir.resolve(copyStem + "_DF_optadj_gen.csv"))
+                    && Files.isRegularFile(copyDir.resolve(copyStem + "_DF_optadj_branch.csv"));
+            Path resultsDir = copyResults ? copyDir : baseDir;
+            String outputStem = copyResults ? copyStem : stem;
             return GSON.toJson(ProcessQuery.optAdjResult(net, queryContext(), resultsDir, outputStem, loadingType));
         } catch (Exception e) {
             return queryError(e);

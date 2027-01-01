@@ -3425,6 +3425,16 @@ check('the context queries prefer the copy CA table and fall back to the base ta
       && java.split('resultsDir = baseDir;').length - 1 === 2
       && java.indexOf('mayBeStale') >= 0;
   })());
+check('the OptAdj result query prefers the copy table pair and falls back to the base pair',
+  (function () {
+    const host = rd(LIB_HOST);
+    const java = rd(BRIDGE_JAVA);
+    return host.indexOf('Prefers the working copy tables under result/copied when present, otherwise the base tables.') >= 0
+      && java.indexOf('boolean copyResults = Files.isRegularFile(copyDir.resolve(copyStem + "_DF_optadj_gen.csv"))') >= 0
+      && java.indexOf('&& Files.isRegularFile(copyDir.resolve(copyStem + "_DF_optadj_branch.csv"))') >= 0
+      && java.indexOf('Path resultsDir = copyResults ? copyDir : baseDir;') >= 0
+      && java.indexOf('String outputStem = copyResults ? copyStem : stem;') >= 0;
+  })());
 check('the Ontology tab puts Concepts above Processes on the left and Query on the right',
   (function () {
     const vocab = ontologyVocabulary();

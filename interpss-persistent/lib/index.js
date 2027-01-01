@@ -5840,7 +5840,8 @@ function getOptAdjResultTool(ctx) {
     description:
       'Read the last OptAdj generator and branch tables in MW on rating A, split by loadingType. Reports whether the ' +
       'live dispatch matches genP + adjP. The mode and thresholds of that run are unknown because the CSVs do not ' +
-      'record them. Reads the working copy results when a copy exists. Does not run OptAdj. Read-only. ' + LOAD_FIRST_HINT,
+      'record them. Prefers the working copy tables under result/copied when present, otherwise the base tables. ' +
+      'Does not run OptAdj. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
       type: 'object',
       additionalProperties: false,
