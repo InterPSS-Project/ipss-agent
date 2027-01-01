@@ -1,6 +1,6 @@
 # Query contract
 
-Pinned versions: `contractVersion` 5, `vocabularyVersion` 2.
+Pinned versions: `contractVersion` 6, `vocabularyVersion` 2.
 
 This contract covers the ten read-only `ipss_onto_get_*` tools listed in [VOCABULARY.md](VOCABULARY.md). The versions are defined in `QueryContract.java` and repeated in [interpss-vocabulary.schema.json](interpss-vocabulary.schema.json).
 
@@ -76,17 +76,18 @@ On large cases, list replies are capped and report the full count:
 - **ACLF evidence:** an unconverged network still returns a reply, with `stateNote`. Generator Q limits use `generator.q_at_limit_margin` from `config/gen_report.json`. A load is short-served when it is below its value at 1.0 pu. `approxDropPu` is `(P·R + Q·X)/V` and ignores transformer taps. The reply gives no diagnosis verdict.
 - **OptAdj result:** reads the copy's files when a working copy exists. `optAdjType`, `scanThresholdPct`, and `enforceThresholdPct` are `unknown` because the CSVs do not record them. `liveDispatch.state` is `applied`, `not_applied`, `differs`, or `no_adjustment`, using a 0.05 MW tolerance. Older files without `loadingType` infer it from `outageBranchId`.
 - **Contingency run summary:** `ipss_onto_get_contingency_context` sets `runSummaryAvailable` and, when the CA sidecar is usable, adds `scanThresholdPct`, `contingencies`, `monitoredBranches`, and `resultRows`.
-- **Load-Q sizing:** `targetMinPu` and `targetMaxPu` on a `QVOLTAGE` call add `loadQSizing`, aimed at the band midpoint. `loadQChangePu` is the change in load Q at the inject bus. The estimate has `method` `Bprime` and `needsAcConfirmation` true. A target band on `BRANCH_FLOW` is `INVALID_ARGUMENT`.
+- **Load-Q sizing:** `targetMinPu` and `targetMaxPu` on a `QVOLTAGE` call add `loadQSizing`, aimed at the band midpoint. `loadQChangePu` is the change in load Q at the inject bus. The estimate has `method` `Bprime` and `needsAcConfirmation` true. A target band on `PTDF` is `INVALID_ARGUMENT`.
 - **CGSF:** `type` `CGSF` on `ipss_onto_get_sensitivity` requires `outageBranchId` and takes a branch as `monitorId`. The reply adds `outageBranchId` and the components `gsfMonitor`, `gsfOutage`, and `lodf`, where `value = gsfMonitor + gsfOutage * lodf`. With `withdrawId`, `value` and both GSF terms are the injection minus the withdrawal. CGSF is relative to the reference bus, so align its sign with the post-contingency flow before ranking generators, and treat values for islanding outages with caution. A missing `outageBranchId`, the same branch for monitor and outage, an out-of-service branch or bus, or `outageBranchId` on another type is `INVALID_ARGUMENT`. The tool rejects a missing or misplaced `outageBranchId` and a target band on `CGSF` before calling Java.
 - **High CGSF generators:** `includeHighCgsfGenerators` true on `ipss_onto_get_contingency_context` adds `highCgsfGenerators` to each row and reports the `cgsfThreshold` used. `cgsfThreshold` defaults to 0.05 and must be at least 0. Supplying it turns the list on; supplying it with `includeHighCgsfGenerators` false is rejected. The list covers every in-service generator with `abs(cgsf)` above the threshold. Each entry adds `cgsf`, `cgsfUnit`, and `loadingFactor`, which is `sign(postFlowMw) * cgsf`. A row whose branches cannot be evaluated gets `cgsfError` instead. A failed DC load flow returns `NOT_CONVERGED`.
 - **Redispatch context:** `ipss_onto_get_redispatch_context` always returns `highCgsfGenerators`, using the same `cgsfThreshold` (default 0.05) and `cgsfError` behavior. Each generator adds `swing`, `upHeadroomPu`, and `downHeadroomPu`. The reply sets `sensitivity` to `CGSF`.
 
 ## Ontology tab RPCs
 
-The DSH Ontology tab (1.1.1) uses two Host RPCs:
+The DSH Ontology tab (1.1.1) uses three Host RPCs:
 
 - `ontologyManifest` returns the vocabulary, the process catalog as `processes`, both version pins, and each query tool's name, title, description, and parameter schema. It does not start the JVM.
 - `runOntologyQuery({ tool, args, sessionId })` runs one `ipss_onto_get_*` tool through that tool's own handler and returns its reply unchanged. Any other tool name is refused with `ok: false` and `error`.
+- `ontologyEntityIds({ entityTypes, query?, limit?, case?, sessionId })` searches the live network (the working copy when one exists) for entity IDs. `entityTypes` is a non-empty array of the entity types above and `query` is an optional case-insensitive substring of the ID or its display detail. Each returned item is `{ id, entityType, detail? }`; `items` is capped at `limit` (default 100, maximum 500), while `matchCount` is the full number of matches across all requested types and `truncated` says whether any matches were omitted. An unsupported type, an empty type list, or a failed live-network lookup returns `ok: false` with `error`.
 
 ## Engine pin
 
