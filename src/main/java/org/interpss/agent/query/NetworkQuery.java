@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -40,6 +41,8 @@ import com.interpss.core.net.nb.NBSwitch;
 public final class NetworkQuery {
 
     public static final int MAX_HOPS = 2;
+    /** Largest page accepted by {@link #entityIds}. */
+    public static final int MAX_ID_RESULTS = 500;
     /** Live-network types accepted by {@link #entity}. */
     static final List<String> ENTITY_TYPES = List.of(
             "StudyCase", "Bus", "Branch", "Substation", "Generator", "Load", "NBNode", "NBSwitch");
@@ -71,6 +74,127 @@ public final class NetworkQuery {
         out.add("fields", resolved.fields);
         out.addProperty("source", "live-network");
         return out;
+    }
+
+    /**
+     * Matching live-network object IDs for one entity type. The optional query is a
+     * case-insensitive substring of the ID or its display detail. Source order is kept;
+     * at most {@code limit} items are returned and {@code matchCount} is the full total.
+     */
+    public static JsonObject entityIds(AclfNetwork net, QueryContext ctx, String entityType,
+            String query, int limit) {
+        if (limit < 1 || limit > MAX_ID_RESULTS) {
+            throw QueryException.invalid("limit must be between 1 and " + MAX_ID_RESULTS);
+        }
+        String type = entityType == null ? "" : entityType.trim();
+        if (!ENTITY_TYPES.contains(type)) {
+            throw QueryException.invalid("unsupported entityType: " + entityType
+                    + "; use one of " + String.join(", ", ENTITY_TYPES));
+        }
+        String q = query == null ? "" : query.trim();
+        String needle = q.toLowerCase(Locale.ROOT);
+        JsonArray items = new JsonArray();
+        int[] total = {0};
+        switch (type) {
+            case "StudyCase" -> addEntityId(items, limit, total, type, "StudyCase",
+                    ctx.casePath(), needle);
+            case "Bus" -> {
+                for (AclfBus bus : net.getBusList()) {
+                    addEntityId(items, limit, total, type, bus.getId(), bus.getName(), needle);
+                }
+            }
+            case "Branch" -> {
+                for (AclfBranch branch : net.getBranchList()) {
+                    String detail = (branch.isXfr() ? "Transformer" : "Line")
+                            + (branch.isActive() ? "" : " · out of service");
+                    addEntityId(items, limit, total, type, branch.getId(), detail, needle);
+                }
+            }
+            case "Generator" -> {
+                for (Map.Entry<String, AclfGen> entry : net.createAclfGenUIDLookupTable(false).entrySet()) {
+                    AclfGen gen = entry.getValue();
+                    String id = gen.getName() != null && !gen.getName().isBlank()
+                            ? gen.getName() : entry.getKey();
+                    AclfBus bus = (AclfBus) gen.getParentBus();
+                    String detail = "At " + bus.getId() + (gen.isActive() ? "" : " · out of service");
+                    addEntityId(items, limit, total, type, id, detail, needle);
+                }
+            }
+            case "Load" -> {
+                for (Map.Entry<String, AclfLoad> entry : net.createAclfLoadUIDLookupTable(false).entrySet()) {
+                    AclfLoad load = entry.getValue();
+                    String id = load.getName() != null && !load.getName().isBlank()
+                            ? load.getName() : entry.getKey();
+                    AclfBus bus = (AclfBus) load.getParentBus();
+                    String detail = "At " + bus.getId() + (load.isActive() ? "" : " · out of service");
+                    addEntityId(items, limit, total, type, id, detail, needle);
+                }
+            }
+            case "Substation" -> {
+                if (net.getSubstationMap() != null) {
+                    for (Substation substation : net.getSubstationMap().values()) {
+                        addEntityId(items, limit, total, type, substation.getId(),
+                                substation.getName(), needle);
+                    }
+                }
+            }
+            case "NBNode" -> {
+                if (net.getSubstationMap() != null) {
+                    for (Substation substation : net.getSubstationMap().values()) {
+                        for (NBNode node : substation.getNbNodeList()) {
+                            String detail = (node.getName() == null ? "" : node.getName())
+                                    + " · substation " + substation.getId();
+                            addEntityId(items, limit, total, type, node.getId(), detail, needle);
+                        }
+                    }
+                }
+            }
+            case "NBSwitch" -> {
+                if (net.getSubstationMap() != null) {
+                    for (Substation substation : net.getSubstationMap().values()) {
+                        for (NBSwitch sw : substation.getNbSwitchList()) {
+                            String detail = (sw.getName() == null ? "" : sw.getName())
+                                    + " · substation " + substation.getId();
+                            addEntityId(items, limit, total, type, sw.getId(), detail, needle);
+                        }
+                    }
+                }
+            }
+            default -> throw QueryException.invalid("unsupported entityType: " + entityType);
+        }
+        JsonObject out = base(ctx);
+        out.addProperty("ok", true);
+        out.addProperty("type", type);
+        out.addProperty("query", q);
+        out.addProperty("limit", limit);
+        out.add("items", items);
+        out.addProperty("matchCount", total[0]);
+        out.addProperty("count", items.size());
+        out.addProperty("truncated", total[0] > items.size());
+        out.addProperty("source", "live-network");
+        return out;
+    }
+
+    private static void addEntityId(JsonArray items, int limit, int[] total, String type,
+            String id, String detail, String needle) {
+        if (id == null || id.isBlank()) {
+            return;
+        }
+        String haystack = id + " " + (detail == null ? "" : detail);
+        if (!needle.isEmpty() && !haystack.toLowerCase(Locale.ROOT).contains(needle)) {
+            return;
+        }
+        total[0]++;
+        if (items.size() >= limit) {
+            return;
+        }
+        JsonObject item = new JsonObject();
+        item.addProperty("id", id);
+        item.addProperty("entityType", type);
+        if (detail != null && !detail.isBlank()) {
+            item.addProperty("detail", detail);
+        }
+        items.add(item);
     }
 
     public static JsonObject neighborhood(AclfNetwork net, QueryContext ctx, String entityType,

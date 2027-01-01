@@ -7,7 +7,7 @@ export const ONTOLOGY_VOCABULARY = {
   "title": "InterPSS agent vocabulary",
   "description": "Schema-only vocabulary for the InterPSS agent. Instances stay in InterPSS. Object IDs are InterPSS IDs.",
   "vocabularyVersion": 2,
-  "contractVersion": 5,
+  "contractVersion": 6,
   "$defs": {
     "ratingProvider": {
       "type": "string",
@@ -118,7 +118,7 @@ export const ONTOLOGY_VOCABULARY = {
       "type": "object",
       "required": ["type", "injectBusId", "value", "unit", "analysis"],
       "properties": {
-        "type": { "type": "string", "enum": ["QVOLTAGE", "BRANCH_FLOW", "CGSF"] },
+        "type": { "type": "string", "enum": ["QVOLTAGE", "PTDF", "CGSF"] },
         "injectBusId": { "type": "string" },
         "monitorBusId": { "type": "string" },
         "monitorBranchId": { "type": "string" },

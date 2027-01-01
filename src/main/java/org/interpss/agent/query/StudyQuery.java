@@ -114,7 +114,7 @@ public final class StudyQuery {
             String type, String injectId, String monitorId, String withdrawId,
             Double targetMinPu, Double targetMaxPu, String outageBranchId) {
         if (type == null || type.isBlank()) {
-            throw QueryException.invalid("type is required: QVOLTAGE, BRANCH_FLOW, or CGSF");
+            throw QueryException.invalid("type is required: QVOLTAGE, PTDF, or CGSF");
         }
         String kind = type.trim().toUpperCase(Locale.ROOT);
         boolean hasOutage = outageBranchId != null && !outageBranchId.isBlank();
@@ -161,7 +161,7 @@ public final class StudyQuery {
             }
             return out;
         }
-        if ("BRANCH_FLOW".equals(kind)) {
+        if ("PTDF".equals(kind)) {
             String branchId = NetworkQuery.canonicalBranchId(net, monitorId);
             AclfBranch branch = net.getBranch(branchId);
             if (!sen.calculateDclf()) {
@@ -189,7 +189,7 @@ public final class StudyQuery {
             out.addProperty("meaning", "DC PTDF: change in monitored branch flow for a 1 pu P injection");
             return out;
         }
-        throw QueryException.invalid("type must be QVOLTAGE, BRANCH_FLOW, or CGSF");
+        throw QueryException.invalid("type must be QVOLTAGE, PTDF, or CGSF");
     }
 
     private static JsonObject cgsf(AclfNetwork net, JsonObject out, String injectBusId, String monitorId,

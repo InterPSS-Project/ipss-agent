@@ -289,7 +289,7 @@ try {
   const processes = JSON.parse(await readFile(join(PLUGIN, 'ontology', 'interpss-processes.json'), 'utf8'))
   assert.equal(processes.vocabularyVersion, 2)
   assert.equal(processes.processes.length, 11)
-  assert.equal(vocabulary.contractVersion, 5)
+  assert.equal(vocabulary.contractVersion, 6)
   const entitySchema = listed.tools.find((entry) => entry.name === 'ipss_onto_get_network_entity').inputSchema
   assert.deepEqual(entitySchema.required, ['entityType', 'id'])
   assert.ok(entitySchema.properties.entityType.enum.includes('Bus'))

@@ -54,6 +54,13 @@ class QueryBridgeContractTest {
         assertThat(entity.get("vocabularyVersion").getAsInt()).isEqualTo(QueryContract.VOCABULARY_VERSION);
         assertThat(entity.get("storedId").getAsBoolean()).isTrue();
 
+        JsonObject ids = JsonParser.parseString(
+                bridge.getNetworkEntityIds("ieee", casePath, "Bus", "Bus1", 10)).getAsJsonObject();
+        assertThat(ids.get("ok").getAsBoolean()).isTrue();
+        assertThat(ids.get("type").getAsString()).isEqualTo("Bus");
+        assertThat(ids.get("source").getAsString()).isEqualTo("live-network");
+        assertThat(ids.getAsJsonArray("items").toString()).contains("\"id\":\"Bus1\"");
+
         JsonObject neighborhood = JsonParser.parseString(
                 bridge.getNeighborhood("ieee", casePath, "Bus", "Bus1", 1, "")).getAsJsonObject();
         assertThat(neighborhood.get("ok").getAsBoolean()).isTrue();

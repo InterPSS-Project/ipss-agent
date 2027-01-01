@@ -222,7 +222,7 @@ async function drive() {
   };
   const entity = await query('ipss_onto_get_network_entity', { entityType: 'Bus', id: 'Bus1' });
   check('get_network_entity reads an object of the requested entityType',
-    entity.ok === true && entity.type === 'Bus' && entity.id === 'Bus1' && entity.contractVersion === 5,
+    entity.ok === true && entity.type === 'Bus' && entity.id === 'Bus1' && entity.contractVersion === 6,
     JSON.stringify(entity).slice(0, 300));
   const untyped = await callTool('ipss_onto_get_network_entity', { id: 'Bus1' });
   check('get_network_entity requires entityType',
@@ -262,7 +262,7 @@ async function drive() {
     && Math.abs(cgsf.value - (cgsf.gsfMonitor + cgsf.gsfOutage * cgsf.lodf)) < 1e-9,
     JSON.stringify(cgsf).slice(0, 300));
   const misplaced = await query('ipss_onto_get_sensitivity',
-    { type: 'BRANCH_FLOW', injectId: 'Bus3', monitorId: 'Bus2->Bus3(1)', outageBranchId: 'Bus2->Bus4(1)' });
+    { type: 'PTDF', injectId: 'Bus3', monitorId: 'Bus2->Bus3(1)', outageBranchId: 'Bus2->Bus4(1)' });
   check('get_sensitivity rejects outageBranchId outside CGSF',
     misplaced.ok === false && /outageBranchId applies only to CGSF/.test(String(misplaced.error)),
     JSON.stringify(misplaced).slice(0, 300));
@@ -291,7 +291,7 @@ async function drive() {
     JSON.stringify(redispatch).slice(0, 300));
   const optadjResult = await query('ipss_onto_get_optadj_result', {});
   check('get_optadj_result answers with the query contract',
-    optadjResult.contractVersion === 5 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
+    optadjResult.contractVersion === 6 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
     JSON.stringify(optadjResult).slice(0, 300));
 
   const unknown = await callTool('interpss_no_such_tool', {});

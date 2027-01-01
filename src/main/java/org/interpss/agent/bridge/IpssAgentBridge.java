@@ -458,6 +458,20 @@ public final class IpssAgentBridge {
     }
 
     /**
+     * Search live-network IDs of one entity type by a case-insensitive substring
+     * of the ID or its display detail. Read-only; the reply is capped at {@code limit}.
+     */
+    public synchronized String getNetworkEntityIds(String format, String absoluteCasePath,
+            String entityType, String query, int limit) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(NetworkQuery.entityIds(net, queryContext(), entityType, query, limit));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    /**
      * Read-only neighborhood of the object named by entity type and InterPSS ID:
      * a bus, branch, generator, load, substation, or node. {@code hops} is limited
      * to {@link NetworkQuery#MAX_HOPS}. An optional outage branch is removed from

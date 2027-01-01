@@ -168,7 +168,7 @@ class ProcessQueryTest {
         assertThat(StudyQuery.sensitivity(net, CTX, "QVOLTAGE", "Bus14", "Bus14", null).has("loadQSizing")).isFalse();
         assertThatThrownBy(() -> StudyQuery.sensitivity(net, CTX, "QVOLTAGE", "Bus14", "Bus14", null, 0.9, null))
                 .isInstanceOf(QueryException.class);
-        assertThatThrownBy(() -> StudyQuery.sensitivity(net, CTX, "BRANCH_FLOW", "Bus2", "Bus1->Bus2(1)", null, 0.9, 1.0))
+        assertThatThrownBy(() -> StudyQuery.sensitivity(net, CTX, "PTDF", "Bus2", "Bus1->Bus2(1)", null, 0.9, 1.0))
                 .isInstanceOf(QueryException.class);
 
         AclfBus bus14 = net.getBus("Bus14");

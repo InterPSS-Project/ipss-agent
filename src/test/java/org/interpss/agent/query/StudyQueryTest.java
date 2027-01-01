@@ -95,7 +95,7 @@ class StudyQueryTest {
         ContingencyRunner.runOnNet(net, resultsDir, "ieee39", null, null, config);
         NetworkQuery.QueryContext ctx = new NetworkQuery.QueryContext(caseFile.toString(), false);
 
-        JsonObject sen = StudyQuery.sensitivity(net, ctx, "BRANCH_FLOW", "Bus39-G1", "Bus8->Bus5(1)", null);
+        JsonObject sen = StudyQuery.sensitivity(net, ctx, "PTDF", "Bus39-G1", "Bus8->Bus5(1)", null);
         assertThat(sen.get("value").getAsDouble()).isCloseTo(expected.get("bus39Ptdf").getAsDouble(), within(1e-5));
         assertThat(sen.get("analysis").getAsString()).isEqualTo("DCLF");
 
@@ -240,7 +240,7 @@ class StudyQueryTest {
         String outage = "Bus7->Bus6(1)";
 
         assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", monitor, null));
-        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "BRANCH_FLOW", "Bus39", monitor, null,
+        assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "PTDF", "Bus39", monitor, null,
                 null, null, outage));
         assertInvalid(() -> StudyQuery.sensitivity(net, ctx, "CGSF", "Bus39", monitor, null,
                 null, null, "Bus5->Bus8(1)"));
@@ -310,6 +310,10 @@ class StudyQueryTest {
         assertThat(NetworkQuery.entity(net, ctx, "NBNode", nodeId).get("type").getAsString()).isEqualTo("NBNode");
         String switchId = switches.get(0).getAsJsonObject().get("id").getAsString();
         assertThat(NetworkQuery.entity(net, ctx, "NBSwitch", switchId).get("type").getAsString()).isEqualTo("NBSwitch");
+        assertThat(NetworkQuery.entityIds(net, ctx, "Substation", "STATION 1", 10).toString())
+                .contains("\"id\":\"1\"");
+        assertThat(NetworkQuery.entityIds(net, ctx, "NBNode", nodeId, 10).toString()).contains(nodeId);
+        assertThat(NetworkQuery.entityIds(net, ctx, "NBSwitch", switchId, 10).toString()).contains(switchId);
     }
 
     @Test
