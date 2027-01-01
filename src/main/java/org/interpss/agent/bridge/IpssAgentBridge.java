@@ -354,6 +354,7 @@ public final class IpssAgentBridge {
         o.addProperty("gensWithoutPLimit", summary.gensWithoutPLimit());
         o.addProperty("genFile", summary.genCsv());
         o.addProperty("branchFile", summary.branchCsv());
+        o.addProperty("configFile", summary.configJson());
         o.addProperty("optAdjSummary", summary.toString());
         return o;
     }

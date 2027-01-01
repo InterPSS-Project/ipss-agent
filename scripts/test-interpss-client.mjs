@@ -3435,6 +3435,24 @@ check('the OptAdj result query prefers the copy table pair and falls back to the
       && java.indexOf('Path resultsDir = copyResults ? copyDir : baseDir;') >= 0
       && java.indexOf('String outputStem = copyResults ? copyStem : stem;') >= 0;
   })());
+check('OptAdj writes its run-config sidecar and the result query reads it',
+  (function () {
+    const runner = rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'));
+    const query = rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'query', 'ProcessQuery.java'));
+    const bridge = rd(BRIDGE_JAVA);
+    return runner.indexOf('String configJson = stem + "_optadj.json";') >= 0
+      && runner.indexOf('out.addProperty("optAdjType", optAdjType);') >= 0
+      && runner.indexOf('out.addProperty("scanLoadingThreshold", scanThreshold);') >= 0
+      && runner.indexOf('out.addProperty("optAdjLoadingThreshold", optAdjThreshold);') >= 0
+      && runner.indexOf('cfg.contingencyIsCustom() ? OptAdjRunConfig.CUSTOM : OptAdjRunConfig.ALL') >= 0
+      && runner.indexOf('cfg.monitorIsCustom() ? OptAdjRunConfig.CUSTOM : OptAdjRunConfig.ALL') >= 0
+      && runner.indexOf('out.addProperty("sparseSenMatrix", cfg.sparseSenMatrixOrDefault());') >= 0
+      && runner.indexOf('out.addProperty("threads", cfg.threadsOrDefault());') >= 0
+      && query.indexOf('resultsDir.resolve(stem + "_optadj.json")') >= 0
+      && query.indexOf('addRunConfigNumber(out, "scanThresholdPct", runConfig, "scanLoadingThreshold")') >= 0
+      && bridge.indexOf('o.addProperty("configFile", summary.configJson());') >= 0
+      && rd(LIB_HOST).indexOf('The mode and thresholds come from the <stem>_optadj.json run-config ') >= 0;
+  })());
 check('the Ontology tab puts Concepts above Processes on the left and Query on the right',
   (function () {
     const vocab = ontologyVocabulary();

@@ -3,6 +3,7 @@ package org.interpss.agent.runner;
 import static com.interpss.core.DclfAlgoObjectFactory.createContingencyAnalysisAlgorithm;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -15,6 +16,9 @@ import java.util.Set;
 import org.apache.commons.math3.complex.Complex;
 import org.dflib.DataFrame;
 import org.dflib.csv.Csv;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import org.interpss.agent.cli.CliArgs;
 import org.interpss.agent.input.NetworkLoader;
 import org.interpss.agent.runner.config.OptAdjRunConfig;
@@ -273,8 +277,10 @@ public final class OptAdjRunner {
         String suffix = "_DF_optadj";
         String genCsv = stem + suffix + "_gen.csv";
         String branchCsv = stem + suffix + "_branch.csv";
+        String configJson = stem + "_optadj.json";
         Csv.saver().save(genFrame(adjustments), resultsDir.resolve(genCsv).toString());
         Csv.saver().save(branchFrame(before, after, caN1 || both), resultsDir.resolve(branchCsv).toString());
+        writeRunConfig(resultsDir.resolve(configJson), type, cfg, scanThreshold, optAdjThreshold);
 
         int gensAdjusted = 0;
         for (GenAdjustResult result : adjustments.values()) {
@@ -291,9 +297,29 @@ public final class OptAdjRunner {
                 gensAdjusted,
                 0,
                 genCsv,
-                branchCsv);
+                branchCsv,
+                configJson);
         System.out.println(summary);
         return summary;
+    }
+
+    /** Persist the effective run settings beside the result pair as {@code <stem>_optadj.json}. */
+    private static void writeRunConfig(Path target, String optAdjType, OptAdjRunConfig cfg,
+            double scanThreshold, double optAdjThreshold) throws IOException {
+        JsonObject out = new JsonObject();
+        out.addProperty("schemaVersion", 1);
+        out.addProperty("optAdjType", optAdjType);
+        out.addProperty("scanLoadingThreshold", scanThreshold);
+        out.addProperty("optAdjLoadingThreshold", optAdjThreshold);
+        out.addProperty("contingencyMode",
+                cfg.contingencyIsCustom() ? OptAdjRunConfig.CUSTOM : OptAdjRunConfig.ALL);
+        out.addProperty("contingencyFile", cfg.contingencyInput());
+        out.addProperty("monitorMode", cfg.monitorIsCustom() ? OptAdjRunConfig.CUSTOM : OptAdjRunConfig.ALL);
+        out.addProperty("monitoredBranchFile", cfg.monitoredBranchInput());
+        out.addProperty("sparseSenMatrix", cfg.sparseSenMatrixOrDefault());
+        out.addProperty("threads", cfg.threadsOrDefault());
+        Gson gson = new GsonBuilder().setPrettyPrinting().create();
+        Files.writeString(target, gson.toJson(out) + System.lineSeparator(), StandardCharsets.UTF_8);
     }
 
     /**
@@ -611,7 +637,8 @@ public final class OptAdjRunner {
     /** What the run did, printed by the CLI and mirrored into the bridge's JSON reply. */
     public record OptAdjSummary(String optAdjType, double scanThreshold, double optAdjThreshold,
             int contingencies, int scanned, int overLimitBefore, int overLimitAfter,
-            int controlGens, int gensAdjusted, int gensWithoutPLimit, String genCsv, String branchCsv) {
+            int controlGens, int gensAdjusted, int gensWithoutPLimit, String genCsv, String branchCsv,
+            String configJson) {
 
         @Override
         public String toString() {
@@ -626,7 +653,8 @@ public final class OptAdjRunner {
                     + "Control Generators=" + controlGens + "\n"
                     + "Generators Adjusted=" + gensAdjusted + "\n"
                     + "Gen Adjustments=" + genCsv + "\n"
-                    + "Branch Loadings=" + branchCsv;
+                    + "Branch Loadings=" + branchCsv + "\n"
+                    + "Run Config=" + configJson;
         }
     }
 }

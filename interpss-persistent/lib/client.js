@@ -3165,6 +3165,7 @@ module.exports = {
             checked: value === true,
             onChange: (e) => updateField(key, e.target.checked === true),
             'aria-label': key,
+            style: { justifySelf: 'start', alignSelf: 'center', margin: 0, width: 'auto', height: 'auto' },
           })
         }
         const idTypes = ontologyIdTypes(toolName, key, fields)

@@ -609,6 +609,7 @@ interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true, applyAndSolve: tr
 | `controlGens` / `gensAdjusted`       | Generators considered / moved by a material `adjP`                                                                                                                                                                        |
 | `<stem>_DF_optadj_gen.csv`           | `genName, genP, adjP, limitMax, limitMin` — MW; largest `adjP` first. **One pair for every mode since 0.9.4** (`_N1` / `_both` infixes retired; the last run of a case wins) |
 | `<stem>_DF_optadj_branch.csv`        | `branchId, outageBranchId, loadingType, limitMW, …, loadingBeforePct, loadingAfterPct` — `outageBranchId` empty for a basecase row, named for an N-1 pair; `loadingType` is `Basecase` / `N-1` (**0.9.10+**); copy runs write the same pair with the `<stem>_copy` prefix under `result/copied` |
+| `<stem>_optadj.json`                 | The effective `OptAdjRunConfig` for that run — `optAdjType`, resolved scan / enforce thresholds, contingency and monitor inputs, `sparseSenMatrix`, `threads` — under `result/copied` with the `<stem>_copy` prefix |
 
 
 Suggested follow-on: `$ipss-case-aclf` / `$ipss-case-ca` on the redispatched model. After a Chat

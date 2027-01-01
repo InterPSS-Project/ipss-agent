@@ -801,7 +801,7 @@ function caConfigPayload(config) {
 // and its prerequisites are documented in docs/gen_opt_adjustment.md.
 const DEFAULT_OPTADJ_CONFIG = {
   // The SSA scan collects candidates above this percentage. null = follow the mode, which is what
-  // the two documented samples do (basecase 50 %, N-1 90 %); an explicit number always wins.
+  // the two documented samples do (basecase 50 %, N-1 / combined 80 %); an explicit number always wins.
   scanLoadingThreshold: null,
   // The percentage the linear program enforces (both samples use 100 % of rating).
   optAdjLoadingThreshold: 100,
@@ -4829,13 +4829,14 @@ function caseOptAdjTool(ctx) {
       'limitMax, limitMin) and <stem>_DF_optadj_branch.csv (branchId, outageBranchId, limitMW, ' +
       'baseFlowMW, loadingBeforePct, shiftedFlowMWAfter, loadingAfterPct) under ' +
       'wspace/<case dir>/result/copied as <stem>_copy_DF_optadj_gen.csv and ' +
-      '<stem>_copy_DF_optadj_branch.csv — OptAdj ALWAYS runs on the working copy created by ' +
+      '<stem>_copy_DF_optadj_branch.csv, with the effective run configuration in ' +
+      '<stem>_copy_optadj.json — OptAdj ALWAYS runs on the working copy created by ' +
       'interpss_case_copy, never on the base, so the stored case\'s result/ files are untouched. ' +
       'The copy must exist for this case (call interpss_case_copy first); `onCopy` is accepted for ' +
       'compatibility but is always true, and `reload` is refused because it replaces the base and ' +
       'clears the copy. Every mode writes that same pair (0.9.4), so the last run of a case wins; ' +
       'an empty `outageBranchId` marks a basecase row and a named one an N-1 pair. The reply\'s ' +
-      '`genFile` / `branchFile` name what was written. With `applyAndSolve: true` the LP\'s ' +
+      '`genFile` / `branchFile` / `configFile` name what was written. With `applyAndSolve: true` the LP\'s ' +
       'per-generator adjP is written back onto the copy and an AC load flow is run on it, so the ' +
       'adjusted dispatch reaches the held model instead of living only in the two OptAdj CSVs; the ' +
       'ACLF tables go to result/copied and the reply adds `aclfRan` / `aclfConverged`.',
@@ -5492,7 +5493,7 @@ function getContingencyContextTool(ctx) {
       'DC post-contingency flow in MW, rating basis, rating provider, ' +
       'and whether the live network fingerprint still matches the CA sidecar. When the sidecar is ' +
       'present, the reply adds the run scanThresholdPct and the screened contingencies and monitoredBranches counts. Cite outage ID and ' +
-      'monitored branch ID; parallel CA can change CSV row order. includeHighCgsfGenerators adds highCgsfGenerators ' +
+      'monitored branch ID; parallel CA can change CSV row order. inclHighCgsfGenerators adds highCgsfGenerators ' +
       'to each row: every in-service generator with abs(CGSF) above cgsfThreshold (default 0.05) for that outage, strongest first. ' +
       'A positive loadingFactor means the generator adds to the loading. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
@@ -5502,13 +5503,13 @@ function getContingencyContextTool(ctx) {
         monitoredBranchId: { type: 'string', description: 'Optional monitored branch ID. Reversed endpoint order is accepted.' },
         outageBranchId: { type: 'string', description: 'Optional outage branch ID. Reversed endpoint order is accepted.' },
         minLoadingPct: { type: 'number', description: 'Minimum loading percent to include. Default 100.' },
-        includeHighCgsfGenerators: {
+        inclHighCgsfGenerators: {
           type: 'boolean',
           description: 'Add the generators with abs(CGSF) above cgsfThreshold to each row. Default false.',
         },
         cgsfThreshold: {
           type: 'number',
-          description: 'Absolute CGSF a generator must exceed to be listed. Default 0.05. Supplying it turns on includeHighCgsfGenerators.',
+          description: 'Absolute CGSF a generator must exceed to be listed. Default 0.05. Supplying it turns on inclHighCgsfGenerators.',
         },
         case: CASE_ARG,
       },
@@ -5518,10 +5519,10 @@ function getContingencyContextTool(ctx) {
       if (hasThreshold && !(typeof args.cgsfThreshold === 'number' && Number.isFinite(args.cgsfThreshold) && args.cgsfThreshold >= 0)) {
         return { ok: false, error: 'cgsfThreshold must be a finite number of at least 0', source: 'argument' }
       }
-      if (hasThreshold && args.includeHighCgsfGenerators === false) {
-        return { ok: false, error: 'cgsfThreshold needs includeHighCgsfGenerators', source: 'argument' }
+      if (hasThreshold && args.inclHighCgsfGenerators === false) {
+        return { ok: false, error: 'cgsfThreshold needs inclHighCgsfGenerators', source: 'argument' }
       }
-      const withCgsf = hasThreshold || args.includeHighCgsfGenerators === true
+      const withCgsf = hasThreshold || args.inclHighCgsfGenerators === true
       const entry = withCgsf ? 'getContingencyContextWithCgsf' : 'getContingencyContext'
       if (typeof prepared.bridge[entry] !== 'function') {
         return { ok: false, error: 'this bridge has no ' + entry + ' entry point; rebuild the uber JAR', source: prepared.source }
@@ -5839,8 +5840,8 @@ function getOptAdjResultTool(ctx) {
     title: 'InterPSS OptAdj result',
     description:
       'Read the last OptAdj generator and branch tables in MW on rating A, split by loadingType. Reports whether the ' +
-      'live dispatch matches genP + adjP. The mode and thresholds of that run are unknown because the CSVs do not ' +
-      'record them. Prefers the working copy tables under result/copied when present, otherwise the base tables. ' +
+      'live dispatch matches genP + adjP. The mode and thresholds come from the <stem>_optadj.json run-config ' +
+      'sidecar when present; older results without it report them as unknown. Prefers the working copy tables under result/copied when present, otherwise the base tables. ' +
       'Does not run OptAdj. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
       type: 'object',

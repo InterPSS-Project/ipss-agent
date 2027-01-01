@@ -267,10 +267,10 @@ async function drive() {
     misplaced.ok === false && /outageBranchId applies only to CGSF/.test(String(misplaced.error)),
     JSON.stringify(misplaced).slice(0, 300));
   const contingencyTool = tools.find((tool) => tool.name === 'ipss_onto_get_contingency_context');
-  check('get_contingency_context offers the includeHighCgsfGenerators flag',
-    Boolean(contingencyTool) && contingencyTool.inputSchema.properties.includeHighCgsfGenerators.type === 'boolean');
-  const highCgsf = await query('ipss_onto_get_contingency_context', { includeHighCgsfGenerators: true, minLoadingPct: 0 });
-  check('get_contingency_context accepts includeHighCgsfGenerators',
+  check('get_contingency_context offers the inclHighCgsfGenerators flag',
+    Boolean(contingencyTool) && contingencyTool.inputSchema.properties.inclHighCgsfGenerators.type === 'boolean');
+  const highCgsf = await query('ipss_onto_get_contingency_context', { inclHighCgsfGenerators: true, minLoadingPct: 0 });
+  check('get_contingency_context accepts inclHighCgsfGenerators',
     highCgsf.errorCode === 'MISSING_RESULTS'
       || (highCgsf.ok === true && highCgsf.cgsfThreshold === 0.05
         && highCgsf.rows.every((row) => row.highCgsfGenerators || row.cgsfError)),
