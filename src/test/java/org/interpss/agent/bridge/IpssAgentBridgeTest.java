@@ -443,10 +443,8 @@ class IpssAgentBridgeTest {
         assertThat(o.get("overLimitBefore").getAsInt()).isPositive();
         assertThat(o.get("genFile").getAsString()).isEqualTo("ieee39_DF_optadj_gen.csv");
         assertThat(o.get("branchFile").getAsString()).isEqualTo("ieee39_DF_optadj_branch.csv");
-        assertThat(o.get("configFile").getAsString()).isEqualTo("ieee39_optadj.json");
         assertThat(resultsDir.resolve("ieee39_DF_optadj_gen.csv")).exists().content().isNotEmpty();
         assertThat(resultsDir.resolve("ieee39_DF_optadj_branch.csv")).exists().content().isNotEmpty();
-        assertThat(resultsDir.resolve("ieee39_optadj.json")).exists().content().isNotEmpty();
         assertThat(o.get("optAdjSummary").getAsString()).contains("OptAdjSummary:");
     }
 

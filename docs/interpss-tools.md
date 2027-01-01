@@ -375,7 +375,6 @@ The tool's own `optAdjType` argument advertises the canonical token only.
 | --- | --- |
 | `<stem>_copy_DF_optadj_gen.csv` | `genName,genP,adjP,limitMax,limitMin` — one row per generator the optimizer reported on, largest `adjP` first, in **MW** (the optimizer's own unit: a `[0, 7] pu` limit appears as `limitMax = 700`) |
 | `<stem>_copy_DF_optadj_branch.csv` | `branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,shiftedFlowMWAfter,loadingAfterPct` — one row per scanned entry, before **and** after; `outageBranchId` is empty for a basecase entry and names the outage for an N-1 pair, so a combined run carries both kinds of row |
-| `<stem>_copy_optadj.json` | The effective `OptAdjRunConfig` of that run: `schemaVersion`, `optAdjType`, `scanLoadingThreshold`, `optAdjLoadingThreshold`, `contingencyMode` / `contingencyFile`, `monitorMode` / `monitoredBranchFile`, `sparseSenMatrix`, `threads` (defaults resolved). The reply's `configFile` names it |
 
 **Always on the working copy.** OptAdj always drives `IpssAgentBridge.runOptAdjOnCopy*`, which
 redispatches `aclfNetCopy` (`OptAdjRunner.runOnNet`) and writes the pair under `result/copied` with the

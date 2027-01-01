@@ -210,9 +210,7 @@ class ProcessQueryTest {
         AclfRunner.runOnNet(net, aclf, results, "ieee39");
         JsonObject out = ProcessQuery.optAdjResult(net, CTX, results, "ieee39", null);
         assertThat(out.get("ratingProvider").getAsString()).isEqualTo("RATING_A");
-        assertThat(out.get("optAdjType").getAsString()).isEqualTo("genAdjBoth");
-        assertThat(out.get("scanThresholdPct").getAsDouble()).isEqualTo(80.0);
-        assertThat(out.get("enforceThresholdPct").getAsDouble()).isEqualTo(100.0);
+        assertThat(out.get("optAdjType").getAsString()).isEqualTo("unknown");
         assertThat(out.getAsJsonObject("generators").get("adjustedCount").getAsInt()).isEqualTo(summary.gensAdjusted());
         JsonObject branches = out.getAsJsonObject("branches");
         assertThat(branches.getAsJsonObject("basecase").get("count").getAsInt()).isPositive();
@@ -235,7 +233,7 @@ class ProcessQueryTest {
     }
 
     @Test
-    void optAdjResultReadsTheRunConfigSidecar() throws Exception {
+    void optAdjResultReadsTheCaseRunConfig() throws Exception {
         AclfNetwork net = load(AgentTestSupport.IEEE14_CASE);
         Files.writeString(tempDir.resolve("x_DF_optadj_gen.csv"),
                 "genName,genP,adjP,limitMax,limitMin\nBus2-G1,40.0,5.0,100.0,0.0\n");
@@ -243,16 +241,17 @@ class ProcessQueryTest {
                 "branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,"
                         + "shiftedFlowMWAfter,loadingAfterPct\n"
                         + "Bus1->Bus2(1),,Basecase,100,110,110,-10,100\n");
-        Files.writeString(tempDir.resolve("x_optadj.json"),
-                "{\"schemaVersion\":1,\"optAdjType\":\"genAdjBoth\","
+        Path config = Files.createDirectories(tempDir.resolve("config")).resolve("opt_adj_run.json");
+        Files.writeString(config,
+                "{\"optAdjType\":\"genAdjBoth\","
                         + "\"scanLoadingThreshold\":80,\"optAdjLoadingThreshold\":100}");
 
-        JsonObject out = ProcessQuery.optAdjResult(net, CTX, tempDir, "x", null);
+        JsonObject out = ProcessQuery.optAdjResult(net, CTX, tempDir, "x", null, config);
 
         assertThat(out.get("optAdjType").getAsString()).isEqualTo("genAdjBoth");
         assertThat(out.get("scanThresholdPct").getAsDouble()).isEqualTo(80.0);
         assertThat(out.get("enforceThresholdPct").getAsDouble()).isEqualTo(100.0);
-        assertThat(out.get("runSettingsNote").getAsString()).contains("x_optadj.json");
+        assertThat(out.get("runSettingsNote").getAsString()).contains("config/opt_adj_run.json");
     }
 
     @Test

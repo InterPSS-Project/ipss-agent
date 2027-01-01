@@ -1,0 +1,9 @@
+{
+  "optAdjType": "genAdjBoth",
+  "scanLoadingThreshold": 80,
+  "optAdjLoadingThreshold": 99,
+  "contingencyMode": "all",
+  "monitorMode": "all",
+  "sparseSenMatrix": true,
+  "threads": 0
+}

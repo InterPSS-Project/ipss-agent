@@ -24,8 +24,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.interpss.core.aclf.AclfBranch;
 import com.interpss.core.aclf.AclfNetwork;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 /**
  * The OptAdj runner on the IEEE 39 fixture of {@code docs/gen_opt_adjustment.md}. The fixture's
@@ -152,20 +150,6 @@ class OptAdjRunnerTest {
                 "branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,"
                         + "shiftedFlowMWAfter,loadingAfterPct");
         assertThat(Files.readString(branchCsv)).contains("Basecase");
-
-        Path configJson = resultsDir.resolve(summary.configJson());
-        assertThat(summary.configJson()).isEqualTo(stem + "_optadj.json");
-        assertThat(configJson).exists().content().isNotEmpty();
-        JsonObject runConfig = JsonParser.parseString(Files.readString(configJson)).getAsJsonObject();
-        assertThat(runConfig.get("schemaVersion").getAsInt()).isEqualTo(1);
-        assertThat(runConfig.get("optAdjType").getAsString())
-                .isEqualTo(OptAdjRunConfig.GEN_ADJ_BASE_CASE);
-        assertThat(runConfig.get("scanLoadingThreshold").getAsDouble()).isEqualTo(50.0);
-        assertThat(runConfig.get("optAdjLoadingThreshold").getAsDouble()).isEqualTo(100.0);
-        assertThat(runConfig.get("contingencyMode").getAsString()).isEqualTo("all");
-        assertThat(runConfig.get("monitorMode").getAsString()).isEqualTo("all");
-        assertThat(runConfig.get("sparseSenMatrix").getAsBoolean()).isTrue();
-        assertThat(runConfig.get("threads").getAsInt()).isZero();
 
         System.out.println(summary);
     }

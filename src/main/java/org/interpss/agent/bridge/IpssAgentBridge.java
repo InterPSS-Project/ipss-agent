@@ -354,7 +354,6 @@ public final class IpssAgentBridge {
         o.addProperty("gensWithoutPLimit", summary.gensWithoutPLimit());
         o.addProperty("genFile", summary.genCsv());
         o.addProperty("branchFile", summary.branchCsv());
-        o.addProperty("configFile", summary.configJson());
         o.addProperty("optAdjSummary", summary.toString());
         return o;
     }
@@ -655,7 +654,12 @@ public final class IpssAgentBridge {
                     && Files.isRegularFile(copyDir.resolve(copyStem + "_DF_optadj_branch.csv"));
             Path resultsDir = copyResults ? copyDir : baseDir;
             String outputStem = copyResults ? copyStem : stem;
-            return GSON.toJson(ProcessQuery.optAdjResult(net, queryContext(), resultsDir, outputStem, loadingType));
+            Path casePath = absoluteCasePath == null || absoluteCasePath.isBlank()
+                    ? null : Paths.get(absoluteCasePath).toAbsolutePath().normalize();
+            Path runConfig = casePath == null ? null
+                    : casePath.getParent().resolve("config/opt_adj_run.json");
+            return GSON.toJson(ProcessQuery.optAdjResult(net, queryContext(), resultsDir, outputStem,
+                    loadingType, runConfig));
         } catch (Exception e) {
             return queryError(e);
         }

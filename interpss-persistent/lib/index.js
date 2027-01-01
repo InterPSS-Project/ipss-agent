@@ -4829,14 +4829,13 @@ function caseOptAdjTool(ctx) {
       'limitMax, limitMin) and <stem>_DF_optadj_branch.csv (branchId, outageBranchId, limitMW, ' +
       'baseFlowMW, loadingBeforePct, shiftedFlowMWAfter, loadingAfterPct) under ' +
       'wspace/<case dir>/result/copied as <stem>_copy_DF_optadj_gen.csv and ' +
-      '<stem>_copy_DF_optadj_branch.csv, with the effective run configuration in ' +
-      '<stem>_copy_optadj.json — OptAdj ALWAYS runs on the working copy created by ' +
+      '<stem>_copy_DF_optadj_branch.csv — OptAdj ALWAYS runs on the working copy created by ' +
       'interpss_case_copy, never on the base, so the stored case\'s result/ files are untouched. ' +
       'The copy must exist for this case (call interpss_case_copy first); `onCopy` is accepted for ' +
       'compatibility but is always true, and `reload` is refused because it replaces the base and ' +
       'clears the copy. Every mode writes that same pair (0.9.4), so the last run of a case wins; ' +
       'an empty `outageBranchId` marks a basecase row and a named one an N-1 pair. The reply\'s ' +
-      '`genFile` / `branchFile` / `configFile` name what was written. With `applyAndSolve: true` the LP\'s ' +
+      '`genFile` / `branchFile` name what was written. With `applyAndSolve: true` the LP\'s ' +
       'per-generator adjP is written back onto the copy and an AC load flow is run on it, so the ' +
       'adjusted dispatch reaches the held model instead of living only in the two OptAdj CSVs; the ' +
       'ACLF tables go to result/copied and the reply adds `aclfRan` / `aclfConverged`.',
@@ -5840,8 +5839,8 @@ function getOptAdjResultTool(ctx) {
     title: 'InterPSS OptAdj result',
     description:
       'Read the last OptAdj generator and branch tables in MW on rating A, split by loadingType. Reports whether the ' +
-      'live dispatch matches genP + adjP. The mode and thresholds come from the <stem>_optadj.json run-config ' +
-      'sidecar when present; older results without it report them as unknown. Prefers the working copy tables under result/copied when present, otherwise the base tables. ' +
+      'live dispatch matches genP + adjP. The mode and thresholds come from the case\'s config/opt_adj_run.json ' +
+      'when present; otherwise they are reported as unknown. Prefers the working copy tables under result/copied when present, otherwise the base tables. ' +
       'Does not run OptAdj. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
       type: 'object',

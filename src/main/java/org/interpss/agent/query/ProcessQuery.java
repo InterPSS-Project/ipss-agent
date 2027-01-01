@@ -262,6 +262,12 @@ public final class ProcessQuery {
     /** OptAdj generator and branch tables in MW, compared with the live dispatch. */
     public static JsonObject optAdjResult(AclfNetwork net, QueryContext ctx, Path resultsDir, String stem,
             String loadingType) throws IOException {
+        return optAdjResult(net, ctx, resultsDir, stem, loadingType, null);
+    }
+
+    /** As above, reading run settings from the case's {@code config/opt_adj_run.json} when supplied. */
+    public static JsonObject optAdjResult(AclfNetwork net, QueryContext ctx, Path resultsDir, String stem,
+            String loadingType, Path optAdjConfigFile) throws IOException {
         requireResults(resultsDir, stem);
         String filter = loadingFilter(loadingType);
         String genFile = stem + "_DF_optadj_gen.csv";
@@ -358,7 +364,7 @@ public final class ProcessQuery {
         out.addProperty("powerUnit", "MW");
         out.addProperty("ratingProvider", "RATING_A");
         out.addProperty("analysis", "DCLF");
-        JsonObject runConfig = readOptAdjRunConfig(resultsDir, stem);
+        JsonObject runConfig = readOptAdjRunConfig(optAdjConfigFile);
         if (runConfig == null) {
             out.addProperty("optAdjType", "unknown");
             out.addProperty("scanThresholdPct", "unknown");
@@ -369,7 +375,7 @@ public final class ProcessQuery {
             out.addProperty("optAdjType", runConfigString(runConfig, "optAdjType"));
             addRunConfigNumber(out, "scanThresholdPct", runConfig, "scanLoadingThreshold");
             addRunConfigNumber(out, "enforceThresholdPct", runConfig, "optAdjLoadingThreshold");
-            out.addProperty("runSettingsNote", "Read from " + stem + "_optadj.json.");
+            out.addProperty("runSettingsNote", "Read from config/opt_adj_run.json.");
         }
         if (legacy) {
             out.addProperty("loadingTypeNote", "loadingType was inferred from outageBranchId for rows without it.");
@@ -413,10 +419,9 @@ public final class ProcessQuery {
         return out;
     }
 
-    /** The OptAdj run-config sidecar written beside the CSVs, or null when absent/unusable. */
-    private static JsonObject readOptAdjRunConfig(Path resultsDir, String stem) {
-        Path file = resultsDir.resolve(stem + "_optadj.json");
-        if (!Files.isRegularFile(file)) {
+    /** The case's {@code opt_adj_run.json}, or null when absent/unusable. */
+    private static JsonObject readOptAdjRunConfig(Path file) {
+        if (file == null || !Files.isRegularFile(file)) {
             return null;
         }
         try {

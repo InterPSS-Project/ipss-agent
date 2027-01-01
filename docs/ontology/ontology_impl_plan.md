@@ -209,7 +209,7 @@ The plan allowed only the parts that passed to continue. Phases 1, 2, and 3 were
 
 Open items:
 
-- OptAdj results write their mode and thresholds to `<stem>_optadj.json`, so `ipss_onto_get_optadj_result` reads them from that sidecar (older results without it report unknown).
+- `ipss_onto_get_optadj_result` reads the mode and thresholds from the case's `config/opt_adj_run.json` when present (otherwise reports unknown).
 - The Phase 1 keep rules failed. No later agent-score test has been run.
 
 ## 9. Tool contract requirements
