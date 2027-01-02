@@ -102,7 +102,7 @@ class Texas2kQueryPerfTest {
         assertThat(aclfMs).isLessThan(5_000L);
 
         long senStart = System.nanoTime();
-        JsonObject sen = StudyQuery.sensitivity(net, ctx, "BRANCH_FLOW", busId, branch.getId(), null);
+        JsonObject sen = StudyQuery.sensitivity(net, ctx, "PTDF", busId, branch.getId(), null);
         long senMs = (System.nanoTime() - senStart) / 1_000_000L;
         assertThat(sen.get("ok").getAsBoolean()).isTrue();
         assertThat(sen.get("unit").getAsString()).isEqualTo("pu/pu");

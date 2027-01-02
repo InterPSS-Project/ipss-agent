@@ -63,7 +63,7 @@ try {
 
   const installed = join(installDir, 'node_modules', '@deepseek-ai', 'dsh-interpss');
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
-  check('the installed package is 1.2.0', manifest.version === '1.2.0', manifest.version);
+  check('the installed package is 1.2.1', manifest.version === '1.2.1', manifest.version);
   check('the tarball ships the MCP entry', existsSync(join(installed, 'lib', 'mcp.js')));
   check('the tarball ships the headless context', existsSync(join(installed, 'lib', 'headless.js')));
   check('the tarball declares the interpss-mcp bin',
@@ -222,7 +222,7 @@ async function drive() {
   };
   const entity = await query('ipss_onto_get_network_entity', { entityType: 'Bus', id: 'Bus1' });
   check('get_network_entity reads an object of the requested entityType',
-    entity.ok === true && entity.type === 'Bus' && entity.id === 'Bus1' && entity.contractVersion === 5,
+    entity.ok === true && entity.type === 'Bus' && entity.id === 'Bus1' && entity.contractVersion === 6,
     JSON.stringify(entity).slice(0, 300));
   const untyped = await callTool('ipss_onto_get_network_entity', { id: 'Bus1' });
   check('get_network_entity requires entityType',
@@ -262,15 +262,15 @@ async function drive() {
     && Math.abs(cgsf.value - (cgsf.gsfMonitor + cgsf.gsfOutage * cgsf.lodf)) < 1e-9,
     JSON.stringify(cgsf).slice(0, 300));
   const misplaced = await query('ipss_onto_get_sensitivity',
-    { type: 'BRANCH_FLOW', injectId: 'Bus3', monitorId: 'Bus2->Bus3(1)', outageBranchId: 'Bus2->Bus4(1)' });
+    { type: 'PTDF', injectId: 'Bus3', monitorId: 'Bus2->Bus3(1)', outageBranchId: 'Bus2->Bus4(1)' });
   check('get_sensitivity rejects outageBranchId outside CGSF',
     misplaced.ok === false && /outageBranchId applies only to CGSF/.test(String(misplaced.error)),
     JSON.stringify(misplaced).slice(0, 300));
   const contingencyTool = tools.find((tool) => tool.name === 'ipss_onto_get_contingency_context');
-  check('get_contingency_context offers the includeHighCgsfGenerators flag',
-    Boolean(contingencyTool) && contingencyTool.inputSchema.properties.includeHighCgsfGenerators.type === 'boolean');
-  const highCgsf = await query('ipss_onto_get_contingency_context', { includeHighCgsfGenerators: true, minLoadingPct: 0 });
-  check('get_contingency_context accepts includeHighCgsfGenerators',
+  check('get_contingency_context offers the inclHighCgsfGenerators flag',
+    Boolean(contingencyTool) && contingencyTool.inputSchema.properties.inclHighCgsfGenerators.type === 'boolean');
+  const highCgsf = await query('ipss_onto_get_contingency_context', { inclHighCgsfGenerators: true, minLoadingPct: 0 });
+  check('get_contingency_context accepts inclHighCgsfGenerators',
     highCgsf.errorCode === 'MISSING_RESULTS'
       || (highCgsf.ok === true && highCgsf.cgsfThreshold === 0.05
         && highCgsf.rows.every((row) => row.highCgsfGenerators || row.cgsfError)),
@@ -291,7 +291,7 @@ async function drive() {
     JSON.stringify(redispatch).slice(0, 300));
   const optadjResult = await query('ipss_onto_get_optadj_result', {});
   check('get_optadj_result answers with the query contract',
-    optadjResult.contractVersion === 5 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
+    optadjResult.contractVersion === 6 && (optadjResult.ok === true || optadjResult.errorCode === 'MISSING_RESULTS'),
     JSON.stringify(optadjResult).slice(0, 300));
 
   const unknown = await callTool('interpss_no_such_tool', {});

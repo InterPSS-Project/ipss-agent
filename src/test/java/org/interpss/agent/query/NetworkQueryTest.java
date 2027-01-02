@@ -133,6 +133,36 @@ class NetworkQueryTest {
     }
 
     @Test
+    void entityIdSearchFiltersByTypeAndKeepsTheFullMatchCount() {
+        JsonObject buses = NetworkQuery.entityIds(net, ctx, "Bus", "16", 100);
+        assertThat(buses.get("ok").getAsBoolean()).isTrue();
+        assertThat(buses.get("type").getAsString()).isEqualTo("Bus");
+        assertThat(buses.get("source").getAsString()).isEqualTo("live-network");
+        assertThat(buses.getAsJsonArray("items").toString())
+                .contains("\"id\":\"Bus16\"", "\"entityType\":\"Bus\"");
+        assertThat(buses.get("matchCount").getAsInt()).isGreaterThanOrEqualTo(1);
+
+        JsonObject branches = NetworkQuery.entityIds(net, ctx, "Branch", "Bus16->Bus15", 10);
+        assertThat(branches.getAsJsonArray("items").toString()).contains("Bus16->Bus15(1)");
+        JsonObject generators = NetworkQuery.entityIds(net, ctx, "Generator", "Bus31-G1", 10);
+        assertThat(generators.getAsJsonArray("items").toString()).contains("Bus31-G1");
+
+        JsonObject page = NetworkQuery.entityIds(net, ctx, "Bus", "", 5);
+        assertThat(page.get("limit").getAsInt()).isEqualTo(5);
+        assertThat(page.getAsJsonArray("items").size()).isEqualTo(5);
+        assertThat(page.get("count").getAsInt()).isEqualTo(5);
+        assertThat(page.get("matchCount").getAsInt()).isGreaterThan(5);
+        assertThat(page.get("truncated").getAsBoolean()).isTrue();
+
+        assertThatThrownBy(() -> NetworkQuery.entityIds(net, ctx, "Bus", "", 0))
+                .isInstanceOfSatisfying(QueryException.class,
+                        e -> assertThat(e.code()).isEqualTo(QueryContract.INVALID_ARGUMENT));
+        assertThatThrownBy(() -> NetworkQuery.entityIds(net, ctx, "NotAType", "", 10))
+                .isInstanceOfSatisfying(QueryException.class,
+                        e -> assertThat(e.code()).isEqualTo(QueryContract.INVALID_ARGUMENT));
+    }
+
+    @Test
     void twoHopNeighborhoodAfterTheNamedOutageFindsTheExpectedGenerators() {
         JsonObject neighborhood = NetworkQuery.neighborhood(net, ctx, "Branch", "Bus8->Bus5(1)", 2,
                 "Bus7->Bus6(1)");

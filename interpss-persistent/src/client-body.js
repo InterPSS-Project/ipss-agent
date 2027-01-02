@@ -2725,6 +2725,40 @@ return {
       return { ok: true, args: args }
     }
 
+    // Entity types whose IDs are valid for one Ontology form field. The generic
+    // entity queries follow their entityType select; branch and bus fields name
+    // their type directly, and the sensitivity fields depend on the chosen mode.
+    function ontologyIdTypes(toolName, key, fields) {
+      const values = fields && typeof fields === 'object' ? fields : {}
+      const selected = typeof values.entityType === 'string' ? values.entityType.trim() : ''
+      if (toolName === 'ipss_onto_get_network_entity' || toolName === 'ipss_onto_get_neighborhood') {
+        if (key === 'id') return selected === '' ? [] : [selected]
+        if (toolName === 'ipss_onto_get_neighborhood' && key === 'outageBranchId') return ['Branch']
+        return []
+      }
+      if (toolName === 'ipss_onto_get_voltage_context' || toolName === 'ipss_onto_get_aclf_context') {
+        return key === 'id' ? ['Bus'] : []
+      }
+      if (toolName === 'ipss_onto_get_substation') {
+        return key === 'id' ? ['Substation'] : []
+      }
+      if (toolName === 'ipss_onto_get_contingency_context' || toolName === 'ipss_onto_get_redispatch_context') {
+        return key === 'monitoredBranchId' || key === 'outageBranchId' ? ['Branch'] : []
+      }
+      if (toolName === 'ipss_onto_get_sensitivity') {
+        const kind = typeof values.type === 'string' ? values.type.trim().toUpperCase() : ''
+        if (kind === '') return []
+        if (key === 'injectId') return ['Bus', 'Generator', 'Load']
+        if (key === 'monitorId') return kind === 'QVOLTAGE' ? ['Bus'] : ['Branch']
+        if (key === 'outageBranchId') return kind === 'CGSF' ? ['Branch'] : []
+        if (key === 'withdrawId') {
+          if (kind === 'PTDF' || kind === 'CGSF') return ['Bus', 'Generator', 'Load']
+        }
+        return []
+      }
+      return []
+    }
+
     function OntologyView(props) {
       const sessionId = props && props.sessionId
       const callRemote = props && props.callRemote
@@ -2745,6 +2779,96 @@ return {
       const [conceptsOpen, setConceptsOpen] = React.useState(false)
       const [processId, setProcessId] = React.useState('')
       const [processesOpen, setProcessesOpen] = React.useState(false)
+      // Searchable entity-ID picker, appended after the panel states so tests that
+      // address the earlier useState slots keep their positions. `idPicker` is
+      // `{ key, types }` for the one open form field (or null).
+      const [idPicker, setIdPicker] = React.useState(null)
+      const [idSearch, setIdSearch] = React.useState('')
+      const [idResults, setIdResults] = React.useState(null)
+      const [idSearching, setIdSearching] = React.useState(false)
+      const [idSearchError, setIdSearchError] = React.useState(null)
+      const idRequest = React.useRef(0)
+      const idTimer = React.useRef(null)
+      React.useEffect(() => () => {
+        idRequest.current += 1
+        if (idTimer.current !== null) clearTimeout(idTimer.current)
+      }, [])
+
+      const closeIdPicker = () => {
+        idRequest.current += 1
+        if (idTimer.current !== null) {
+          clearTimeout(idTimer.current)
+          idTimer.current = null
+        }
+        setIdPicker(null)
+        setIdSearch('')
+        setIdResults(null)
+        setIdSearching(false)
+        setIdSearchError(null)
+      }
+
+      const focusEntityIdField = (key) => {
+        if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+        setTimeout(() => {
+          const field = document.getElementById('ontology-id-' + key)
+          if (field && typeof field.focus === 'function') field.focus()
+        }, 0)
+      }
+
+      const runEntityIdSearch = (types, text) => {
+        const seq = ++idRequest.current
+        setIdSearching(true)
+        setIdSearchError(null)
+        const input = { entityTypes: types, query: text, sessionId: sessionId }
+        if (typeof caseInput === 'string' && caseInput !== '') input.case = caseInput
+        callRemote('ontologyEntityIds', input).then(
+          (res) => {
+            if (seq !== idRequest.current) return
+            setIdSearching(false)
+            if (res === null || res === undefined || res.ok !== true) {
+              setIdResults(null)
+              setIdSearchError(String((res && res.error) || 'entity ID search unavailable'))
+              return
+            }
+            setIdResults(res)
+          },
+          (err) => {
+            if (seq !== idRequest.current) return
+            setIdSearching(false)
+            setIdResults(null)
+            setIdSearchError(err && err.message ? err.message : String(err))
+          },
+        )
+      }
+
+      const scheduleEntityIdSearch = (types, text) => {
+        idRequest.current += 1
+        setIdSearching(true)
+        setIdSearchError(null)
+        setIdResults(null)
+        if (idTimer.current !== null) clearTimeout(idTimer.current)
+        idTimer.current = setTimeout(() => {
+          idTimer.current = null
+          runEntityIdSearch(types, text)
+        }, 180)
+      }
+
+      const toggleEntityPicker = (key, types) => {
+        if (idPicker !== null && idPicker.key === key) {
+          closeIdPicker()
+          return
+        }
+        if (idTimer.current !== null) {
+          clearTimeout(idTimer.current)
+          idTimer.current = null
+        }
+        const current = fields && typeof fields[key] === 'string' ? fields[key].trim() : ''
+        setIdPicker({ key: key, types: types })
+        setIdSearch(current)
+        setIdResults(null)
+        setIdSearchError(null)
+        runEntityIdSearch(types, current)
+      }
 
       React.useEffect(() => {
         let alive = true
@@ -2768,7 +2892,7 @@ return {
       // Follow the case selected in the InterPSS tab (the same shared selection the Diagram
       // tab reads), and adopt a case the Host loaded from chat.
       React.useEffect(() => {
-        const onSelection = (input) => setCaseInput(input)
+        const onSelection = (input) => { setCaseInput(input); closeIdPicker() }
         selectionListeners.add(onSelection)
         let alive = true
         callRemote('getBridgeCase', { sessionId }).then(
@@ -2780,6 +2904,7 @@ return {
             if (input === selectedCaseInput) return
             adoptSelectedCase(input)
             setCaseInput(input)
+            closeIdPicker()
           },
           () => {},
         )
@@ -2797,12 +2922,14 @@ return {
 
       const updateField = (key, value) => {
         setFields((prev) => Object.assign({}, prev, { [key]: value }))
+        closeIdPicker()
       }
       const pickTool = (name) => {
         setToolName(name)
         setFields({})
         setResult(null)
         setQueryError(null)
+        closeIdPicker()
       }
       const run = () => {
         if (currentTool === null) return
@@ -2908,12 +3035,96 @@ return {
               : null)
           : null)
 
+      const entityIdPanel = (key, idTypes) => {
+        const items = idResults !== null && Array.isArray(idResults.items) ? idResults.items : []
+        const matchCount = idResults !== null && typeof idResults.matchCount === 'number'
+          ? idResults.matchCount : items.length
+        const kind = idTypes.join(' / ')
+        const status = idSearching
+          ? 'Searching…'
+          : idSearchError !== null
+            ? ''
+            : idResults === null
+              ? 'Loading…'
+              : items.length === 0
+                ? 'No matching ' + kind + ' IDs'
+                : 'Showing ' + items.length + (matchCount > items.length ? ' of ' + matchCount : '') +
+                  ' ' + kind + (items.length === 1 ? ' match' : ' matches')
+        const list = items.length === 0
+          ? null
+          : React.createElement('div', {
+            style: { display: 'flex', flexDirection: 'column', maxHeight: '200px', overflowY: 'auto' },
+          }, items.map((item) => React.createElement('button', {
+            key: item.entityType + ':' + item.id,
+            type: 'button',
+            onClick: () => { updateField(key, item.id); focusEntityIdField(key) },
+            title: 'Use ' + item.id,
+            style: {
+              display: 'flex', alignItems: 'baseline', gap: '8px', padding: '5px 6px',
+              textAlign: 'left', border: 'none',
+              borderBottom: '1px solid var(--dsw-alias-border-l1)',
+              background: 'transparent', color: 'var(--dsw-alias-label-primary)',
+              cursor: 'pointer', fontSize: '12px',
+            },
+          },
+          React.createElement('span', { style: { ...mono, fontSize: '12px' } }, item.id),
+          idTypes.length > 1
+            ? React.createElement('span', {
+              style: {
+                fontSize: '10px', color: 'var(--dsw-alias-label-secondary)',
+                border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '4px',
+                padding: '0 4px', whiteSpace: 'nowrap',
+              },
+            }, item.entityType)
+            : null,
+          item.detail
+            ? React.createElement('span', {
+              style: {
+                minWidth: 0, fontSize: '11px', color: 'var(--dsw-alias-label-secondary)',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              },
+            }, item.detail)
+            : null)))
+        return React.createElement('div', {
+          id: 'ontology-id-panel-' + key,
+          role: 'region',
+          'aria-label': 'Search ' + kind + ' IDs',
+          style: {
+            display: 'flex', flexDirection: 'column', gap: '6px', padding: '8px',
+            border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '6px',
+            background: 'var(--dsw-alias-bg-layer-2)', minWidth: 0,
+          },
+        },
+        React.createElement('input', {
+          type: 'search',
+          value: idSearch,
+          placeholder: 'Search ' + kind + ' IDs…',
+          'aria-label': 'Search ' + kind + ' IDs',
+          autoFocus: true,
+          onChange: (e) => { setIdSearch(e.target.value); scheduleEntityIdSearch(idTypes, e.target.value) },
+          onKeyDown: (e) => { if (e.key === 'Escape') { e.preventDefault(); closeIdPicker(); focusEntityIdField(key) } },
+          style: { ...inputStyle, height: '28px' },
+        }),
+        status !== ''
+          ? React.createElement('div', {
+            style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' },
+          }, status)
+          : null,
+        idSearchError !== null
+          ? React.createElement('div', {
+            style: { fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)' },
+          }, idSearchError)
+          : null,
+        list)
+      }
+
       const inputFor = (key, spec) => {
         const value = Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : ''
         if (Array.isArray(spec.enum)) {
           return React.createElement('select', {
             value: typeof value === 'string' ? value : '',
             onChange: (e) => updateField(key, e.target.value),
+            'aria-label': key,
             style: inputStyle,
           }, [React.createElement('option', { key: '', value: '' }, required.indexOf(key) >= 0 ? '(select)' : '(default)')].concat(
             spec.enum.map((option) => React.createElement('option', { key: String(option), value: String(option) }, String(option)))))
@@ -2923,22 +3134,51 @@ return {
             type: 'checkbox',
             checked: value === true,
             onChange: (e) => updateField(key, e.target.checked === true),
+            'aria-label': key,
+            style: { justifySelf: 'start', alignSelf: 'center', margin: 0, width: 'auto', height: 'auto' },
           })
         }
-        return React.createElement('input', {
+        const idTypes = ontologyIdTypes(toolName, key, fields)
+        const open = idPicker !== null && idPicker.key === key
+        const textInput = React.createElement('input', {
+          id: 'ontology-id-' + key,
           type: 'text',
           value: typeof value === 'string' ? value : '',
+          'aria-label': key,
           placeholder: typeof spec.description === 'string' ? spec.description.slice(0, 70) : '',
           title: typeof spec.description === 'string' ? spec.description : '',
           onChange: (e) => updateField(key, e.target.value),
-          style: inputStyle,
+          style: idTypes.length === 0 ? inputStyle : {
+            ...inputStyle, flex: '1 1 auto', minWidth: 0,
+            borderTopRightRadius: 0, borderBottomRightRadius: 0, borderRight: 'none',
+          },
         })
+        if (idTypes.length === 0) return textInput
+        const searchLabel = 'Search ' + idTypes.join(' / ') + ' IDs'
+        return React.createElement('div', {
+          style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 },
+        },
+        React.createElement('div', { style: { display: 'flex', alignItems: 'stretch' } },
+          textInput,
+          React.createElement('button', {
+            type: 'button',
+            onClick: () => toggleEntityPicker(key, idTypes),
+            title: open ? 'Close entity ID search' : searchLabel,
+            'aria-label': open ? 'Close entity ID search' : searchLabel,
+            'aria-expanded': open,
+            'aria-controls': open ? 'ontology-id-panel-' + key : undefined,
+            style: {
+              ...btn, height: '30px', width: '32px', padding: 0, flex: '0 0 auto',
+              borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 'none',
+            },
+          }, searchIcon)),
+        open ? entityIdPanel(key, idTypes) : null)
       }
 
       const formRows = formKeys.map((key) => {
         const spec = properties[key] && typeof properties[key] === 'object' ? properties[key] : {}
-        return React.createElement('label', { key: key, style: { display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', gap: '8px' } },
-          React.createElement('span', { style: { fontSize: '12px' } },
+        return React.createElement('div', { key: key, role: 'group', 'aria-label': key, style: { display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'start', gap: '8px' } },
+          React.createElement('span', { style: { fontSize: '12px', lineHeight: '30px' } },
             key + (required.indexOf(key) >= 0 ? ' *' : '') +
             (ontologyFormType(spec) !== '' ? ' \u00b7 ' + ontologyFormType(spec) : '')),
           inputFor(key, spec))

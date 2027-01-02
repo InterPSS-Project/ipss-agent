@@ -168,7 +168,7 @@ class ProcessQueryTest {
         assertThat(StudyQuery.sensitivity(net, CTX, "QVOLTAGE", "Bus14", "Bus14", null).has("loadQSizing")).isFalse();
         assertThatThrownBy(() -> StudyQuery.sensitivity(net, CTX, "QVOLTAGE", "Bus14", "Bus14", null, 0.9, null))
                 .isInstanceOf(QueryException.class);
-        assertThatThrownBy(() -> StudyQuery.sensitivity(net, CTX, "BRANCH_FLOW", "Bus2", "Bus1->Bus2(1)", null, 0.9, 1.0))
+        assertThatThrownBy(() -> StudyQuery.sensitivity(net, CTX, "PTDF", "Bus2", "Bus1->Bus2(1)", null, 0.9, 1.0))
                 .isInstanceOf(QueryException.class);
 
         AclfBus bus14 = net.getBus("Bus14");
@@ -230,6 +230,28 @@ class ProcessQueryTest {
         }
         assertThat(ProcessQuery.optAdjResult(net, CTX, results, "ieee39", null)
                 .getAsJsonObject("liveDispatch").get("state").getAsString()).isEqualTo("not_applied");
+    }
+
+    @Test
+    void optAdjResultReadsTheCaseRunConfig() throws Exception {
+        AclfNetwork net = load(AgentTestSupport.IEEE14_CASE);
+        Files.writeString(tempDir.resolve("x_DF_optadj_gen.csv"),
+                "genName,genP,adjP,limitMax,limitMin\nBus2-G1,40.0,5.0,100.0,0.0\n");
+        Files.writeString(tempDir.resolve("x_DF_optadj_branch.csv"),
+                "branchId,outageBranchId,loadingType,limitMW,baseFlowMW,loadingBeforePct,"
+                        + "shiftedFlowMWAfter,loadingAfterPct\n"
+                        + "Bus1->Bus2(1),,Basecase,100,110,110,-10,100\n");
+        Path config = Files.createDirectories(tempDir.resolve("config")).resolve("opt_adj_run.json");
+        Files.writeString(config,
+                "{\"optAdjType\":\"genAdjBoth\","
+                        + "\"scanLoadingThreshold\":80,\"optAdjLoadingThreshold\":100}");
+
+        JsonObject out = ProcessQuery.optAdjResult(net, CTX, tempDir, "x", null, config);
+
+        assertThat(out.get("optAdjType").getAsString()).isEqualTo("genAdjBoth");
+        assertThat(out.get("scanThresholdPct").getAsDouble()).isEqualTo(80.0);
+        assertThat(out.get("enforceThresholdPct").getAsDouble()).isEqualTo(100.0);
+        assertThat(out.get("runSettingsNote").getAsString()).contains("config/opt_adj_run.json");
     }
 
     @Test

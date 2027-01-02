@@ -146,7 +146,8 @@ function build(overrides) {
       + ' OPT_DEFAULTS: OPT_DEFAULTS, buildOptForm: buildOptForm, configFromForm: configFromForm,'
       + ' aclfOptionsError: aclfOptionsError,'
       + ' OntologyView: OntologyView, ontologyConcepts: ontologyConcepts, ontologyProcesses: ontologyProcesses,'
-      + ' ontologyFieldType: ontologyFieldType, ontologyFormType: ontologyFormType, ontologyQueryArgs: ontologyQueryArgs };');
+      + ' ontologyFieldType: ontologyFieldType, ontologyFormType: ontologyFormType, ontologyQueryArgs: ontologyQueryArgs,'
+      + ' ontologyIdTypes: ontologyIdTypes };');
 
 
   return factory(makeReact(overrides || {}), { call: () => Promise.resolve({}) }, { get: () => undefined },
@@ -793,7 +794,7 @@ check('the workspace explorer offers Copy / New Folder / Paste Item',
   && rd(LIB_HOST).indexOf('async createWorkspaceFolder(input)') >= 0
   && rd(LIB_HOST).indexOf('async copyWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('function workspaceRelPath(value)') >= 0
-  && rd(LIB_HOST).indexOf("'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem', 'ontologyManifest', 'runOntologyQuery']") >= 0
+  && rd(LIB_HOST).indexOf("'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem', 'ontologyManifest', 'runOntologyQuery', 'ontologyEntityIds']") >= 0
   && rd(LIB_HOST).indexOf('async deleteWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('async renameWorkspaceItem(input)') >= 0
   && rd(LIB_HOST).indexOf('async uploadWorkspaceFile(input)') >= 0
@@ -3197,14 +3198,14 @@ check('the ACLF panel drops the Files row',
 // 1.1.1: the version is declared in two places that ship — the bundle manifest and the README the
 // Start-page card reads — and the MCP server derives its `initialize` reply from the manifest, so
 // the release is one number, not a number and a footnote.
-check('the bundle and the docs agree on version 1.2.0',
+check('the bundle and the docs agree on version 1.2.1',
   (function () {
     const pkg = JSON.parse(rd(join(ROOT, 'interpss-persistent', 'package.json')))
     const readme = rd(join(ROOT, 'interpss-persistent', 'README.md'))
     const tools = rd(join(ROOT, 'docs', 'interpss-tools.md'))
-    return pkg.version === '1.2.0'
-      && readme.indexOf('**1.2.0**') >= 0
-      && tools.indexOf('Current version: **1.2.0**') >= 0;
+    return pkg.version === '1.2.1'
+      && readme.indexOf('**1.2.1**') >= 0
+      && tools.indexOf('Current version: **1.2.1**') >= 0;
   })());
 
 // 1.1.1: the Ontology tab sits next to Diagram (order 3) in both client builds, and its two Host
@@ -3234,7 +3235,7 @@ check('the vocabulary module ships inside the plugin and matches the docs schema
     const moduleText = rd(ONTOLOGY_MODULE);
     const vocab = ontologyVocabulary();
     const docs = JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-vocabulary.schema.json')));
-    return vocab.$defs !== undefined && vocab.vocabularyVersion === 2 && vocab.contractVersion === 5
+    return vocab.$defs !== undefined && vocab.vocabularyVersion === 2 && vocab.contractVersion === 6
       && JSON.stringify(vocab) === JSON.stringify(docs)
       && moduleText.indexOf('export const ONTOLOGY_VOCABULARY = ') >= 0
       && rd(LIB_HOST).indexOf("import { ONTOLOGY_VOCABULARY } from './ontology-vocabulary.js'") >= 0
@@ -3281,11 +3282,53 @@ check('the ontology query args type the form values and always target the shown 
       && bad.ok === false && /hops must be a number/.test(bad.error)
       && noCase.ok === true && noCase.args.case === undefined;
   })());
+check('ontology ID fields map to their relevant live-network entity types',
+  (function () {
+    const entity = 'ipss_onto_get_network_entity';
+    const neighborhood = 'ipss_onto_get_neighborhood';
+    const sensitivity = 'ipss_onto_get_sensitivity';
+    const same = (value, expected) => JSON.stringify(value) === JSON.stringify(expected);
+    return same(api.ontologyIdTypes(entity, 'id', {}), [])
+      && same(api.ontologyIdTypes(entity, 'id', { entityType: 'Bus' }), ['Bus'])
+      && same(api.ontologyIdTypes(neighborhood, 'id', { entityType: 'Generator' }), ['Generator'])
+      && same(api.ontologyIdTypes(neighborhood, 'outageBranchId', {}), ['Branch'])
+      && same(api.ontologyIdTypes('ipss_onto_get_voltage_context', 'id', {}), ['Bus'])
+      && same(api.ontologyIdTypes('ipss_onto_get_aclf_context', 'id', {}), ['Bus'])
+      && same(api.ontologyIdTypes('ipss_onto_get_substation', 'id', {}), ['Substation'])
+      && same(api.ontologyIdTypes('ipss_onto_get_contingency_context', 'monitoredBranchId', {}), ['Branch'])
+      && same(api.ontologyIdTypes('ipss_onto_get_redispatch_context', 'outageBranchId', {}), ['Branch'])
+      && same(api.ontologyIdTypes(sensitivity, 'injectId', {}), [])
+      && same(api.ontologyIdTypes(sensitivity, 'injectId', { type: 'CGSF' }), ['Bus', 'Generator', 'Load'])
+      && same(api.ontologyIdTypes(sensitivity, 'monitorId', { type: 'QVOLTAGE' }), ['Bus'])
+      && same(api.ontologyIdTypes(sensitivity, 'monitorId', { type: 'PTDF' }), ['Branch'])
+      && same(api.ontologyIdTypes(sensitivity, 'outageBranchId', { type: 'CGSF' }), ['Branch'])
+      && same(api.ontologyIdTypes(sensitivity, 'outageBranchId', { type: 'QVOLTAGE' }), [])
+      && same(api.ontologyIdTypes(sensitivity, 'withdrawId', { type: 'CGSF' }), ['Bus', 'Generator', 'Load'])
+      && same(api.ontologyIdTypes('ipss_onto_get_neighborhood', 'hops', {}), []);
+  })());
+check('the Ontology entity-ID lookup is exposed by the Host and the bridge',
+  rd(LIB_HOST).indexOf('async ontologyEntityIds(input)') >= 0
+  && rd(LIB_HOST).indexOf('ontologyEntityIds') >= 0
+  && rd(LIB_HOST).indexOf('getNetworkEntityIds') >= 0
+  && rd(LIB_HOST).indexOf('function groovyEntityIdsSource(') >= 0
+  && rd(LIB_HOST).indexOf('function ontologyIdPage(') >= 0
+  && rd(LIB_HOST).indexOf('bridge.runGvySource(format, absCase, source, false)') >= 0
+  && rd(BRIDGE_JAVA).indexOf('getNetworkEntityIds') >= 0
+  && rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'query', 'NetworkQuery.java')).indexOf('entityIds(') >= 0);
+check('the merged entity-ID page round-robins across requested types',
+  (function () {
+    const host = rd(LIB_HOST);
+    const start = host.indexOf('function ontologyIdPage(pages, limit) {');
+    const end = host.indexOf('\n}\n', start) + 3;
+    const page = new Function(host.slice(start, end) + '\nreturn ontologyIdPage')();
+    return JSON.stringify(page([['a1', 'a2', 'a3'], ['b1'], ['c1', 'c2']], 5))
+      === JSON.stringify(['a1', 'b1', 'c1', 'a2', 'c2']);
+  })());
 check('OntologyView renders the vocabulary and the query console',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
-      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 5,
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 6,
       tools: [{
         name: 'ipss_onto_get_network_entity',
         title: 'InterPSS network entity',
@@ -3300,16 +3343,59 @@ check('OntologyView renders the vocabulary and the query console',
     const tree = build({ 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: {}, 10: true })
       .OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) });
     const flat = JSON.stringify(tree, (k, v) => (typeof v === 'function' ? '[fn]' : v));
-    return flat.indexOf('Vocabulary v2') >= 0 && flat.indexOf('Contract v5') >= 0
+    return flat.indexOf('Vocabulary v2') >= 0 && flat.indexOf('Contract v6') >= 0
       && flat.indexOf('StudyCase') >= 0 && flat.indexOf('voltageMagPu') >= 0
       && flat.indexOf('Run query') >= 0 && flat.indexOf('ipss_onto_get_network_entity') >= 0
       && flat.indexOf('"case"') < 0;
+  })());
+check('the Ontology tab searches relevant entity IDs beside an ID field',
+  (function () {
+    const manifest = {
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 6,
+      tools: [{
+        name: 'ipss_onto_get_network_entity',
+        title: 'InterPSS network entity',
+        description: 'Read one live-network object by entity type and InterPSS ID',
+        parameters: {
+          type: 'object',
+          properties: {
+            entityType: { type: 'string', enum: ['Bus', 'Branch'] },
+            id: { type: 'string', description: 'InterPSS object ID' },
+            hops: { type: 'integer', description: 'Hop limit' },
+          },
+          required: ['entityType', 'id'],
+        },
+      }],
+    };
+    const flatOf = (over) => JSON.stringify(
+      build(over).OntologyView({ sessionId: 's', callRemote: () => Promise.resolve({}) }),
+      (k, v) => (typeof v === 'function' ? '[fn]' : v));
+    const base = { 1: manifest, 3: 'Bus', 4: 'ipss_onto_get_network_entity', 5: { entityType: 'Bus' } };
+    const closed = flatOf(base);
+    const results = {
+      ok: true, type: 'Bus', entityTypes: ['Bus'], items: [
+        { id: 'Bus16', entityType: 'Bus', detail: 'Bus 16' },
+      ], matchCount: 1, count: 1, truncated: false,
+    };
+    const open = flatOf(Object.assign({}, base, {
+      13: { key: 'id', types: ['Bus'] }, 14: '16', 15: results,
+    }));
+    return closed.indexOf('Search Bus IDs') >= 0
+      && closed.indexOf('ontology-id-panel-id') < 0
+      && closed.indexOf('"aria-expanded":false') >= 0
+      && open.indexOf('Close entity ID search') >= 0
+      && open.indexOf('"aria-expanded":true') >= 0
+      && open.indexOf('ontology-id-panel-id') >= 0
+      && open.indexOf('Search Bus IDs…') >= 0
+      && open.indexOf('Bus16') >= 0 && open.indexOf('Bus 16') >= 0
+      && open.indexOf('Showing 1 Bus match') >= 0
+      && open.indexOf('Showing 1 Bus matches') < 0;
   })());
 
 check('the Ontology tab offers a select choice for a required enum',
   (function () {
     const manifest = {
-      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 5,
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 6,
       tools: [{
         name: 'ipss_onto_get_network_entity',
         title: 'InterPSS network entity',
@@ -3339,11 +3425,37 @@ check('the context queries prefer the copy CA table and fall back to the base ta
       && java.split('resultsDir = baseDir;').length - 1 === 2
       && java.indexOf('mayBeStale') >= 0;
   })());
+check('the OptAdj result query prefers the copy table pair and falls back to the base pair',
+  (function () {
+    const host = rd(LIB_HOST);
+    const java = rd(BRIDGE_JAVA);
+    return host.indexOf('Prefers the working copy tables under result/copied when present, otherwise the base tables.') >= 0
+      && java.indexOf('boolean copyResults = Files.isRegularFile(copyDir.resolve(copyStem + "_DF_optadj_gen.csv"))') >= 0
+      && java.indexOf('&& Files.isRegularFile(copyDir.resolve(copyStem + "_DF_optadj_branch.csv"))') >= 0
+      && java.indexOf('Path resultsDir = copyResults ? copyDir : baseDir;') >= 0
+      && java.indexOf('String outputStem = copyResults ? copyStem : stem;') >= 0;
+  })());
+check('the OptAdj result query reads the case opt_adj_run.json instead of a result sidecar',
+  (function () {
+    const runner = rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'runner', 'OptAdjRunner.java'));
+    const query = rd(join(ROOT, 'src', 'main', 'java', 'org', 'interpss', 'agent', 'query', 'ProcessQuery.java'));
+    const bridge = rd(BRIDGE_JAVA);
+    return runner.indexOf('_optadj.json') < 0
+      && bridge.indexOf('casePath.getParent().resolve("config/opt_adj_run.json")') >= 0
+      && bridge.indexOf('loadingType, runConfig)') >= 0
+      && query.indexOf('readOptAdjRunConfig(optAdjConfigFile)') >= 0
+      && query.indexOf('"Read from config/opt_adj_run.json."') >= 0
+      && query.indexOf('runConfigString(runConfig, "optAdjType")') >= 0
+      && query.indexOf('addRunConfigNumber(out, "scanThresholdPct", runConfig, "scanLoadingThreshold")') >= 0
+      && rd(LIB_HOST).indexOf('The mode and thresholds come from the case') >= 0
+      && rd(LIB_HOST).indexOf('config/opt_adj_run.json ') >= 0
+      && rd(LIB_HOST).indexOf('when present; otherwise they are reported as unknown.') >= 0;
+  })());
 check('the Ontology tab puts Concepts above Processes on the left and Query on the right',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
-      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 5,
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 6,
       processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
         name: 'ipss_onto_get_network_entity',
@@ -3371,7 +3483,7 @@ check('the Ontology tab can hide and show each panel',
   (function () {
     const vocab = ontologyVocabulary();
     const manifest = {
-      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 5,
+      ok: true, vocabulary: vocab, vocabularyVersion: 2, contractVersion: 6,
       tools: [{
         name: 'ipss_onto_get_network_entity',
         title: 'InterPSS network entity',
@@ -3393,7 +3505,7 @@ check('the Ontology tab can hide and show each panel',
 check('the Ontology tab opens with Query visible and Concepts and Processes hidden',
   (function () {
     const manifest = {
-      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 5,
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 6,
       processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
         name: 'ipss_onto_get_network_entity',
@@ -3417,7 +3529,7 @@ check('the Ontology tab opens with Query visible and Concepts and Processes hidd
 check('the left column shrinks to its headers when both stack panels are hidden',
   (function () {
     const manifest = {
-      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 5,
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 6,
       processes: JSON.parse(rd(join(ROOT, 'docs', 'ontology', 'interpss-processes.json'))),
       tools: [{
         name: 'ipss_onto_get_network_entity',
@@ -3469,7 +3581,7 @@ check('OntologyView renders the process catalog',
   (function () {
     const catalog = ontologyCatalog();
     const manifest = {
-      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 5, processes: catalog,
+      ok: true, vocabulary: ontologyVocabulary(), vocabularyVersion: 2, contractVersion: 6, processes: catalog,
       tools: [{
         name: 'ipss_onto_get_optadj_result',
         title: 'InterPSS OptAdj result',

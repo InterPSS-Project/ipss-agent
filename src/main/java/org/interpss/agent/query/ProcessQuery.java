@@ -262,6 +262,12 @@ public final class ProcessQuery {
     /** OptAdj generator and branch tables in MW, compared with the live dispatch. */
     public static JsonObject optAdjResult(AclfNetwork net, QueryContext ctx, Path resultsDir, String stem,
             String loadingType) throws IOException {
+        return optAdjResult(net, ctx, resultsDir, stem, loadingType, null);
+    }
+
+    /** As above, reading run settings from the case's {@code config/opt_adj_run.json} when supplied. */
+    public static JsonObject optAdjResult(AclfNetwork net, QueryContext ctx, Path resultsDir, String stem,
+            String loadingType, Path optAdjConfigFile) throws IOException {
         requireResults(resultsDir, stem);
         String filter = loadingFilter(loadingType);
         String genFile = stem + "_DF_optadj_gen.csv";
@@ -358,10 +364,19 @@ public final class ProcessQuery {
         out.addProperty("powerUnit", "MW");
         out.addProperty("ratingProvider", "RATING_A");
         out.addProperty("analysis", "DCLF");
-        out.addProperty("optAdjType", "unknown");
-        out.addProperty("scanThresholdPct", "unknown");
-        out.addProperty("enforceThresholdPct", "unknown");
-        out.addProperty("runSettingsNote", "The OptAdj CSVs do not record the mode or thresholds of the run.");
+        JsonObject runConfig = readOptAdjRunConfig(optAdjConfigFile);
+        if (runConfig == null) {
+            out.addProperty("optAdjType", "unknown");
+            out.addProperty("scanThresholdPct", "unknown");
+            out.addProperty("enforceThresholdPct", "unknown");
+            out.addProperty("runSettingsNote",
+                    "The OptAdj CSVs do not record the mode or thresholds of the run.");
+        } else {
+            out.addProperty("optAdjType", runConfigString(runConfig, "optAdjType"));
+            addRunConfigNumber(out, "scanThresholdPct", runConfig, "scanLoadingThreshold");
+            addRunConfigNumber(out, "enforceThresholdPct", runConfig, "optAdjLoadingThreshold");
+            out.addProperty("runSettingsNote", "Read from config/opt_adj_run.json.");
+        }
         if (legacy) {
             out.addProperty("loadingTypeNote", "loadingType was inferred from outageBranchId for rows without it.");
         }
@@ -402,6 +417,42 @@ public final class ProcessQuery {
         }
         out.add("branches", branches);
         return out;
+    }
+
+    /** The case's {@code opt_adj_run.json}, or null when absent/unusable. */
+    private static JsonObject readOptAdjRunConfig(Path file) {
+        if (file == null || !Files.isRegularFile(file)) {
+            return null;
+        }
+        try {
+            JsonElement parsed = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+            return parsed != null && parsed.isJsonObject() ? parsed.getAsJsonObject() : null;
+        } catch (RuntimeException | IOException e) {
+            return null;
+        }
+    }
+
+    private static String runConfigString(JsonObject config, String key) {
+        JsonElement value = config.get(key);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            return "unknown";
+        }
+        String text = value.getAsString();
+        return text == null || text.isBlank() ? "unknown" : text;
+    }
+
+    private static void addRunConfigNumber(JsonObject out, String outKey, JsonObject config, String key) {
+        JsonElement value = config.get(key);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            out.addProperty(outKey, "unknown");
+            return;
+        }
+        double number = value.getAsDouble();
+        if (!Double.isFinite(number)) {
+            out.addProperty(outKey, "unknown");
+            return;
+        }
+        out.addProperty(outKey, number);
     }
 
     static JsonObject loadQSizing(AclfNetwork net, String injectId, AclfBus inject, AclfBus monitor,

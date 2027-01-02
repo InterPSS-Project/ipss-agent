@@ -112,7 +112,7 @@ async function writeConfigText(fs, target, text, directPath) {
 
 const NAMESPACE = 'interpss'
 const PACKAGE = '@deepseek-ai/dsh-interpss'
-const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem', 'ontologyManifest', 'runOntologyQuery']
+const METHODS = ['isActivated', 'checkResult', 'checkResultFiles', 'listCases', 'readCsv', 'busConnections', 'runAclf', 'runCa', 'runOptAdj', 'runReport', 'getAclfOptions', 'saveAclfOptions', 'listCaFiles', 'getCaOptions', 'saveCaOptions', 'loadCase', 'summarizeResult', 'getNetworkInfo', 'getBridgeCase', 'listDrawioFiles', 'readDrawio', 'openDrawio', 'getNetDiagramOptions', 'saveNetDiagramOptions', 'createWorkspaceFolder', 'copyWorkspaceItem', 'deleteWorkspaceItem', 'uploadWorkspaceFile', 'renameWorkspaceItem', 'ontologyManifest', 'runOntologyQuery', 'ontologyEntityIds']
 
 function jsonParam(name, wire) {
   return { name, wire, source: 'json', codec: { mode: 'src-json' } }
@@ -801,7 +801,7 @@ function caConfigPayload(config) {
 // and its prerequisites are documented in docs/gen_opt_adjustment.md.
 const DEFAULT_OPTADJ_CONFIG = {
   // The SSA scan collects candidates above this percentage. null = follow the mode, which is what
-  // the two documented samples do (basecase 50 %, N-1 90 %); an explicit number always wins.
+  // the two documented samples do (basecase 50 %, N-1 / combined 80 %); an explicit number always wins.
   scanLoadingThreshold: null,
   // The percentage the linear program enforces (both samples use 100 % of rating).
   optAdjLoadingThreshold: 100,
@@ -2874,6 +2874,75 @@ class InterpssService extends TypertRemoteService {
     } catch (e) {
       return { ok: false, error: 'ontology query failed: ' + (e && e.message ? e.message : String(e)) }
     }
+  }
+
+  // The Ontology tab's entity-ID picker. Each ID field names the entity types
+  // that are valid for it; this searches the live network (working copy when present)
+  // and merges one capped, source-ordered page while keeping the full match count.
+  async ontologyEntityIds(input) {
+    const rawTypes = input && Array.isArray(input.entityTypes)
+      ? input.entityTypes
+      : (input && typeof input.entityType === 'string' ? [input.entityType] : [])
+    const entityTypes = []
+    for (const raw of rawTypes) {
+      const type = typeof raw === 'string' ? raw.trim() : ''
+      if (type !== '' && NETWORK_ENTITY_TYPES.includes(type) && !entityTypes.includes(type)) entityTypes.push(type)
+    }
+    if (entityTypes.length === 0) {
+      return { ok: false, error: 'entityTypes must contain at least one of ' + NETWORK_ENTITY_TYPES.join(', ') }
+    }
+    const query = input && typeof input.query === 'string' ? input.query.trim() : ''
+    const requestedLimit = input && typeof input.limit === 'number' && Number.isFinite(input.limit)
+      ? Math.trunc(input.limit)
+      : 100
+    const limit = Math.max(1, Math.min(500, requestedLimit))
+    const sessionId = input && typeof input.sessionId === 'string' ? input.sessionId : ''
+    const prepared = await prepareReadQuery(this.ctx,
+      { case: input && typeof input.case === 'string' ? input.case : '' },
+      { agent: { id: sessionId } })
+    if (prepared.fail) return prepared.fail
+    let first = null
+    const pages = []
+    let matchCount = 0
+    const absCase = prepared.root + '/wspace/' + prepared.target.input
+    for (const entityType of entityTypes) {
+      let parsed
+      try {
+        if (typeof prepared.bridge.getNetworkEntityIds === 'function') {
+          parsed = JSON.parse(await prepared.bridge.getNetworkEntityIds(
+            prepared.target.format, absCase, entityType, query, limit))
+        } else {
+          const source = groovyEntityIdsSource(entityType, query, limit, prepared.target.input)
+          const raw = await prepared.bridge.runGvySource(
+            prepared.target.format, absCase, source, false)
+          const gvy = JSON.parse(raw)
+          if (!gvy || gvy.ok !== true) {
+            return { ok: false, error: String((gvy && gvy.error) || 'entity ID search failed'), source: prepared.source }
+          }
+          const lines = String(gvy.stdout || '').trim().split(/\r?\n/).filter((line) => line.trim() !== '')
+          parsed = JSON.parse(lines.length > 0 ? lines[lines.length - 1] : '')
+        }
+      } catch (e) {
+        return { ok: false, error: 'entity ID search failed: ' + (e && e.message ? e.message : String(e)), source: prepared.source }
+      }
+      if (!parsed || parsed.ok !== true) return jsonToolResult(parsed, prepared.source, prepared.target)
+      if (first === null) first = parsed
+      matchCount += typeof parsed.matchCount === 'number' ? parsed.matchCount : 0
+      if (Array.isArray(parsed.items)) pages.push(parsed.items)
+    }
+    const page = ontologyIdPage(pages, limit)
+    return jsonToolResult(Object.assign({}, first, {
+      ok: true,
+      source: 'live-network',
+      type: entityTypes.length === 1 ? entityTypes[0] : 'Multiple',
+      entityTypes: entityTypes,
+      query: query,
+      limit: limit,
+      items: page,
+      matchCount: matchCount,
+      count: page.length,
+      truncated: matchCount > page.length,
+    }), prepared.source, prepared.target)
   }
 
   async runReport(input) {
@@ -5176,6 +5245,102 @@ async function prepareReadQuery(ctx, args, exec) {
   return { fail: null, root: root, target: target, source: source, bridge: bridge }
 }
 
+// One page across requested entity types, taking one item from each type in turn.
+// Concatenation would let a large Bus set hide every Generator and Load behind the
+// page cap; round-robin keeps every requested type represented while preserving
+// each type's source order.
+function ontologyIdPage(pages, limit) {
+  const out = []
+  let index = 0
+  while (out.length < limit) {
+    let added = false
+    for (const page of pages) {
+      if (!Array.isArray(page) || index >= page.length) continue
+      out.push(page[index])
+      added = true
+      if (out.length >= limit) break
+    }
+    if (!added) break
+    index += 1
+  }
+  return out
+}
+
+// Compatibility path for a bridge JVM started before getNetworkEntityIds existed: the
+// already-loaded Groovy entry point can read the same active network. The query and
+// case path travel as Base64 so their text can never become Groovy syntax, and the
+// script only reads lists; stdout is one Gson JSON line in the same shape as Java.
+function groovyEntityIdsSource(entityType, query, limit, casePath) {
+  const b64 = (value) => Buffer.from(String(value), 'utf8').toString('base64')
+  return [
+    "def rawQuery = new String(java.util.Base64.getDecoder().decode('" + b64(query) + "'), 'UTF-8').trim()",
+    "def needle = rawQuery.toLowerCase(java.util.Locale.ROOT)",
+    "def casePath = new String(java.util.Base64.getDecoder().decode('" + b64(casePath) + "'), 'UTF-8')",
+    "def type = '" + entityType + "'",
+    'def limit = ' + Number(limit),
+    'def items = []',
+    'int total = 0',
+    'def add = { String id, String detail ->',
+    '  if (id == null || id.trim().isEmpty()) return',
+    "  def hay = (id + ' ' + (detail == null ? '' : detail)).toLowerCase(java.util.Locale.ROOT)",
+    '  if (!needle.isEmpty() && !hay.contains(needle)) return',
+    '  total++',
+    '  if (items.size() < limit) {',
+    '    def item = [id: id, entityType: type]',
+    '    if (detail != null && !detail.trim().isEmpty()) item.detail = detail',
+    '    items << item',
+    '  }',
+    '}',
+    'switch (type) {',
+    "  case 'StudyCase':",
+    "    add('StudyCase', casePath)",
+    '    break',
+    "  case 'Bus':",
+    '    aclfnet.getBusList().each { bus -> add(bus.getId(), bus.getName()) }',
+    '    break',
+    "  case 'Branch':",
+    '    aclfnet.getBranchList().each { br ->',
+    "      def status = br.isActive() ? '' : ' - out of service'",
+    "      add(br.getId(), (br.isXfr() ? 'Transformer' : 'Line') + status)",
+    '    }',
+    '    break',
+    "  case 'Generator':",
+    '    aclfnet.createAclfGenUIDLookupTable(false).each { key, gen ->',
+    '      def id = gen.getName() != null && !gen.getName().trim().isEmpty() ? gen.getName() : key',
+    "      def status = gen.isActive() ? '' : ' - out of service'",
+    "      add(id, 'At ' + gen.getParentBus().getId() + status)",
+    '    }',
+    '    break',
+    "  case 'Load':",
+    '    aclfnet.createAclfLoadUIDLookupTable(false).each { key, load ->',
+    '      def id = load.getName() != null && !load.getName().trim().isEmpty() ? load.getName() : key',
+    "      def status = load.isActive() ? '' : ' - out of service'",
+    "      add(id, 'At ' + load.getParentBus().getId() + status)",
+    '    }',
+    '    break',
+    "  case 'Substation':",
+    '    def subs = aclfnet.getSubstationMap()',
+    '    if (subs != null) subs.values().each { sub -> add(sub.getId(), sub.getName()) }',
+    '    break',
+    "  case 'NBNode':",
+    '    def subs = aclfnet.getSubstationMap()',
+    '    if (subs != null) subs.values().each { sub -> sub.getNbNodeList().each { node ->',
+    "      add(node.getId(), (node.getName() == null ? '' : node.getName()) + ' - substation ' + sub.getId())",
+    '    } }',
+    '    break',
+    "  case 'NBSwitch':",
+    '    def subs = aclfnet.getSubstationMap()',
+    '    if (subs != null) subs.values().each { sub -> sub.getNbSwitchList().each { sw ->',
+    "      add(sw.getId(), (sw.getName() == null ? '' : sw.getName()) + ' - substation ' + sub.getId())",
+    '    } }',
+    '    break',
+    '}',
+    'println new com.google.gson.Gson().toJson([ok: true, type: type, query: rawQuery, limit: limit,',
+    '  items: items, matchCount: total, count: items.size(), truncated: total > items.size(),',
+    "  source: 'live-network'])",
+  ].join('\n')
+}
+
 function jsonToolResult(parsed, source, target) {
   if (!parsed || parsed.ok !== true) {
     const failed = {
@@ -5327,7 +5492,7 @@ function getContingencyContextTool(ctx) {
       'DC post-contingency flow in MW, rating basis, rating provider, ' +
       'and whether the live network fingerprint still matches the CA sidecar. When the sidecar is ' +
       'present, the reply adds the run scanThresholdPct and the screened contingencies and monitoredBranches counts. Cite outage ID and ' +
-      'monitored branch ID; parallel CA can change CSV row order. includeHighCgsfGenerators adds highCgsfGenerators ' +
+      'monitored branch ID; parallel CA can change CSV row order. inclHighCgsfGenerators adds highCgsfGenerators ' +
       'to each row: every in-service generator with abs(CGSF) above cgsfThreshold (default 0.05) for that outage, strongest first. ' +
       'A positive loadingFactor means the generator adds to the loading. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
@@ -5337,13 +5502,13 @@ function getContingencyContextTool(ctx) {
         monitoredBranchId: { type: 'string', description: 'Optional monitored branch ID. Reversed endpoint order is accepted.' },
         outageBranchId: { type: 'string', description: 'Optional outage branch ID. Reversed endpoint order is accepted.' },
         minLoadingPct: { type: 'number', description: 'Minimum loading percent to include. Default 100.' },
-        includeHighCgsfGenerators: {
+        inclHighCgsfGenerators: {
           type: 'boolean',
           description: 'Add the generators with abs(CGSF) above cgsfThreshold to each row. Default false.',
         },
         cgsfThreshold: {
           type: 'number',
-          description: 'Absolute CGSF a generator must exceed to be listed. Default 0.05. Supplying it turns on includeHighCgsfGenerators.',
+          description: 'Absolute CGSF a generator must exceed to be listed. Default 0.05. Supplying it turns on inclHighCgsfGenerators.',
         },
         case: CASE_ARG,
       },
@@ -5353,10 +5518,10 @@ function getContingencyContextTool(ctx) {
       if (hasThreshold && !(typeof args.cgsfThreshold === 'number' && Number.isFinite(args.cgsfThreshold) && args.cgsfThreshold >= 0)) {
         return { ok: false, error: 'cgsfThreshold must be a finite number of at least 0', source: 'argument' }
       }
-      if (hasThreshold && args.includeHighCgsfGenerators === false) {
-        return { ok: false, error: 'cgsfThreshold needs includeHighCgsfGenerators', source: 'argument' }
+      if (hasThreshold && args.inclHighCgsfGenerators === false) {
+        return { ok: false, error: 'cgsfThreshold needs inclHighCgsfGenerators', source: 'argument' }
       }
-      const withCgsf = hasThreshold || args.includeHighCgsfGenerators === true
+      const withCgsf = hasThreshold || args.inclHighCgsfGenerators === true
       const entry = withCgsf ? 'getContingencyContextWithCgsf' : 'getContingencyContext'
       if (typeof prepared.bridge[entry] !== 'function') {
         return { ok: false, error: 'this bridge has no ' + entry + ' entry point; rebuild the uber JAR', source: prepared.source }
@@ -5423,7 +5588,7 @@ function getSensitivityTool(ctx) {
     title: 'InterPSS sensitivity',
     description:
       'Read a linear sensitivity on the live network. type QVOLTAGE returns dV/dQ in pu/pu and needs a converged AC load flow. ' +
-      'type BRANCH_FLOW returns the DC PTDF of a monitored branch for P injection at a bus or generator. ' +
+      'type PTDF returns the DC PTDF of a monitored branch for P injection at a bus or generator. ' +
       'Optional withdrawId makes a transfer PTDF. Swing-bus injection returns PTDF 0. ' +
       'type CGSF returns the combined generator shift factor: the change in post-outage flow on monitorId for P injection, ' +
       'with the required outageBranchId outaged. It is relative to the reference bus unless withdrawId is given. ' +
@@ -5435,9 +5600,9 @@ function getSensitivityTool(ctx) {
       additionalProperties: false,
       required: ['type', 'injectId', 'monitorId'],
       properties: {
-        type: { type: 'string', enum: ['QVOLTAGE', 'BRANCH_FLOW', 'CGSF'], description: 'QVOLTAGE, BRANCH_FLOW, or CGSF.' },
+        type: { type: 'string', enum: ['QVOLTAGE', 'PTDF', 'CGSF'], description: 'QVOLTAGE, PTDF, or CGSF.' },
         injectId: { type: 'string', description: 'Bus, generator, or load ID of the injection.' },
-        monitorId: { type: 'string', description: 'Monitor bus ID for QVOLTAGE, or branch ID for BRANCH_FLOW and CGSF.' },
+        monitorId: { type: 'string', description: 'Monitor bus ID for QVOLTAGE, or branch ID for PTDF and CGSF.' },
         outageBranchId: { type: 'string', description: 'Outaged branch ID. Required for CGSF and not used by other types.' },
         withdrawId: { type: 'string', description: 'Optional withdrawal bus or generator for a transfer PTDF or CGSF.' },
         targetMinPu: { type: 'number', description: 'Optional lower edge of a target voltage band in pu for load-Q sizing.' },
@@ -5674,8 +5839,9 @@ function getOptAdjResultTool(ctx) {
     title: 'InterPSS OptAdj result',
     description:
       'Read the last OptAdj generator and branch tables in MW on rating A, split by loadingType. Reports whether the ' +
-      'live dispatch matches genP + adjP. The mode and thresholds of that run are unknown because the CSVs do not ' +
-      'record them. Reads the working copy results when a copy exists. Does not run OptAdj. Read-only. ' + LOAD_FIRST_HINT,
+      'live dispatch matches genP + adjP. The mode and thresholds come from the case\'s config/opt_adj_run.json ' +
+      'when present; otherwise they are reported as unknown. Prefers the working copy tables under result/copied when present, otherwise the base tables. ' +
+      'Does not run OptAdj. Read-only. ' + LOAD_FIRST_HINT,
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -5821,6 +5987,29 @@ export function createJavaBridgeProvider() {
         return JSON.stringify({ ok: false, error: 'this bridge JAR has no getNetworkEntity entry point; rebuild the uber JAR' })
       }
       return bridge.getNetworkEntity(format, absCase, entityType, id)
+    },
+    async getNetworkEntityIds(format, absCase, entityType, query, limit) {
+      const bridge = await ensureBridge(rootFor(absCase))
+      if (typeof bridge.getNetworkEntityIds === 'function') {
+        return bridge.getNetworkEntityIds(format, absCase, entityType, query || '', limit)
+      }
+      if (typeof bridge.runGvySource !== 'function') {
+        return JSON.stringify({ ok: false, error: 'this bridge JAR has no getNetworkEntityIds or runGvySource entry point; rebuild the uber JAR' })
+      }
+      const source = groovyEntityIdsSource(entityType, query || '', limit, absCase)
+      const raw = await gvyThrough(() => bridge.runGvySource(format, absCase, source, false), absCase)
+      const gvy = JSON.parse(raw)
+      if (!gvy || gvy.ok !== true) {
+        return JSON.stringify({ ok: false, error: String((gvy && gvy.error) || 'entity ID search failed') })
+      }
+      const lines = String(gvy.stdout || '').trim().split(/\r?\n/).filter((line) => line.trim() !== '')
+      if (lines.length === 0) {
+        return JSON.stringify({ ok: false, error: 'entity ID search returned no result' })
+      }
+      const reply = JSON.parse(lines[lines.length - 1])
+      reply.contractVersion = ONTOLOGY_VOCABULARY.contractVersion
+      reply.vocabularyVersion = ONTOLOGY_VOCABULARY.vocabularyVersion
+      return JSON.stringify(reply)
     },
     async getNeighborhood(format, absCase, entityType, id, hops, outageBranchId) {
       const bridge = await ensureBridge(rootFor(absCase))

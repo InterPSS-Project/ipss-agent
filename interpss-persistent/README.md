@@ -1,7 +1,7 @@
 # InterPSS — persistent Cordis plugin for DeepSeek Harness
 
 A persistent, installable dual-face Cordis plugin for the DeepSeek Harness web
-GUI (**1.2.0**). It adds an **InterPSS** tab (next to Chat) for running power-system AC load
+GUI (**1.2.1**). It adds an **InterPSS** tab (next to Chat) for running power-system AC load
 flow on IEEE CDF / PSS/E RAW / BPA Dat cases, exploring the bus/branch/gen/load results,
 and generating a **NERC TPL-001-5** contingency report — plus a **Diagram** tab
 (0.6.8; search / filter / gear / green centre-on-OK through 0.6.37, packaged as **1.0.0**) that draws the selected case's draw.io one-line diagram full-size. The Start page also gains an **InterPSS Workspace** card that browses only the workspace's `wspace/` folder (0.7.18).
@@ -102,7 +102,7 @@ parameters and results, no build-time Typert compiler required.
 - **ACLF result explorer in chat** — the `interpss_run_aclf` card offers Bus / Branch / Gen / Load tables, paged through the same `readCsv` RPC as the tab, plus a **Report** button that generates the AC Loadflow report.
 - **Network-info card in chat** — the `interpss_network_info` card shows the network summary directly, instead of behind the generic row's expand toggle.
 
-- **Ontology tab (1.1.1)** — a conversation view next to Diagram showing the InterPSS vocabulary (27 network and process concepts with their fields and units), a descriptive catalog of eleven business processes, and a read-only query console for the ten `ipss_onto_get_*` tools: pick a tool, fill its form (generated from the tool's own JSON Schema), run it against the case selected in the InterPSS tab and read the JSON result. Each panel header has a `▶` / `◀` hide/show toggle. Backed by the Host RPCs `ontologyManifest` and `runOntologyQuery`; the vocabulary and catalog are the static modules `lib/ontology-vocabulary.js` and `lib/ontology-processes.js` (generated from `docs/ontology/` by `node scripts/sync-ontology-assets.mjs`).
+- **Ontology tab (1.1.1)** — a conversation view next to Diagram showing the InterPSS vocabulary (27 network and process concepts with their fields and units), a descriptive catalog of eleven business processes, and a read-only query console for the ten `ipss_onto_get_*` tools: pick a tool, fill its form (generated from the tool's own JSON Schema), run it against the case selected in the InterPSS tab and read the JSON result. Entity-ID fields carry a magnifier that opens a live-network ID/name search limited to the types relevant to that field — the selected `entityType` for entity and neighborhood queries, branches for monitored/outage IDs, buses for voltage queries, and mode-appropriate Bus/Generator/Load choices for sensitivity. Each panel header has a `▶` / `◀` hide/show toggle. Backed by the Host RPCs `ontologyManifest`, `runOntologyQuery`, and `ontologyEntityIds`; the vocabulary and catalog are the static modules `lib/ontology-vocabulary.js` and `lib/ontology-processes.js` (generated from `docs/ontology/` by `node scripts/sync-ontology-assets.mjs`).
 
 ## Host RPC methods
 
@@ -110,7 +110,7 @@ parameters and results, no build-time Typert compiler required.
 `busConnections`, `runAclf`, `runCa`, `runReport`, `getAclfOptions`,
 `saveAclfOptions`, `listCaFiles`, `getCaOptions`, `saveCaOptions`, `loadCase`,
 `summarizeResult`, `getNetworkInfo`, `getBridgeCase`, `listDrawioFiles`,
-`readDrawio`, `openDrawio`.
+`readDrawio`, `openDrawio`, `ontologyManifest`, `runOntologyQuery`, `ontologyEntityIds`.
 
 ## Chat tools
 

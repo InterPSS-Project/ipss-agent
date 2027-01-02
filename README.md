@@ -41,7 +41,7 @@ init  # for the first time installation
 /ipss-sim data/ieee/Ieee118Bus/ "IEEE 118-Bus Test Case"
 ```
 
-#### DSH Plugin setup
+### DSH Plugin setup
 
 Install DeepSeek Harness (Desktop version is recommended). Prompt DeepSeek Harness to install or update InterPSS DSH plugin:
 
@@ -51,7 +51,7 @@ Install(Update) InterPSS DSH plugin
 
 Open the iPSS Agent folder as a workspace in DSH. You can then run the power system simulation workflow or chat following the DSH plugin user guide.
 
-#### Codex Desktop plugin setup
+### Codex Desktop plugin setup
 
 Open the iPSS Agent folder as a Codex project in Codex Desktop. Prompt Codex to install or update InterPSS Codex Desktop plugin:
 
@@ -69,6 +69,14 @@ codex plugin add interpss-agent@interpss-workspace
 
 Start a new Codex chat and run `$ipss-setup`. The plugin reuses the existing InterPSS MCP implementation and adds sortable result tables and report actions through an interactive MCP Apps card. See
 [docs/codex/codex-desktop-plugin.md](docs/codex/codex-desktop-plugin.md).
+
+### Running InterPSS DSH plugin with local LLM
+
+If data security is a concern, you can run the DSH plugin with a local LLM. Running the QWen3.5:9B model using Ollama and with the following DSH configuration has been tested on a MacBook with 36GB VRAM. 
+
+![ipss-dsh-local-llm](./docs/image/ipss-dsh-localLLM-setup.png)
+
+**Please note**: all ipss-agent GUI Tab actions are performed in the local computer, only the chat actions in the Chat Tab are interacted with the LLM. You simulation case data never leaves the local computer.
 
 ## User Guide
 
@@ -89,7 +97,7 @@ Start a new Codex chat and run `$ipss-setup`. The plugin reuses the existing Int
 
 ## Release notes
 
-- Latest: [Release-V1.2.0.md](docs/release_note/Release-V1.2.0.md) (`@deepseek-ai/dsh-interpss` / Codex plugin **1.2.0** — ontology expansion, CGSF queries, copy-consistent results)
+- Latest: [Release-V1.2.1.md](docs/release_note/Release-V1.2.1.md) (`@deepseek-ai/dsh-interpss` / Codex plugin **1.2.1** — OptAdj defaults and config-backed results, ontology contract v6 entity search)
 - Earlier: [Release-V1.0.1.md](docs/release_note/Release-V1.0.1.md) (`1.0.1` — standalone `interpss-mcp`); full set in [docs/release_note/](docs/release_note/)
 
 ## Reference

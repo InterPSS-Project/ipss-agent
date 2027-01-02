@@ -382,7 +382,8 @@ named without `SsaResult` in the class name (e.g. `IEEE39_OptBasecase_Sparse_Sam
   `monitorMode` / `monitoredBranchFile` (**0.9.11+**), `sparseSenMatrix` and `threads`. **Every mode
   writes one pair** — `_DF_optadj_gen.csv` / `_DF_optadj_branch.csv` — since 0.9.4 (0.7.5–0.9.3 used
   `_N1` and `_both` infixes), so the file name identifies the case's OptAdj result and the last run
-  wins. The mode stays readable in the rows: `loadingType` is `Basecase` or `N-1` (**0.9.10+**), and
+  wins. The mode stays readable in
+  the rows: `loadingType` is `Basecase` or `N-1` (**0.9.10+**), and
   an empty `outageBranchId` is a basecase entry. Combined mode (`genAdjBoth`) carries both kinds of
   row in that one pair.
 - Since **0.9.5** the Diagram tab quotes OptAdj loadings on **CopiedCase** only, labelled

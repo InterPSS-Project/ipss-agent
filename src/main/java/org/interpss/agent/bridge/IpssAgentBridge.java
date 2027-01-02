@@ -458,6 +458,20 @@ public final class IpssAgentBridge {
     }
 
     /**
+     * Search live-network IDs of one entity type by a case-insensitive substring
+     * of the ID or its display detail. Read-only; the reply is capped at {@code limit}.
+     */
+    public synchronized String getNetworkEntityIds(String format, String absoluteCasePath,
+            String entityType, String query, int limit) {
+        try {
+            AclfNetwork net = queryNet(format, absoluteCasePath);
+            return GSON.toJson(NetworkQuery.entityIds(net, queryContext(), entityType, query, limit));
+        } catch (Exception e) {
+            return queryError(e);
+        }
+    }
+
+    /**
      * Read-only neighborhood of the object named by entity type and InterPSS ID:
      * a bus, branch, generator, load, substation, or node. {@code hops} is limited
      * to {@link NetworkQuery#MAX_HOPS}. An optional outage branch is removed from
@@ -631,12 +645,21 @@ public final class IpssAgentBridge {
             String absoluteResultsDir, String stem, String loadingType) {
         try {
             AclfNetwork net = queryNet(format, absoluteCasePath);
-            boolean onCopy = repo.getAclfNetCopy() != null;
-            Path resultsDir = onCopy
-                    ? Paths.get(absoluteResultsDir).resolve("copied")
-                    : Paths.get(absoluteResultsDir);
-            String outputStem = onCopy ? stem + "_copy" : stem;
-            return GSON.toJson(ProcessQuery.optAdjResult(net, queryContext(), resultsDir, outputStem, loadingType));
+            Path baseDir = Paths.get(absoluteResultsDir);
+            Path copyDir = baseDir.resolve("copied");
+            String copyStem = stem + "_copy";
+            // Prefer the copy's OptAdj table pair when it exists on disk (the copy may not be
+            // loaded after a restart), and fall back to the base pair when the copy has none.
+            boolean copyResults = Files.isRegularFile(copyDir.resolve(copyStem + "_DF_optadj_gen.csv"))
+                    && Files.isRegularFile(copyDir.resolve(copyStem + "_DF_optadj_branch.csv"));
+            Path resultsDir = copyResults ? copyDir : baseDir;
+            String outputStem = copyResults ? copyStem : stem;
+            Path casePath = absoluteCasePath == null || absoluteCasePath.isBlank()
+                    ? null : Paths.get(absoluteCasePath).toAbsolutePath().normalize();
+            Path runConfig = casePath == null ? null
+                    : casePath.getParent().resolve("config/opt_adj_run.json");
+            return GSON.toJson(ProcessQuery.optAdjResult(net, queryContext(), resultsDir, outputStem,
+                    loadingType, runConfig));
         } catch (Exception e) {
             return queryError(e);
         }

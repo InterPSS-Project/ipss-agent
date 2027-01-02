@@ -59,7 +59,7 @@ The older `ipss.ai.mcp` server is out of scope.
 | Ontology tab (DSH 1.1.1) | A conversation view next to Diagram with a vocabulary browser, a process catalog, and a query console for the ten query tools |
 | Java | `org.interpss.agent.query` reads the live `AclfNetwork` through `IpssAgentBridge` |
 
-The Ontology tab is backed by two Host RPCs, `ontologyManifest` and `runOntologyQuery`. Its vocabulary and process catalog are the static modules `interpss-persistent/lib/ontology-vocabulary.js` and `ontology-processes.js`, which the client guard checks against the JSON sources in this folder. `node scripts/sync-ontology-assets.mjs` regenerates them.
+The Ontology tab is backed by three Host RPCs, `ontologyManifest`, `runOntologyQuery` and `ontologyEntityIds` (live-network entity-ID search for the form fields). Its vocabulary and process catalog are the static modules `interpss-persistent/lib/ontology-vocabulary.js` and `ontology-processes.js`, which the client guard checks against the JSON sources in this folder. `node scripts/sync-ontology-assets.mjs` regenerates them.
 
 ## 3. Open Ontology v0.1 constraints
 
@@ -209,7 +209,7 @@ The plan allowed only the parts that passed to continue. Phases 1, 2, and 3 were
 
 Open items:
 
-- OptAdj results do not record their mode or thresholds, so `ipss_onto_get_optadj_result` reports them as unknown.
+- `ipss_onto_get_optadj_result` reads the mode and thresholds from the case's `config/opt_adj_run.json` when present (otherwise reports unknown).
 - The Phase 1 keep rules failed. No later agent-score test has been run.
 
 ## 9. Tool contract requirements
