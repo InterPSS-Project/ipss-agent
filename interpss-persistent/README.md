@@ -1,7 +1,7 @@
 # InterPSS — persistent Cordis plugin for DeepSeek Harness
 
 A persistent, installable dual-face Cordis plugin for the DeepSeek Harness web
-GUI (**1.2.0**). It adds an **InterPSS** tab (next to Chat) for running power-system AC load
+GUI (**1.2.1**). It adds an **InterPSS** tab (next to Chat) for running power-system AC load
 flow on IEEE CDF / PSS/E RAW / BPA Dat cases, exploring the bus/branch/gen/load results,
 and generating a **NERC TPL-001-5** contingency report — plus a **Diagram** tab
 (0.6.8; search / filter / gear / green centre-on-OK through 0.6.37, packaged as **1.0.0**) that draws the selected case's draw.io one-line diagram full-size. The Start page also gains an **InterPSS Workspace** card that browses only the workspace's `wspace/` folder (0.7.18).

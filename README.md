@@ -97,7 +97,7 @@ If data security is a concern, you can run the DSH plugin with a local LLM. Runn
 
 ## Release notes
 
-- Latest: [Release-V1.2.0.md](docs/release_note/Release-V1.2.0.md) (`@deepseek-ai/dsh-interpss` / Codex plugin **1.2.0** — ontology expansion, CGSF queries, copy-consistent results)
+- Latest: [Release-V1.2.1.md](docs/release_note/Release-V1.2.1.md) (`@deepseek-ai/dsh-interpss` / Codex plugin **1.2.1** — OptAdj defaults and config-backed results, ontology contract v6 entity search)
 - Earlier: [Release-V1.0.1.md](docs/release_note/Release-V1.0.1.md) (`1.0.1` — standalone `interpss-mcp`); full set in [docs/release_note/](docs/release_note/)
 
 ## Reference

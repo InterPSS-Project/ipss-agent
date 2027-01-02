@@ -92,7 +92,7 @@ console.log('1. manifests, skills, and UI script')
 const manifest = JSON.parse(await readFile(join(PLUGIN, 'plugin.json'), 'utf8'))
 const mcp = JSON.parse(await readFile(join(PLUGIN, 'mcp.json'), 'utf8'))
 assert.equal(manifest.name, 'interpss-agent')
-assert.equal(manifest.version, '1.2.0')
+assert.equal(manifest.version, '1.2.1')
 assert.equal(mcp.mcpServers.interpss.type, 'stdio')
 const uiHtml = await readFile(join(PLUGIN, 'ui', 'result.html'), 'utf8')
 const uiScript = /<script type="module">([\s\S]*?)<\/script>/.exec(uiHtml)?.[1]
