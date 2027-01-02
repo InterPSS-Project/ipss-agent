@@ -70,7 +70,7 @@ codex plugin add interpss-agent@interpss-workspace
 Start a new Codex chat and run `$ipss-setup`. The plugin reuses the existing InterPSS MCP implementation and adds sortable result tables and report actions through an interactive MCP Apps card. See
 [docs/codex/codex-desktop-plugin.md](docs/codex/codex-desktop-plugin.md).
 
-### Running InterPSS DSH plugin with Local LLM
+### Running InterPSS DSH plugin with local LLM
 
 If data security is a concern, you can run the DSH plugin with a local LLM. Running the QWen3.5:9B model using Ollama and with the following DSH configuration has been tested on a MacBook with 36GB VRAM. 
 
