@@ -26,7 +26,7 @@ For natural-language runs against the **in-memory** case (Chat tools), see [Inte
   - Built CLI: `target/ipss-agent-cmd-1.0.0-uber.jar` (`./mvnw -q clean package`; see [Setup.md](../../Setup.md))
   - Case files under `wspace/data/**`
   - ACLF options file: `config/aclf_run.json`
-  - Plugin **1.1.0+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-1.1.0.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
+  - Plugin **1.2.1+** recommended (`interpss-persistent/deepseek-ai-dsh-interpss-1.2.1.tgz`) — GUI bridge log under `wspace/logs/ipss.agent.log`
 
 ### Activation gate
 
@@ -85,7 +85,7 @@ You can then run the power system simulation workflow or chat following the proc
 
 ### Open the Diagram tab
 
-The tab bar reads **Chat · InterPSS · Diagram · Trajectory**. The **Diagram** tab draws the
+The tab bar reads **Chat · InterPSS · Diagram · Ontology · Trajectory**. The **Diagram** tab draws the
 one-line diagram of whichever case the InterPSS tab has selected (from that case’s `diagram/`
 folder). Plugin **1.2.1** is the recommended install (Diagram line through 0.6.37; BPA Dat
 0.7.1+; CA solver knobs 0.7.2+ / `woodburyMonitorBatchSize` 0.8.8+; OptAdj chat tool 0.7.4+ /
@@ -96,7 +96,8 @@ ACLF/CA log toggles 0.7.22–0.7.28; CA **Report** 0.8.11+; Workspace context me
 bridge log under `wspace/logs/` 0.8.22+ / JVM opts fix 0.8.24; working copy + Diagram
 **CopiedCase** 0.8.30–0.8.42; heavy/overlimit branch flags 0.9.7+; CA/ACLF `net` label 0.9.16–0.9.19;
 honest ACLF convergence 0.9.24+; copy-screened ACLF/CA → `result/copied` 0.9.26+; Diagram
-**Convergence:** 0.9.27+; first stable **1.0.0**).
+**Convergence:** 0.9.27+; first stable **1.0.0**; Ontology tab **1.1.1+**; ontology contract v6
+entity-ID search **1.2.1+**).
 
 On the tab you can:
 
@@ -117,6 +118,16 @@ row’s `loadingType`, **0.9.10+**). If the case has no diagram yet, generate on
 `$ipss-case-diagram` after ACLF.
 
 Full how-to (generate, edit, troubleshoot): [oneline_diagram_user_guide.md](oneline_diagram_user_guide.md).
+
+---
+
+### Open the Ontology tab (1.1.1+)
+
+The **Ontology** tab sits next to **Diagram**. It browses the shipped vocabulary (27 concepts and
+the eleven-process catalogue) and runs the ten read-only `ipss_onto_get_*` queries against the
+case selected in the InterPSS tab. On **1.2.1+** the query form can search live-network entity IDs,
+and `PTDF` is the sensitivity type for DC power-transfer distribution factors. Vocabulary and
+query contract: [VOCABULARY.md](../ontology/VOCABULARY.md) / [QUERY_CONTRACT.md](../ontology/QUERY_CONTRACT.md).
 
 ---
 
@@ -417,8 +428,9 @@ chosen by `optAdjType`:
 - `genAdjBoth` (**0.9.1+**; Chat skill `$ipss-adj-optgenp` default) — one basecase scan + one N-1
   scan at the **same** threshold (default 80 %), optimized together.
 
-**Preferred Chat path (working copy + apply).** Tool defaults for `onCopy` and `applyAndSolve` are
-both `false`. The skill always passes them explicitly after `interpss_case_copy`:
+**Preferred Chat path (working copy + apply).** OptAdj always runs on the working copy (**1.2.0+**).
+`onCopy` is accepted for compatibility and always true; `reload` is refused. The skill still
+passes `applyAndSolve: true` after `interpss_case_copy`:
 
 ```text
 interpss_case_copy()
@@ -426,16 +438,16 @@ interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true, applyAndSolve: tr
 ```
 
 Copy results land under `result/copied/<stem>_copy_DF_optadj_*.csv` (and ACLF tables when
-`applyAndSolve` is on). Every `onCopy: true` call needs its own preceding `interpss_case_copy`.
+`applyAndSolve` is on). Every OptAdj call needs its own preceding `interpss_case_copy`.
 
-The config's other keys ride along in `optAdjConfig` / `config/opt_adj_run.json`:
+The config keys ride along in `optAdjConfig` / `config/opt_adj_run.json`:
 `scanLoadingThreshold`, `optAdjLoadingThreshold`, `contingencyMode` / `contingencyFile`,
 `monitorMode` / `monitoredBranchFile` (**0.9.11+**; seeded from `ca_run.json` when unset),
-`sparseSenMatrix` (default `true`) and `threads`. The mode is **not** one of those file keys
-(0.7.11): it is the `optAdjType` argument, or an `optAdjType` inside `optAdjConfig` / an older
-file, and when none names one a `contingencyFile` means N-1 and otherwise the basecase — the same
-inference a CLI run makes. The N-1 token was renamed from `genAdjCaN_1` in 0.7.8 — the older
-spelling is still accepted wherever the mode is read and normalised.
+`sparseSenMatrix` (default `true`) and `threads`. **1.2.1+** case files also record
+`optAdjType` (the IEEE 39 and Texas2K samples set `genAdjBoth`); the Host honors it when the tool
+argument omits the mode. When neither the argument nor the file names one, a `contingencyFile`
+means N-1 and otherwise the basecase. The N-1 token was renamed from `genAdjCaN_1` in 0.7.8 — the
+older spelling is still accepted wherever the mode is read and normalised.
 
 The card reports the mode, both thresholds, the before → after overload counts, how many control
 generators moved, and an **Explore results** row with the *Gen adjustments* (`adjP` per generator, in
@@ -452,9 +464,9 @@ Two things to know before you rely on it:
   no `pGenLimit` or whose branches carry no rating MVA 1 (`LimMvaA`) instead of guessing — the IEEE 39
   fixture needs its `scripts/ieee39_limit_setup.gvy` applied first (ask Chat to run it, or use the
   script skill).
-- **A plain (base) run changes the held model's generator dispatch.** Prefer `onCopy: true` +
-  `applyAndSolve: true` for what-ifs so the stored case stays pristine. Reload (or a fresh load) if
-  you need the file's own dispatch back on the base.
+- **OptAdj redispatches the working copy, not the stored base.** Prefer `applyAndSolve: true` after
+  a fresh `interpss_case_copy` so the stored case stays pristine. Call `interpss_case_copy` again
+  (or reload the base) if you need the file's own dispatch back.
 
 After a **CopiedCase** OptAdj run (**0.9.5+**), the **Diagram** tab’s branch hover adds
 **`OptAdj Basecase Loading(%)`** / **`OptAdj N-1 Loading(%)`** from
@@ -566,6 +578,7 @@ To size load-Q changes from `dV/dQ` and move bus voltages into a band (IEEE14 Bu
 ### Related
 
 - Diagram tab / one-line generation — [oneline_diagram_user_guide.md](oneline_diagram_user_guide.md)
+- Ontology tab and query contract — [VOCABULARY.md](../ontology/VOCABULARY.md) / [QUERY_CONTRACT.md](../ontology/QUERY_CONTRACT.md)
 - OptAdj method and IEEE39 anchors — [gen_opt_adjustment.md](../gen_opt_adjustment.md)
 - Load-Q / OptAdj user workflows — [loadflow-adjustment-user-guide.md](loadflow-adjustment-user-guide.md)
 - InterPSS DSH Chat tools (developer reference) — [interpss-tools.md](../interpss-tools.md)

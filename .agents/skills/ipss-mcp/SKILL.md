@@ -8,14 +8,15 @@ metadata:
 # InterPSS MCP Server
 
 `@deepseek-ai/dsh-interpss` ships a second entry point, `interpss-mcp`
-(`lib/mcp.js`), which serves the **same eight chat tools** over the Model Context
+(`lib/mcp.js`), which serves the **same chat tools** over the Model Context
 Protocol on stdio. It is a plain Node process with its own JVM: no DeepSeek
 Harness has to be running, and the tools are the ones in
 [interpss-tools.md](../../../docs/interpss-tools.md):
 
 `interpss_case_load`, `interpss_case_copy`, `interpss_network_info`,
 `interpss_run_aclf`, `interpss_case_summary`, `interpss_run_gvy`,
-`interpss_run_ca`, `interpss_case_optadj`.
+`interpss_run_ca`, `interpss_case_optadj`, plus the ten read-only
+`ipss_onto_get_*` queries (**18 tools**, **1.2.0+**).
 
 Do not add an `mcp__interpss__*` row to the DSH profile when the goal is the DSH
 agent: it already has these tools natively. This skill is for driving InterPSS
@@ -34,7 +35,7 @@ Or install the tarball and use the bin, which also puts it on `PATH`:
 
 ```sh
 cd interpss-persistent && npm pack
-npm install -g ./deepseek-ai-dsh-interpss-1.1.0.tgz
+npm install -g ./deepseek-ai-dsh-interpss-1.2.1.tgz
 interpss-mcp --workspace /path/to/ipss-agent
 ```
 
@@ -96,7 +97,7 @@ The installable Codex plugin under `plugins/ipss-agent` imports the same
 `createChatToolDefinitions` and `createHeadlessContext` implementation through
 `lib/mcp-runtime.js`. It adds workspace activation, bounded asynchronous jobs,
 report/CSV tools, and an MCP Apps result card; the standalone server above keeps
-its original eight-tool surface. Build and install the Codex package with
+its DSH/MCP tool surface (eighteen tools since **1.2.0**). Build and install the Codex package with
 `scripts/build-codex-plugin.mjs`.
 
 ## Verify

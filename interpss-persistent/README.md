@@ -6,8 +6,9 @@ flow on IEEE CDF / PSS/E RAW / BPA Dat cases, exploring the bus/branch/gen/load 
 and generating a **NERC TPL-001-5** contingency report — plus a **Diagram** tab
 (0.6.8; search / filter / gear / green centre-on-OK through 0.6.37, packaged as **1.0.0**) that draws the selected case's draw.io one-line diagram full-size. The Start page also gains an **InterPSS Workspace** card that browses only the workspace's `wspace/` folder (0.7.18).
 
-The same package ships a standalone **MCP server** (`interpss-mcp`, 1.1.0) that
-serves the eight chat tools over stdio to any MCP client, with no Harness running.
+The same package ships a standalone **MCP server** (`interpss-mcp`, package **1.2.1**) that
+serves the eight study tools and the ten read-only ontology queries over stdio to any MCP
+client, with no Harness running.
 
 Unlike a dynamic per-session injection, this is a real persistent composition
 row: a Host half plus a browser Client half, mounted through the profile's
@@ -182,10 +183,11 @@ can take minutes.
 
 ## MCP server
 
-Since **1.0.1** the same eight tools are also served over the Model Context
-Protocol by a standalone process, `interpss-mcp`. It runs without DeepSeek
-Harness: point any MCP client (Claude Desktop, Cursor, another harness, a pipe)
-at it and it drives its own InterPSS JVM.
+Since **1.0.1** the chat tools are also served over the Model Context
+Protocol by a standalone process, `interpss-mcp` (eighteen tools since
+**1.2.0**: the eight study tools plus the ten `ipss_onto_get_*` queries). It runs
+without DeepSeek Harness: point any MCP client (Claude Desktop, Cursor, another
+harness, a pipe) at it and it drives its own InterPSS JVM.
 
 ```sh
 interpss-mcp --workspace /path/to/ipss-agent

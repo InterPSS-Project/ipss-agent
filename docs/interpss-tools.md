@@ -21,18 +21,20 @@ Reference implementation: `interpss-persistent/lib/index.js` (Host) and
 | `interpss_case_optadj` | Generator redispatch (OptAdj) for basecase, N-1, or combined (`genAdjBoth`) overloads: SSA scan → linear-program redispatch → re-check, and report before/after counts | **Mutates the working copy's generator P**; always runs on the working copy created by `interpss_case_copy` and writes `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` under `wspace/<case dir>/result/copied/` — the base `result/` is untouched |
 | `interpss_run_gvy` | Apply Groovy to the bridge-held case — a `.gvy` file from the case folder's `scripts/` directory, the source itself (0.4.9+), or an array of those applied in order (0.4.11+) | Mutates the held model in place (no rollback); `reload: true` re-parses the case once, before the first script |
 
-All eight are registered once at the end of `apply()` and are **global to the host process**;
+Those eight study tools, plus the ten read-only `ipss_onto_get_*` queries (**1.2.0+**), are
+registered once at the end of `apply()` and are **global to the host process**;
 every call is gated on the iPSS Agent workspace check, so a non-`iPSS Agent` workspace gets an
-explicit failure message rather than a missing tool.
+explicit failure message rather than a missing tool. The Ontology tab documents those queries
+below; the MCP server and Codex plugin serve the same eighteen-tool surface.
 
 `interpss_case_load` is the explicit first step: its description, the other tools'
 descriptions, and every `ipss-case-*` skill (`info`, `aclf`, `summary`, `script`, `ca`, `optadj`) say to call
 it before the others when the selected case has not been loaded yet. Nothing enforces the order — each tool
 still loads on demand, so skipping the step is safe, just less explicit. After a successful
 `interpss_case_copy`, summary / CA / Groovy run against the working copy until
-`interpss_case_load` or `reload: true` replaces the base and discards that copy. ACLF and OptAdj are
-explicit instead: a default run takes the base (and leaves the copy alone), and `onCopy: true` takes
-the copy and writes beside it under `result/copied`.
+`interpss_case_load` or `reload: true` replaces the base and discards that copy. ACLF stays
+explicit: a default run takes the base (and leaves the copy alone), and `onCopy: true` takes
+the copy and writes beside it under `result/copied`. OptAdj (**1.2.0+**) always takes the copy.
 
 ```js
 // lib/index.js — apply()
@@ -353,7 +355,8 @@ discovery (unlike CA): only the N-1 mode reads a contingency file, and it must b
 carries **eight** keys: `scanLoadingThreshold`, `optAdjLoadingThreshold`, `contingencyMode`
 (`all` \| `custom`), `contingencyFile`, `monitorMode` (`all` \| `custom`), `monitoredBranchFile`,
 `sparseSenMatrix` (boolean, default `true` = sparse sensitivities; `false` selects the dense path)
-and `threads` (`0` = one SSA worker per available processor).
+and `threads` (`0` = one SSA worker per available processor). **1.2.1+** case files may also name
+`optAdjType`; that is a Host-side mode, not one of the eight Java payload keys.
 
 The monitor pair (`monitorMode` / `monitoredBranchFile`, 0.9.11) restricts **which branches the scan and the LP watch**: `all` keeps every branch in the case, `custom` names a monitored-branch JSON (wspace-relative, exactly the CA table's file) and only those branches become constraints and rows of the result pair. A `custom` mode with no readable file is refused, like the contingency pair. **The pair opens from the case's `ca_run.json`**: when `opt_adj_run.json` does not name it, the CA config's `monitorMode` / `monitoredBranchFile` are copied in, so a case that already screens a named branch set redispatches against that same set; an explicit value in `opt_adj_run.json` always wins, so `monitorMode: "all"` stays an opt-out.
 
@@ -648,7 +651,9 @@ order 3). It has three read-only panels:
   `…_study_context`, `…_aclf_context`, `…_optadj_result`), fill
   a form generated from that tool's own JSON Schema, and see the canonical JSON
   result. The form never asks for `case`: the tab always passes the case selected in
-  the InterPSS tab (the same shared selection Diagram follows). Each panel header
+  the InterPSS tab (the same shared selection Diagram follows). **1.2.1+** adds a
+  live-network entity-ID picker (`ontologyEntityIds` Host RPC, Groovy fallback) and
+  the sensitivity type `PTDF` (contract v6). Each panel header
   carries a `▶` / `◀` toggle: a hidden panel collapses to its header and the other
   panel takes the width.
 - **Process catalog** — eleven business processes from case setup to the batch
@@ -670,7 +675,7 @@ apply. The manifest never starts the JVM; a query starts it through the tool's o
 
 ## MCP server (1.0.1)
 
-The same eight tools are served over the **Model Context Protocol** by
+The same study tools and ontology queries are served over the **Model Context Protocol** by
 `interpss-mcp` (`lib/mcp.js`, bin `interpss-mcp`), a standalone stdio process
 that needs no DeepSeek Harness around it. It is an alternative *surface* for the
 tools, not a second implementation:
@@ -678,7 +683,8 @@ tools, not a second implementation:
 - **One source of truth.** `lib/mcp.js` calls `createChatToolDefinitions(ctx)`
   exported from `lib/index.js` — the exact array `apply()` registers — so each
   name, description and JSON Schema is declared once. The tool names are the
-  eight `interpss_*` names above, unchanged.
+  eight `interpss_*` names above plus the ten `ipss_onto_get_*` queries
+  (**18 tools**, contract v6).
 - **A headless context.** `lib/headless.js` supplies the three services the tool
   bodies read (`fs`, `javaBridge`, `sandboxPolicy.workspaceRoot`); `shell`,
   `subprocess`, `sessions` and `agents` are absent because no tool needs them.
@@ -1062,8 +1068,8 @@ objects) so a card can render without re-deriving paths from the result text.
 | **1.0.1** | **The eight chat tools are also served over MCP, from a standalone process.** New `lib/mcp.js` (bin `interpss-mcp`, export `./mcp`) speaks MCP over stdio with its own JVM, so Claude Desktop / Cursor / another harness can drive InterPSS with no DSH running. It serves `createChatToolDefinitions` — the array factory now exported from the Host half and used by `apply()` — so names, descriptions and JSON Schemas cannot drift, and `lib/headless.js` supplies the `fs` / `javaBridge` / `sandboxPolicy` context the tool bodies read. Results carry the tool's own rendered card text plus `structuredContent`; unknown tool names and unknown arguments are rejected before the tool runs, mirroring the registry. stdout stays protocol-only (`console.log` redirected, `-Dipss.log.console.threshold=off` for the log4j2 Console appender), the uber JAR is discovered (`IPSS_UBER_JAR` → highest `target/ipss-agent-cmd-*-uber.jar` → the old fixed name) instead of hard-coded, `IPSS_XMX` sets the heap, and a workspace README that is not `iPSS Agent` still fails every tool with the activation message. New `scripts/test-interpss-mcp.mjs` packs and installs the plugin in a temp directory, completes a handshake, checks the eight schemas and runs load → copy → ACLF over the real transport. 453 checks |
 | **1.1.0** | **Codex Desktop plugin on the same MCP surface.** Ships `plugins/ipss-agent` (Codex marketplace + MCP Apps result cards) beside the DSH package; shared MCP runtime, separate DSH/Codex skill trees, formatted result tables, and auto-open for generated reports. Version pins for DSH (`@deepseek-ai/dsh-interpss`) and Codex (`@interpss/codex-ipss-agent` / `plugin.json`) move together to **1.1.0**. |
 | **1.1.1** | **An Ontology tab next to Diagram.** A new `conversation.view` slot (`id: ontology`, order 3) renders the shipped ontology vocabulary — the 10 object concepts with field types and units — beside a query console for the seven read-only `interpss_get_*` tools, with a form generated from each tool's own JSON Schema and the canonical JSON result. Two Host RPCs back it: `ontologyManifest` (vocabulary asset plus the query tools' schemas, taken from `createChatToolDefinitions` so the tab cannot drift from the tools; never starts the JVM) and `runOntologyQuery` (runs one of the seven read-only tools by name, refusing every other tool). The tab passes the case selected in the InterPSS tab automatically. The vocabulary schema ships in the package under `lib/ontology-vocabulary.js`. |
-| **1.2.1** | **OptAdj defaults, config-backed results, and ontology contract v6.** The OptAdj N-1 and combined scan default is **80 %** (basecase remains 50 %) across Java, Host, skill and docs. `ipss_onto_get_optadj_result` prefers the copy OptAdj pair (`result/copied/<stem>_copy_DF_optadj_*`) and falls back to the base pair, and reads `optAdjType`, `scanThresholdPct`, `enforceThresholdPct` from the case's `config/opt_adj_run.json` when present (otherwise `unknown`). Ontology query contract **v6**: `BRANCH_FLOW` is renamed `PTDF`, the Ontology tab gains live-network entity-ID search backed by the new `ontologyEntityIds` Host RPC with a Groovy fallback, and `NetworkQuery` searches IDs by type. Version pins for DSH (`@deepseek-ai/dsh-interpss`) and Codex (`@interpss/codex-ipss-agent` / `plugin.json`) move to **1.2.1**. |
 | **1.2.0** | **Ontology expansion and copy-consistent results.** Phase 4 added the process catalogue (eleven processes) and vocabulary v2 (27 concepts) with three new read-only queries — `ipss_onto_get_study_context`, `ipss_onto_get_aclf_context`, `ipss_onto_get_optadj_result` — and the ten `ipss_onto_get_*` tools now take `entityType` where an ID needs one; contract versions advanced to v5 (`cgsfThreshold` on contingency context, `highCgsfGenerators` + CGSF on redispatch context). OptAdj always redispatches the working copy (`result/copied`, `_copy` stem; `onCopy` kept for compatibility, `reload` refused), and contingency/redispatch context prefer the copy's CA table before falling back to the base table. The Ontology tab has the vocabulary browser, query console and process catalogue (Query right, Concepts/Processes left by default, each collapsible); the InterPSS Workspace lists `wspace` through the WorkspaceLocation API and opens files with absolute resource addresses. DSH and Codex plugin versions move together to **1.2.0**. |
+| **1.2.1** | **OptAdj defaults, config-backed results, and ontology contract v6.** The OptAdj N-1 and combined scan default is **80 %** (basecase remains 50 %) across Java, Host, skill and docs. `ipss_onto_get_optadj_result` prefers the copy OptAdj pair (`result/copied/<stem>_copy_DF_optadj_*`) and falls back to the base pair, and reads `optAdjType`, `scanThresholdPct`, `enforceThresholdPct` from the case's `config/opt_adj_run.json` when present (otherwise `unknown`). Ontology query contract **v6**: `BRANCH_FLOW` is renamed `PTDF`, the Ontology tab gains live-network entity-ID search backed by the new `ontologyEntityIds` Host RPC with a Groovy fallback, and `NetworkQuery` searches IDs by type. Version pins for DSH (`@deepseek-ai/dsh-interpss`) and Codex (`@interpss/codex-ipss-agent` / `plugin.json`) move to **1.2.1**. |
 | Summary absent from a card | The card needs 0.3.4+ (network info) or 0.3.2+ (ACLF). Older cards fall back to the generic row, collapsed by default |
 | `alreadyLoaded: true` when a reload was wanted | The tool reuses the held model by design; the tab's **Load** button is the way to force a re-parse |
 | The picker shows a different case than the tools use | Fixed in 0.3.19: the picker mirrors the bridge through `getBridgeCase`. On an older plugin, reload the page after a tool load — or pass `case` explicitly |

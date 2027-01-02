@@ -323,17 +323,19 @@ regression anchors: [gen_opt_adjustment.md](../gen_opt_adjustment.md).
 
 The N-1 token was renamed from `genAdjCaN_1` to `genAdjCA_N-1` in 0.7.8. The bridge accepts the
 canonical token only and the Host maps the retired spelling wherever it reads the mode — the
-`optAdjType` argument above, an `optAdjType` inside `optAdjConfig`, or the one in a
-`config/opt_adj_run.json` written from an older copy of this guide — so such a file still runs. The
-mode is not one of the **eight** file keys (`scan` / `opt` thresholds, contingency pair, monitor
-pair **0.9.11+**, `sparseSenMatrix`, `threads`): when neither the argument nor the file names one, a
+`optAdjType` argument above, an `optAdjType` inside `optAdjConfig`, or the one in
+`config/opt_adj_run.json` — **1.2.1+** samples (IEEE 39, Texas2K) record `optAdjType: genAdjBoth`,
+and the Host honors it when the tool argument omits the mode. The Java payload still carries the
+**eight** file keys (`scan` / `opt` thresholds, contingency pair, monitor pair **0.9.11+**,
+`sparseSenMatrix`, `threads`). When neither the argument nor the file names a mode, a
 contingency file means N-1 and otherwise the basecase, which is how a CLI run of the same file
 decides it. When `opt_adj_run.json` omits the monitor pair, it is seeded from the case’s
 `ca_run.json` so OptAdj watches the same branches CA screens.
 
-**Preferred Chat path (working copy + apply).** Tool defaults for `onCopy` and `applyAndSolve` are
-both `false`; the tool’s own `optAdjType` default is `genAdjBaseCase`. The Chat skill
-`$ipss-adj-optgenp` always passes `onCopy` / `applyAndSolve` explicitly and defaults the mode to
+**Preferred Chat path (working copy + apply).** OptAdj always runs on the working copy (**1.2.0+**).
+`onCopy` is accepted for compatibility and always true; `reload` is refused. The tool’s own
+`optAdjType` default is `genAdjBaseCase` unless the case file names a mode. The Chat skill
+`$ipss-adj-optgenp` always passes `applyAndSolve` explicitly and defaults the mode to
 **`genAdjBoth`**:
 
 ```text
@@ -345,14 +347,13 @@ interpss_case_optadj({ optAdjType: 'genAdjBoth', onCopy: true, applyAndSolve: tr
 
 Pass `genAdjBaseCase` or `genAdjCA_N-1` only for a single-family study.
 
-**Base or working copy (0.8.46).** A plain run is the *base* run: it redispatches the cached base case even
-when a working copy exists, and leaves that copy untouched. Pass `onCopy: true` to redispatch the copy that
-`interpss_case_copy` made instead — the two result files then land under `result/copied` as
+**Always on the working copy (1.2.0).** OptAdj redispatches the copy that `interpss_case_copy` made —
+the two result files land under `result/copied` as
 `<stem>_copy_DF_optadj_gen.csv` / `<stem>_copy_DF_optadj_branch.csv` (one pair for **every** mode since
 **0.9.4**; `_N1` / `_both` infixes retired), beside the copy's ACLF tables, and the stored case's
-`result/` files stay untouched. **Every** `onCopy: true` OptAdj call must be immediately preceded by
-`interpss_case_copy` (one copy per OptAdj call) — without it the run is refused. `onCopy` cannot be
-combined with `reload`, and it has no CLI equivalent.
+`result/` files stay untouched. **Every** OptAdj call must be immediately preceded by
+`interpss_case_copy` (one copy per OptAdj call) — without it the run is refused. `onCopy` is accepted
+for compatibility; `reload` is refused; there is no CLI equivalent for the copy path.
 
 **Applying the redispatch (0.8.47).** Without `applyAndSolve`, the LP's `adjP` lives only in the two CSVs
 and the model keeps its schedule. With `applyAndSolve: true` the run writes `genP + adjP` back onto the
@@ -397,10 +398,10 @@ CLI alternative (no Chat / no working copy): `IpssCmd optadj` — see [IpssCmd.m
 2. **Sparse SSA path.** The runner wraps the scan in `OptAdjResultContainer` and uses the sparse
   optimizer — control gens and monitored branches come from the over-limit set, not the full
    network.
-3. **Base vs copy.** A plain call redispatches the base and mutates that held model. The Chat path
-  uses `onCopy: true` so the base stays pristine; each such call starts from a **fresh** copy of
-   the base (call `interpss_case_copy` first). A second OptAdj does not inherit a prior
-   `applyAndSolve` dispatch unless you deliberately chain without refreshing.
+3. **Always the working copy.** OptAdj redispatches the copy and leaves the stored base untouched.
+   Each call starts from a **fresh** copy of the base (call `interpss_case_copy` first). A second
+   OptAdj does not inherit a prior `applyAndSolve` dispatch unless you deliberately chain without
+   refreshing.
 4. **DCLF, not AC OPF.** Confirm stressed solutions with ACLF when it matters (`applyAndSolve`
   does that in one step).
 5. **Config.** Thresholds, contingency/monitor pairs, and solver knobs live in
@@ -668,8 +669,8 @@ need the file’s original dispatch on the base.
 - [dsh_plugin_user_guide.md](dsh_plugin_user_guide.md) — InterPSS tab, Chat tools, OptAdj overview
 - [batch_chat_user_guide.md](batch_chat_user_guide.md) — batch `/ipss-sim` style runs
 - [IpssCmd.md](../../IpssCmd.md) — CLI `optadj` subcommand
-- [Release-V1.1.0.md](../release_note/Release-V1.1.0.md) — current line; OptAdj trail in [Release-V1.0.0.md](../release_note/Release-V1.0.0.md) / [Release-V0.9.16.md](../release_note/Release-V0.9.16.md) / [Release-V0.7.15.md](../release_note/Release-V0.7.15.md)
-- [interpss-tools.md](../interpss-tools.md) — current package **1.1.0** changelog
+- [Release-V1.2.1.md](../release_note/Release-V1.2.1.md) — current line; OptAdj trail in [Release-V1.2.0.md](../release_note/Release-V1.2.0.md) / [Release-V0.9.16.md](../release_note/Release-V0.9.16.md) / [Release-V0.7.15.md](../release_note/Release-V0.7.15.md)
+- [interpss-tools.md](../interpss-tools.md) — current package **1.2.1** changelog
 - Skills: `$ipss-adj-aclf-loadq` (load-Q), `$ipss-adj-optgenp` (gen redispatch), `$ipss-case-load`,
 `$ipss-case-copy`, `$ipss-case-aclf`, `$ipss-case-ca`, `$ipss-case-script`, `$ipss-case-summary`
 - Load-Q Example A scripts: `wspace/data/ieee/Ieee14Bus_LargeLoadQ/scripts/`

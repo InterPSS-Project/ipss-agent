@@ -73,9 +73,9 @@ public record OptAdjRunConfig(
 | `threads` | SSA worker count (`0` = one per available processor) |
 
 The DSH Host mirrors the eight file keys in `DEFAULT_OPTADJ_CONFIG` and passes `optAdjType` separately.
-It still *reads* a mode from the `optAdjConfig` object or the file — that is where 0.7.4–0.7.10 files
-name it — and falls back to the CLI's own inference (a contingency path means N-1) when nothing names
-one. The N-1 token was renamed from `genAdjCaN_1` to `genAdjCA_N-1` when `sparseSenMatrix` landed; the
+**1.2.1+** case files may also record `optAdjType` (IEEE 39 and Texas2K set `genAdjBoth`). The Host
+reads a mode from the `optAdjConfig` object or the file and falls back to the CLI's own inference (a
+contingency path means N-1) when nothing names one. The Java payload still omits the mode. The N-1 token was renamed from `genAdjCaN_1` to `genAdjCA_N-1` when `sparseSenMatrix` landed; the
 Host still accepts the older spelling wherever it reads the mode and normalises it, while `parseType`
 rejects it.
 
@@ -415,6 +415,6 @@ named without `SsaResult` in the class name (e.g. `IEEE39_OptBasecase_Sparse_Sam
 - Core implementation: `ipss-core` → `com.interpss.optadj.*`,
   `com.interpss.optadj.algo.lf.BaseAclfNetLoadFlowOptimizer`
 - Voltage / load-Q adjustment: [load-q-adjustment.md](load-q-adjustment.md)
-- Plugin package **1.1.0** — [Release-V1.1.0.md](release_note/Release-V1.1.0.md); changelog in
+- Plugin package **1.2.1** — [Release-V1.2.1.md](release_note/Release-V1.2.1.md); changelog in
   [interpss-tools.md](interpss-tools.md); OptAdj trail in
-  [Release-V0.9.16.md](release_note/Release-V0.9.16.md) / [Release-V0.7.15.md](release_note/Release-V0.7.15.md)
+  [Release-V1.2.0.md](release_note/Release-V1.2.0.md) / [Release-V0.9.16.md](release_note/Release-V0.9.16.md) / [Release-V0.7.15.md](release_note/Release-V0.7.15.md)

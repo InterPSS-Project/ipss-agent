@@ -404,7 +404,7 @@ Browser (lib/client.js)
 ### MCP server entry point (1.0.1)
 
 The package has a second, optional face: `lib/mcp.js` (bin `interpss-mcp`) serves
-the same eight chat tools over the Model Context Protocol on stdio, in its own
+the same chat tools (eight study tools plus the ten ontology queries since **1.2.0**) over the Model Context Protocol on stdio, in its own
 process with its own JVM. Nothing about the DSH path changes — `apply()` and the
 MCP entry both call `createChatToolDefinitions(ctx)` and
 `createJavaBridgeProvider()`, which are exported from `lib/index.js`.
