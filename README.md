@@ -72,7 +72,7 @@ Start a new Codex chat and run `$ipss-setup`. The plugin reuses the existing Int
 
 ### Running DSH plugin with Local LLM
 
-If data security is a concern, you can run the DSH plugin with a local LLM. Running the QWen3.5-9B model using Ollama and with the following DSH configuration has been tested on a MacBook with 36GB VRAM. 
+If data security is a concern, you can run the DSH plugin with a local LLM. Running the QWen3.5:9B model using Ollama and with the following DSH configuration has been tested on a MacBook with 36GB VRAM. 
 
 ![ipss-dsh-local-llm](./docs/image/ipss-dsh-localLLM-setup.png)
 
